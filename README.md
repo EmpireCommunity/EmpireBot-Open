@@ -1,0 +1,68 @@
+# EmpireBot-Open
+
+A generic, self-hosted Discord bot for moderation, automod and community features. Run it on your own server, turn on
+only the modules you want, and keep your community's data in your own database.
+
+Maintained by [EmpireCommunity](https://empirecommunity.org) ([Discord](https://empirecommunity.org/discord)).
+Licensed under GPL-3.0.
+
+## Status
+
+**Planning. There is no code yet.** This repository currently holds the project rules, the feature catalog, the
+business rules and the first architecture decision. Nothing here can be installed or run. The development plan and
+roadmap come next.
+
+## What it will do
+
+About 80 features, grouped as modules that each server enables or disables. Full list with ids:
+[docs/features.md](docs/features.md).
+
+| Group | Examples |
+|---|---|
+| Moderation | ban, kick, mute, warnings with automatic punishment, member file, votekick, ban appeals |
+| Automod | anti-spam, anti-raid, content filter, honeypot channel |
+| Logs and audit | numbered cases, message, member, voice and server logs |
+| Joining and roles | button verification, welcome, auto role, applications, self-assignable and temporary roles, Linked Roles |
+| Levels and profile | XP by message and voice, rank, level roles, reputation, achievements, profile |
+| Economy | virtual coin, wallet, shop, raffles, auctions, gambling games (virtual coin only) |
+| Events | giveaways, polls, suggestions, starboard, event queue, seasonal events |
+| Messages | embed builder, custom commands, automatic replies, scheduled messages, reminders, birthdays |
+| Social networks | live and video alerts (Twitch, YouTube, Kick and others), invite tracking |
+| Fun | minigames, trivia, chat games, creature game, memes |
+| Voice | temporary voice rooms |
+| AI | optional AI chat (you supply the API key) |
+| Setup and privacy | per-command permissions, setup assistant, Discord-side config, staff web panel, "my data" export and delete |
+
+Out of scope: music, real money, NSFW and a few other things, listed at the end of the feature catalog.
+
+## Self-hosting
+
+The intent is that anyone can host it:
+
+- Node.js 24 LTS and TypeScript, discord.js 14
+- PostgreSQL
+- Docker Compose as the proposed way to run it (see [ADR-0001](docs/adr/0001-architecture-and-stack.md))
+- Two processes: the Discord bot and the staff web panel
+
+You will create your own Discord application and bot token. Setup instructions arrive with the first release.
+
+## Languages
+
+Brazilian Portuguese (pt-BR) and English, chosen per server and per member.
+
+## Documentation
+
+- [Features](docs/features.md)
+- [Business rules](docs/business-rules.md)
+- [Architecture decision and stack](docs/adr/0001-architecture-and-stack.md)
+- [Project structure](docs/project-structure.md)
+- [Rules for humans and agents](AGENTS.md)
+
+## Contributing and security
+
+- Contributions are welcome: see [CONTRIBUTING.md](CONTRIBUTING.md).
+- Found a vulnerability? Do not open a public issue: see [SECURITY.md](SECURITY.md).
+
+## License
+
+[GPL-3.0](LICENSE). Any dependency added to this project must be compatible with it.

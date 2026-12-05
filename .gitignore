@@ -1,0 +1,15 @@
+# Secrets and local environment: never commit real values (use .env.example)
+.env
+.env.*
+!.env.example
+
+# Agent workspace data and git worktrees
+.maestri/
+worktrees/
+
+# Generic
+node_modules/
+coverage/
+dist/
+*.log
+.DS_Store
