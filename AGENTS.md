@@ -17,7 +17,8 @@ deployment details of any particular community in this repository (hostnames, IP
   (`feat fix docs style refactor perf test build ci chore revert`, optional scope).
 - Never push to `main`, never force-push, never rewrite shared history. Changes reach `main` only through pull requests.
   Pushing, opening PRs and merging need the maintainer's OK; releases, GitHub settings and anything touching
-  credentials need explicit OK each time.
+  credentials need explicit OK each time, except the publication of this project's packages through the publish
+  workflow from a protected tag, which has a standing OK.
 - Run `gitleaks git --pre-commit --staged --redact` before every commit.
 - **`.maestri/` is never committed.** It holds agent workspace data and is in `.gitignore`.
 
@@ -93,5 +94,14 @@ When the scaffold exists:
 
 ## Claude Code plugins
 
-Project plugins are listed in `.claude/settings.json` (`enabledPlugins`): `impeccable@impeccable` for the design of the
-staff web panel. Frontend visual decisions go through it.
+Project plugins are listed in `.claude/settings.json` (`enabledPlugins`; the marketplace is in
+`extraKnownMarketplaces`):
+
+- **`discord-dev@discord-development-plugin-cc`: required for every agent working here.** Its development rules
+  R1 to R19 (skill `discord-app-architecture`) are project rules next to this file; a recorded maintainer decision
+  wins on a conflict, and the conflict is written down in the decisions. Check Discord behavior with the plugin
+  (`/discord-dev:docs`, `/discord-dev:changelog`) before memory, and run `/discord-dev:review` before delivering
+  Discord code. Its bot token and test server options point only at a development application and a private test
+  server, set by the maintainer; agents never ask for, read, print or write a token. Report plugin errors or gaps to
+  the maintainers instead of working around them.
+- `impeccable@impeccable` for the design of the staff web panel. Frontend visual decisions go through it.

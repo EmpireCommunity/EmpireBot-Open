@@ -55,4 +55,5 @@ Listed in `.claude/settings.json` under `enabledPlugins`:
 
 | Plugin | Why |
 |---|---|
+| `discord-dev@discord-development-plugin-cc` | Required for every agent: Discord docs, changelog, skills (rules R1 to R19) and reviewer. Marketplace in `extraKnownMarketplaces` |
 | `impeccable@impeccable` | Design direction and review for the staff web panel. Visual decisions go through it. |
