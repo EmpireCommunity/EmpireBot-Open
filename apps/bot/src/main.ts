@@ -8,29 +8,45 @@ import {
   startHealthServer,
 } from '@empirecommunity/bot-core';
 import { createJobs } from '@empirecommunity/bot-core/queues';
-import { pingDatabase } from '@empirecommunity/bot-db';
-import { sampleManifest } from '@empirecommunity/bot-modules/sample';
+import { markMirrorStale, pingDatabase } from '@empirecommunity/bot-db';
+import { createBotApp } from '@empirecommunity/bot-gateway';
+import { createTranslator, readCatalogs } from '@empirecommunity/bot-i18n';
 
-// Installed modules: an explicit list, the same as in apps/migrate (docs/contracts/packages.md, section 5).
-const manifests = [coreManifest, sampleManifest];
+import { catalogTrees, installed } from './modules.js';
+import { interimPorts } from './ports.js';
 
 await runProcess('bot', async () => {
   const config = loadBotConfig();
   const logger = createLogger('bot', config.logLevel);
   const pool = await openApplicationDatabase('bot', config.database, logger);
+  const manifests = [coreManifest, ...installed.map(({ manifest }) => manifest)];
   const jobs = createJobs({ pool, manifests, logger });
   try {
+    const app = createBotApp({
+      modules: installed,
+      translator: createTranslator(readCatalogs(catalogTrees), (key) => logger.warn('i18n.missing', { key })),
+      ports: interimPorts,
+      logger,
+      token: config.discordBotToken,
+      allowedGuildIds: config.allowedGuildIds,
+      markMirrorStale: () => markMirrorStale(pool),
+    });
     await jobs.start();
     const stopRequested = shutdownSignal();
-    // The gateway is not connected yet, so bot reports itself unhealthy until it is added.
     const health = await startHealthServer(config.healthPort, {
       database: () => pingDatabase(pool),
-      gateway: () => false,
+      gateway: () => app.isConnected(),
     });
     logger.info('process.ready');
-    await stopRequested;
-    logger.info('process.stopping');
-    await health.close();
+    try {
+      // Not awaited: while Discord cannot be reached the process stays up, unhealthy, and keeps trying.
+      const connecting = app.start();
+      await Promise.race([stopRequested, app.fatal, connecting.then(() => stopRequested)]);
+      logger.info('process.stopping');
+    } finally {
+      await app.stop();
+      await health.close();
+    }
   } finally {
     await jobs.stop();
     await pool.end();

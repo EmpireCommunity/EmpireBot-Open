@@ -1,0 +1,19 @@
+{
+  "commands": {
+    "description": "Módulo de exemplo",
+    "hello": {
+      "description": "Diz olá",
+      "options": {
+        "name": {
+          "description": "Quem cumprimentar"
+        }
+      }
+    }
+  },
+  "hello": {
+    "greeting": "Olá!",
+    "greeting_named": "Olá, {{name}}!",
+    "again": "De novo",
+    "not_yours": "Este botão é de outra pessoa."
+  }
+}

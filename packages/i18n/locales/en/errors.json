@@ -1,0 +1,13 @@
+{
+  "unknown": "That action is not available.",
+  "guild_only": "This only works inside a server.",
+  "server_not_allowed": "This bot is not available in this server.",
+  "module_disabled": "This feature is turned off in this server.",
+  "denied": "You do not have permission to do this.",
+  "two_factor_required": "This needs two-factor verification: log in to the panel and try again.",
+  "cooldown": "Wait {{seconds}} s before using this again.",
+  "invalid_input": "That input is not valid.",
+  "failed": "Something went wrong. Reference: {{ref}}",
+  "missing_permission": "The bot lacks a permission this needs. Ask a server administrator to check its role and the channel permissions. Reference: {{ref}}",
+  "missing_access": "The bot cannot see or reach what this needs. Ask a server administrator to give it access. Reference: {{ref}}"
+}

@@ -25,5 +25,15 @@
   "publishConfig": {
     "registry": "https://registry.npmjs.org/",
     "access": "public"
+  },
+  "dependencies": {
+    "@empirecommunity/bot-contracts": "workspace:*",
+    "@empirecommunity/bot-core": "workspace:*",
+    "@empirecommunity/bot-db": "workspace:*",
+    "@empirecommunity/bot-i18n": "workspace:*"
+  },
+  "peerDependencies": {
+    "discord.js": "^14.28.1",
+    "zod": "^4.6.7"
   }
 }

@@ -39,11 +39,17 @@ function sanitizeText(value: string): string {
   return OPAQUE_VALUE.test(value) && !looksLikeAddress(value) ? value : REDACTED;
 }
 
-/** An error is reduced to its class and code: messages and stacks can quote values. */
+// A string code (database, system, library) or a numeric one: the JSON error codes of Discord are numbers.
+function codeText(code: unknown): string {
+  if (typeof code === 'string') return sanitizeText(code);
+  return Number.isSafeInteger(code) ? String(code) : 'none';
+}
+
+/** An error is reduced to its class and code: messages, stacks and request URLs can quote values. */
 export function errorSummary(error: unknown): { type: string; code: string } {
   const type = error instanceof Error ? error.constructor.name : typeof error;
   const code = typeof error === 'object' && error !== null && 'code' in error ? error.code : undefined;
-  return { type: sanitizeText(type), code: typeof code === 'string' ? sanitizeText(code) : 'none' };
+  return { type: sanitizeText(type), code: codeText(code) };
 }
 
 function sanitize(value: unknown, depth: number): unknown {

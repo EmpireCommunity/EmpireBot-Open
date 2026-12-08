@@ -1,0 +1,190 @@
+import { setTimeout as sleep } from 'node:timers/promises';
+
+import {
+  ConfigError,
+  coreManifest,
+  errorSummary,
+  type Logger,
+  type Secret,
+} from '@empirecommunity/bot-core';
+import type { Translator } from '@empirecommunity/bot-i18n';
+import { Client, type ClientOptions, Events, RESTEvents, Routes, Status } from 'discord.js';
+
+import { intentsOf } from './intents.js';
+import type { GatewayPorts } from './ports.js';
+import { createRegistry, type InstalledModule } from './registry.js';
+import { NO_MENTIONS } from './responder.js';
+import { createRouter } from './router.js';
+
+/** The gateway connection of the bot process: login, health, the allow list and what ends the process. */
+
+export interface BotAppOptions {
+  /** The installed modules; the core is added here. */
+  readonly modules: readonly InstalledModule[];
+  readonly translator: Translator;
+  readonly ports: GatewayPorts;
+  readonly logger: Logger;
+  readonly token: Secret;
+  /** Empty means every server. */
+  readonly allowedGuildIds: readonly string[];
+  /** No server is fresh until synchronized again: before the login and after every new Identify. */
+  markMirrorStale(): Promise<void>;
+  /** Replaced by tests, which never reach Discord. */
+  readonly createClient?: (options: ClientOptions) => Client;
+}
+
+export interface BotApp {
+  /** Logs in, retrying what time can fix, until connected or stopped. */
+  start(): Promise<void>;
+  isConnected(): boolean;
+  /** Rejects with a ConfigError when only a change by the operator can help: the process must exit. */
+  readonly fatal: Promise<never>;
+  stop(): Promise<void>;
+}
+
+const FIRST_RETRY_MS = 5000;
+const MAX_RETRY_MS = 5 * 60_000;
+const DRAIN_MS = 5000;
+
+const BAD_TOKEN = { key: 'DISCORD_BOT_TOKEN', reason: 'Discord refused it' };
+const BAD_INTENTS = {
+  key: 'gateway intents',
+  reason: 'refused: turn on the Server Members Intent, and any other privileged one a module needs, in the portal',
+};
+const BAD_SHARDING = { key: 'gateway shards', reason: 'Discord refused the shard settings' };
+
+// The close codes after which discord.js does not reconnect.
+const FATAL_CLOSE = new Map([
+  [4004, BAD_TOKEN],
+  [4010, BAD_SHARDING],
+  [4011, BAD_SHARDING],
+  [4012, BAD_SHARDING],
+  [4013, BAD_INTENTS],
+  [4014, BAD_INTENTS],
+]);
+
+export function createBotApp(options: BotAppOptions): BotApp {
+  const { logger, translator, allowedGuildIds } = options;
+  const modules = [{ manifest: coreManifest }, ...options.modules];
+  const intents = intentsOf(modules.map(({ manifest }) => manifest));
+  const allowed = new Set(allowedGuildIds);
+  const isAllowedGuild = (guildId: string) => allowed.size === 0 || allowed.has(guildId);
+  const createClient = options.createClient ?? ((clientOptions) => new Client(clientOptions));
+
+  let client: Client | null = null;
+  let stopping = false;
+  const stopWaiting = new AbortController();
+  const leaving = new Set<string>();
+  let failWith: (error: ConfigError) => void = () => undefined;
+  const fatal = new Promise<never>((_, reject) => {
+    failWith = reject;
+  });
+  fatal.catch(() => undefined);
+  let isFatal = false;
+
+  const fail = (problem: { key: string; reason: string }) => {
+    if (isFatal || stopping) return;
+    isFatal = true;
+    stopWaiting.abort();
+    failWith(new ConfigError('bot', [problem]));
+  };
+
+  const leaveGuild = async (guildId: string) => {
+    if (!client || leaving.has(guildId)) return;
+    leaving.add(guildId);
+    try {
+      await client.rest.delete(Routes.userGuild(guildId));
+      logger.info('guild.left', { guildId });
+    } catch (error) {
+      // It keeps refusing every interaction of this server.
+      logger.error('guild.leave_failed', { guildId, ...errorSummary(error) });
+    } finally {
+      leaving.delete(guildId);
+    }
+  };
+
+  const router = createRouter({
+    registry: createRegistry(modules, translator),
+    translator,
+    ports: options.ports,
+    logger,
+    isAllowedGuild,
+    leaveGuild,
+  });
+
+  const markStale = async () => {
+    try {
+      await options.markMirrorStale();
+    } catch (error) {
+      logger.error('mirror.mark_stale_failed', errorSummary(error));
+    }
+  };
+
+  const enforceAllowList = async (guildIds: Iterable<string>) => {
+    for (const guildId of guildIds) {
+      if (!isAllowedGuild(guildId)) await leaveGuild(guildId);
+    }
+  };
+
+  const wire = (next: Client) => {
+    next.on(Events.InteractionCreate, (interaction) => void router.handle(interaction));
+    next.on(Events.GuildCreate, (guild) => void enforceAllowList([guild.id]));
+    next.on(Events.ShardReady, (shardId) => {
+      logger.info('gateway.ready', { shardId });
+      void markStale();
+      void enforceAllowList([...next.guilds.cache.keys()]);
+    });
+    next.on(Events.ShardResume, (shardId) => logger.info('gateway.resumed', { shardId }));
+    next.on(Events.ShardReconnecting, (shardId) => logger.warn('gateway.reconnecting', { shardId }));
+    next.on(Events.ShardDisconnect, ({ code }, shardId) => {
+      logger.fatal('gateway.closed', { shardId, code });
+      const problem = FATAL_CLOSE.get(code);
+      if (problem) fail(problem);
+    });
+    next.on(Events.ShardError, (error, shardId) => logger.warn('gateway.error', { shardId, ...errorSummary(error) }));
+    next.on(Events.Error, (error) => logger.error('client.error', errorSummary(error)));
+    // A 401 on a request that carried the bot token. Interaction callbacks carry none.
+    next.rest.on(RESTEvents.Response, (request, response) => {
+      if (response.status === 401 && request.data.auth !== false) fail(BAD_TOKEN);
+    });
+  };
+
+  // Each attempt takes a new client: one that failed to log in has been destroyed.
+  const attempt = async () => {
+    client = createClient({ intents, allowedMentions: { ...NO_MENTIONS, parse: [] } });
+    wire(client);
+    await client.login(options.token.reveal());
+  };
+
+  return {
+    fatal,
+    async start() {
+      if (allowed.size > 0) logger.info('guild.allow_list', { allowed: allowed.size });
+      await markStale();
+      for (let wait = FIRST_RETRY_MS; !stopping && !isFatal; wait = Math.min(wait * 2, MAX_RETRY_MS)) {
+        try {
+          await attempt();
+          return;
+        } catch (error) {
+          const { code } = errorSummary(error);
+          if (code === 'TokenInvalid') return fail(BAD_TOKEN);
+          if (stopping || isFatal) return;
+          logger.warn('gateway.login_failed', { ...errorSummary(error), retrySeconds: wait / 1000 });
+          await sleep(wait, undefined, { signal: stopWaiting.signal }).catch(() => undefined);
+        }
+      }
+    },
+    isConnected() {
+      if (stopping || !client || client.ws.shards.size === 0) return false;
+      // The status of the manager stays "ready" while a shard reconnects: each shard is asked.
+      return client.ws.shards.every((shard) => shard.status === Status.Ready);
+    },
+    async stop() {
+      stopping = true;
+      stopWaiting.abort();
+      client?.removeAllListeners(Events.InteractionCreate);
+      await Promise.race([router.idle(), sleep(DRAIN_MS, undefined, { ref: false })]);
+      await client?.destroy();
+    },
+  };
+}

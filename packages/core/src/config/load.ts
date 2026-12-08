@@ -25,6 +25,8 @@ export interface BotConfig extends CommonConfig {
   readonly healthPort: number;
   readonly discordBotToken: Secret;
   readonly pseudonymKey: Secret;
+  /** Servers the bot serves; empty means every server (docs/contracts/module.md, "Interaction pipeline"). */
+  readonly allowedGuildIds: readonly string[];
 }
 
 export interface WebConfig extends CommonConfig {
@@ -95,6 +97,18 @@ function forgetPlainSecrets(env: Environment, names: readonly string[]): void {
   for (const secretName of names) Reflect.deleteProperty(process.env, secretName);
 }
 
+const SNOWFLAKE = /^[0-9]{17,20}$/;
+
+// A wrong entry stops the start: guessing would make the bot leave servers it was meant to serve.
+function readAllowedGuilds(env: Environment) {
+  const key = 'ALLOWED_GUILD_IDS';
+  const ids = isSet(env, key) ? (env[key] ?? '').split(',').map((id) => id.trim()) : [];
+  const problems: ConfigProblem[] = ids.every((id) => SNOWFLAKE.test(id))
+    ? []
+    : [{ key, reason: 'must be server ids separated by commas' }];
+  return { ids, problems };
+}
+
 function load(processName: ProcessName, env: Environment) {
   const { settings, problems } = readSettings(env, processName === 'web' ? DEFAULT_HEALTH_PORT.web : DEFAULT_HEALTH_PORT.bot);
   const own: readonly string[] = ['DATABASE_PASSWORD', ...OWN_SECRETS[processName]];
@@ -103,7 +117,8 @@ function load(processName: ProcessName, env: Environment) {
     .filter((secretName) => !own.includes(secretName));
   const refused = refuseSecrets(env, forbidden);
   const read = readSecrets(env, own, settings.SECRETS_FILES_ONLY === 'true');
-  const allProblems = [...problems, ...refused, ...read.problems];
+  const allowed = processName === 'bot' ? readAllowedGuilds(env) : { ids: [], problems: [] };
+  const allProblems = [...problems, ...allowed.problems, ...refused, ...read.problems];
   if (allProblems.length > 0) throw new ConfigError(processName, allProblems);
   forgetPlainSecrets(env, own);
   const secret = (key: string): Secret => {
@@ -121,18 +136,19 @@ function load(processName: ProcessName, env: Environment) {
       password: secret('DATABASE_PASSWORD'),
     },
   };
-  return { common, settings, secret };
+  return { common, settings, secret, allowedGuildIds: allowed.ids };
 }
 
 // The only place of the project that reads the environment (docs/contracts/runtime.md, "Configuration").
 
 export function loadBotConfig(env: Environment = process.env): BotConfig {
-  const { common, settings, secret } = load('bot', env);
+  const { common, settings, secret, allowedGuildIds } = load('bot', env);
   return {
     ...common,
     healthPort: settings.HEALTH_PORT,
     discordBotToken: secret('DISCORD_BOT_TOKEN'),
     pseudonymKey: secret('PSEUDONYM_KEY'),
+    allowedGuildIds,
   };
 }
 

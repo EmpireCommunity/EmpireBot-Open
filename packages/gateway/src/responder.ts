@@ -1,0 +1,102 @@
+import type { MessageSpec, ModalSpec, ReplySpec } from '@empirecommunity/bot-contracts';
+import { MessageFlags, type RepliableInteraction } from 'discord.js';
+
+import type { Renderer } from './render.js';
+
+/** The one place that answers an interaction, and that remembers what has been answered. */
+
+export type DeferMode = 'ephemeral' | 'public' | 'update';
+
+/** The client default as well; repeated on every response so that no default is ever relied on. */
+export const NO_MENTIONS = { parse: [], repliedUser: false } as const;
+
+const flagsFor = (isPublic: boolean) => (isPublic ? {} : { flags: MessageFlags.Ephemeral as const });
+
+export interface Responder {
+  defer(mode: DeferMode): Promise<void>;
+  reply(spec: ReplySpec): Promise<void>;
+  update(spec: MessageSpec): Promise<void>;
+  showModal(spec: ModalSpec): Promise<void>;
+  /** A text of the router itself, such as a refusal or an error: always ephemeral. */
+  notice(content: string): Promise<void>;
+  /** Whether the member has been given something to see, or an update was acknowledged. */
+  answered(): boolean;
+}
+
+export function createResponder(
+  interaction: RepliableInteraction,
+  renderer: Renderer,
+  locales: () => { readonly member: string; readonly guild: string },
+): Responder {
+  let deferred: DeferMode | null = null;
+  let sent = false;
+
+  const send = async (content: string, components: object[], isPublic: boolean) => {
+    const message = { content, components: components as never[], allowedMentions: NO_MENTIONS };
+    if (!interaction.deferred && !interaction.replied) {
+      await interaction.reply({ ...message, ...flagsFor(isPublic) });
+    } else if (!sent && deferred !== 'update') {
+      // The deferred reply: its visibility was fixed when it was deferred.
+      await interaction.editReply(message);
+    } else {
+      await interaction.followUp({ ...message, ...flagsFor(isPublic) });
+    }
+    sent = true;
+  };
+
+  const messageComponent = () => {
+    if (interaction.isMessageComponent()) return interaction;
+    throw new Error('only a component can update its message');
+  };
+
+  return {
+    async defer(mode) {
+      if (mode === 'update') await messageComponent().deferUpdate();
+      else await interaction.deferReply(flagsFor(mode === 'public'));
+      deferred = mode;
+    },
+
+    async reply(spec) {
+      const isPublic = spec.public === true;
+      const fixed = deferred === 'ephemeral' || deferred === 'public';
+      if (fixed && !sent && isPublic !== (deferred === 'public')) {
+        throw new Error('the reply does not match the visibility the declaration deferred with');
+      }
+      const { content, components } = renderer.message(spec, isPublic ? locales().guild : locales().member);
+      await send(content, components, isPublic);
+    },
+
+    async update(spec) {
+      const component = messageComponent();
+      if (sent || deferred === 'ephemeral' || deferred === 'public') {
+        throw new Error('the message can be updated only once, and not after a reply');
+      }
+      const isPrivate = component.message.flags.has(MessageFlags.Ephemeral);
+      const { content, components } = renderer.message(spec, isPrivate ? locales().member : locales().guild);
+      const message = { content, components: components as never[], allowedMentions: NO_MENTIONS };
+      if (deferred === 'update') await component.editReply(message);
+      else await component.update(message);
+      sent = true;
+    },
+
+    async showModal(spec) {
+      if (interaction.isModalSubmit()) throw new Error('a modal cannot open another one');
+      if (deferred !== null || sent) throw new Error('a modal is the first response: nothing before it');
+      await interaction.showModal(renderer.modal(spec.action, spec.shortId, locales().member) as never);
+      sent = true;
+    },
+
+    async notice(content) {
+      // A public placeholder cannot become private: it is removed and the text goes in an ephemeral follow-up.
+      if (deferred === 'public' && !sent) {
+        await interaction.deleteReply();
+        await interaction.followUp({ content, allowedMentions: NO_MENTIONS, ...flagsFor(false) });
+        sent = true;
+        return;
+      }
+      await send(content, [], false);
+    },
+
+    answered: () => sent || deferred === 'update',
+  };
+}

@@ -12,6 +12,12 @@
     },
     {
       "path": "../../packages/modules"
+    },
+    {
+      "path": "../../packages/contracts"
+    },
+    {
+      "path": "../../packages/i18n"
     }
   ]
 }

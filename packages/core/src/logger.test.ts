@@ -118,6 +118,18 @@ describe('logger', () => {
     expect(errorSummary('a string thrown with words in it')).toEqual({ type: 'string', code: 'none' });
   });
 
+  it('keeps the numeric code of a Discord error, and nothing else of it', () => {
+    const { logger, lines, last } = capture();
+    const url = 'https://discord.com/api/v10/interactions/1/abc123/callback';
+    const error = Object.assign(new TypeError('Missing Permissions'), { code: 50013, status: 403, url });
+
+    logger.error('interaction.failed', { error });
+
+    expect(last()['error']).toEqual({ type: 'TypeError', code: '50013' });
+    expect(lines[0]).not.toContain('abc123');
+    expect(errorSummary({ code: 1.5 })).toEqual({ type: 'object', code: 'none' });
+  });
+
   it('refuses free text as the event type', () => {
     const { logger, lines, last } = capture();
 

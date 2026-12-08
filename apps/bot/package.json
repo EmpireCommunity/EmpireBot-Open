@@ -12,10 +12,13 @@
     "!dist/tsconfig.tsbuildinfo"
   ],
   "dependencies": {
+    "@empirecommunity/bot-contracts": "workspace:*",
     "@empirecommunity/bot-core": "workspace:*",
     "@empirecommunity/bot-db": "workspace:*",
     "@empirecommunity/bot-gateway": "workspace:*",
+    "@empirecommunity/bot-i18n": "workspace:*",
     "@empirecommunity/bot-modules": "workspace:*",
+    "discord.js": "14.28.1",
     "pg-boss": "12.41.0",
     "zod": "4.6.7"
   }

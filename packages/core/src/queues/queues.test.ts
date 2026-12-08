@@ -119,6 +119,7 @@ describe('running a job', () => {
     ['an error', () => Promise.reject(new Error('could not ban Someone')), 'handler_failed'],
     ['a JobFailure', () => Promise.reject(new JobFailure('missing_permission')), 'missing_permission'],
     ['a database error', () => Promise.reject(Object.assign(new Error('row 42'), { code: '23505' })), '23505'],
+    ['a Discord error', () => Promise.reject(Object.assign(new Error('Unknown Member'), { code: 10007 })), '10007'],
   ])('keeps only a code from %s', async (_, handler, code) => {
     const onFailure = vi.fn();
 

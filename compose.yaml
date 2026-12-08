@@ -102,6 +102,8 @@ services:
       DISCORD_BOT_TOKEN_FILE: /run/secrets/discord_bot_token
       PSEUDONYM_KEY_FILE: /run/secrets/pseudonym_key
       HEALTH_PORT: '8081'
+      # Optional: server ids separated by commas. The bot leaves every other server. Empty means no list.
+      ALLOWED_GUILD_IDS: ${ALLOWED_GUILD_IDS:-}
     secrets:
       - source: db_bot_password
         target: database_password

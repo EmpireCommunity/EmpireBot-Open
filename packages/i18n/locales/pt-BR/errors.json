@@ -1,0 +1,13 @@
+{
+  "unknown": "Essa ação não está disponível.",
+  "guild_only": "Isso só funciona dentro de um servidor.",
+  "server_not_allowed": "Este bot não está disponível neste servidor.",
+  "module_disabled": "Esse recurso está desligado neste servidor.",
+  "denied": "Você não tem permissão para fazer isso.",
+  "two_factor_required": "Isso exige verificação em duas etapas: entre no painel e tente de novo.",
+  "cooldown": "Aguarde {{seconds}} s para usar de novo.",
+  "invalid_input": "Essa entrada não é válida.",
+  "failed": "Algo deu errado. Referência: {{ref}}",
+  "missing_permission": "Falta ao bot uma permissão necessária. Peça a um administrador do servidor para conferir o cargo dele e as permissões do canal. Referência: {{ref}}",
+  "missing_access": "O bot não consegue ver ou acessar o que é necessário. Peça a um administrador do servidor para liberar o acesso. Referência: {{ref}}"
+}
