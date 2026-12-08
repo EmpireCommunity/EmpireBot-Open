@@ -1,6 +1,6 @@
 import type { ModuleManifest } from '@empirecommunity/bot-contracts';
 import { PgBoss } from 'pg-boss';
-import { afterAll, beforeAll, describe, expect, it } from 'vitest';
+import { afterAll, beforeAll, describe, expect, it, onTestFinished } from 'vitest';
 
 import { createTestDatabase, runMigrate, silentLogger, type TestDatabase } from '../testkit/database.testkit.js';
 import { botBossOptions, createJobs, JobFailure } from './jobs.js';
@@ -241,6 +241,34 @@ describe('queues against PostgreSQL', () => {
       await jobs.stop();
     }
   });
+
+  it('fire a scheduled job with the rights of bot', async () => {
+    const before = botJobs();
+    await before.start();
+    try {
+      await before.schedule('sample.cron', '* * * * *', { guildId: '7' });
+    } finally {
+      await before.stop();
+    }
+    // As if the last pass and the last occurrence were long ago, so the pass made at start sends one at once.
+    await owner('UPDATE empirebot_jobs.version SET cron_on = NULL');
+    await owner("UPDATE empirebot_jobs.schedule SET sent_on = now() - interval '2 minutes' WHERE name = 'sample.cron'");
+
+    const lines: string[] = [];
+    const jobs = botJobs(lines);
+    // Runs when the test times out too, which is how a schedule that never fires ends.
+    onTestFinished(async () => {
+      await jobs.unschedule('sample.cron');
+      await jobs.stop();
+    });
+    let fire: (data: unknown) => void = () => {};
+    const fired = new Promise<unknown>((resolve) => (fire = resolve));
+    await jobs.start();
+    await jobs.work('sample.cron', async ({ data }) => fire(data));
+
+    expect(await fired).toEqual({ guildId: '7' });
+    expect(lines.join('')).not.toContain('jobs.error');
+  }, 10_000);
 
   it('refuse, through the wrapper, data with text, long retention and undeclared queues', async () => {
     const jobs = botJobs();
