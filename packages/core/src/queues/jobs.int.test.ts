@@ -1,6 +1,6 @@
 import type { ModuleManifest } from '@empirecommunity/bot-contracts';
 import { PgBoss } from 'pg-boss';
-import { afterAll, beforeAll, describe, expect, it, vi } from 'vitest';
+import { afterAll, beforeAll, describe, expect, it } from 'vitest';
 
 import { createTestDatabase, runMigrate, silentLogger, type TestDatabase } from '../testkit/database.testkit.js';
 import { botBossOptions, createJobs, JobFailure } from './jobs.js';
@@ -31,8 +31,6 @@ const queueRows = async () =>
          FROM empirebot_jobs.queue WHERE name LIKE 'sample.%' ORDER BY name`,
     )
   ).rows;
-
-const waitFor = (check: () => Promise<unknown>) => vi.waitFor(check, { timeout: 20_000, interval: 200 });
 
 function botJobs(lines: string[] = []) {
   return createJobs({
@@ -134,25 +132,30 @@ describe('queues against PostgreSQL', () => {
   it('run, retire to the dead letter queue and keep only a code, with the rights of bot', async () => {
     const lines: string[] = [];
     const jobs = botJobs(lines);
-    const seen: unknown[] = [];
+    let seen = 0;
+    let allSeen = () => {};
+    const handled = new Promise<void>((resolve) => (allSeen = resolve));
     await jobs.start();
     try {
-      await jobs.work('sample.work', async ({ data }) => {
-        seen.push(data);
-        if (data['fail']) throw new Error('could not reach Someone Important');
-        if (data['code']) throw new JobFailure('missing_permission');
-      });
       const done = await jobs.send('sample.work', { guildId: '1' });
       const failed = await jobs.send('sample.work', { fail: true });
       const coded = await jobs.send('sample.work', { code: true });
+      await jobs.work('sample.work', async ({ data }) => {
+        seen += 1;
+        if (seen === 3) allSeen();
+        if (data['fail']) throw new Error('could not reach Someone Important');
+        if (data['code']) throw new JobFailure('missing_permission');
+      });
+
+      // Stopping waits for the jobs in progress to be settled.
+      await handled;
+      await jobs.stop();
 
       const job = async (id: string | null) =>
         (await owner('SELECT state, output FROM empirebot_jobs.job WHERE id = $1', [id])).rows[0];
-      await waitFor(async () => {
-        expect(await job(done)).toEqual({ state: 'completed', output: null });
-        expect(await job(failed)).toEqual({ state: 'failed', output: { code: 'handler_failed' } });
-        expect(await job(coded)).toEqual({ state: 'failed', output: { code: 'missing_permission' } });
-      });
+      expect(await job(done)).toEqual({ state: 'completed', output: null });
+      expect(await job(failed)).toEqual({ state: 'failed', output: { code: 'handler_failed' } });
+      expect(await job(coded)).toEqual({ state: 'failed', output: { code: 'missing_permission' } });
       const dead = await owner("SELECT source_output FROM empirebot_jobs.job WHERE name = 'sample.dead'");
       expect(dead.rows).toHaveLength(2);
       const stored = await owner('SELECT output::text, source_output::text FROM empirebot_jobs.job');
@@ -164,45 +167,80 @@ describe('queues against PostgreSQL', () => {
     }
   });
 
-  it('are scheduled and cleaned up by bot without a permission error or a temporary table', async () => {
+  it('are cleaned up by bot without a permission error or a temporary table', async () => {
     const errors: unknown[] = [];
-    const boss = new PgBoss({
-      ...botBossOptions(database.pool('empirebot_bot')),
-      superviseIntervalSeconds: 1,
-      monitorIntervalSeconds: 1,
-      maintenanceIntervalSeconds: 1,
-      cronMonitorIntervalSeconds: 1,
-    });
+    // The pass is run by hand: no timer of the library takes part.
+    const boss = new PgBoss({ ...botBossOptions(database.pool('empirebot_bot')), supervise: false, schedule: false });
     boss.on('error', (error) => errors.push(error));
     await boss.start();
     try {
-      await boss.schedule('sample.cron', '* * * * *', { guildId: '1' });
-      // An ended job past its time: maintenance has to delete it.
+      // An ended job past its time, in a queue whose maintenance is due.
       const old = await boss.send('sample.dead', { guildId: '1' });
       await owner(
         `UPDATE empirebot_jobs.job SET state = 'completed', completed_on = now() - interval '8 days' WHERE id = $1`,
         [old],
       );
-      await boss.supervise();
+      await owner("UPDATE empirebot_jobs.queue SET maintain_on = NULL, monitor_on = NULL WHERE name = 'sample.dead'");
 
-      await waitFor(async () => {
-        const gone = await owner('SELECT 1 FROM empirebot_jobs.job WHERE id = $1', [old]);
-        expect(gone.rows).toEqual([]);
-      });
-      // A cron of minutes, as production uses: the job appears at the next turn of a minute.
-      await vi.waitFor(
-        async () => {
-          const sent = await owner("SELECT 1 FROM empirebot_jobs.job WHERE name = 'sample.cron'");
-          expect(sent.rows.length).toBeGreaterThan(0);
-        },
-        { timeout: 75_000, interval: 500 },
-      );
-      await boss.unschedule('sample.cron');
+      await boss.supervise('sample.dead');
+
+      const left = await owner('SELECT 1 FROM empirebot_jobs.job WHERE id = $1', [old]);
+      expect(left.rows).toEqual([]);
       expect(errors).toEqual([]);
     } finally {
       await boss.stop({ close: false });
     }
-  }, 120_000);
+  });
+
+  it('are sent with options, scheduled and unscheduled through the wrapper, with the rights of bot', async () => {
+    const lines: string[] = [];
+    const jobs = botJobs(lines);
+    await jobs.start();
+    try {
+      const id = await jobs.send(
+        'sample.work',
+        { guildId: '1' },
+        { startAfter: 3600, singletonKey: 'one', retryLimit: 1, expireInSeconds: 60, deleteAfterSeconds: 120 },
+      );
+      const sent = await owner(
+        `SELECT data, state, singleton_key, retry_limit, expire_seconds, deletion_seconds,
+                start_after > created_on + interval '59 minutes' AS delayed
+           FROM empirebot_jobs.job WHERE id = $1`,
+        [id],
+      );
+      expect(sent.rows[0]).toEqual({
+        data: { guildId: '1' },
+        state: 'created',
+        singleton_key: 'one',
+        retry_limit: 1,
+        expire_seconds: 60,
+        deletion_seconds: 120,
+        delayed: true,
+      });
+
+      const schedules = async () =>
+        (
+          await owner(
+            `SELECT key, cron, timezone, data, options FROM empirebot_jobs.schedule
+              WHERE name = 'sample.cron' ORDER BY key`,
+          )
+        ).rows;
+      await jobs.schedule('sample.cron', '0 3 * * *', { guildId: '1' }, { key: 'a', tz: 'America/Sao_Paulo' });
+      await jobs.schedule('sample.cron', '0 4 * * *', { guildId: '2' }, { key: 'b', retentionSeconds: 3600 });
+      expect(await schedules()).toMatchObject([
+        { key: 'a', cron: '0 3 * * *', timezone: 'America/Sao_Paulo', data: { guildId: '1' } },
+        { key: 'b', cron: '0 4 * * *', timezone: 'UTC', data: { guildId: '2' }, options: { retentionSeconds: 3600 } },
+      ]);
+
+      await jobs.unschedule('sample.cron', 'a');
+      expect(await schedules()).toMatchObject([{ key: 'b' }]);
+      await jobs.unschedule('sample.cron', 'b');
+      expect(await schedules()).toEqual([]);
+      expect(lines.join('')).not.toContain('jobs.error');
+    } finally {
+      await jobs.stop();
+    }
+  });
 
   it('refuse, through the wrapper, data with text, long retention and undeclared queues', async () => {
     const jobs = botJobs();

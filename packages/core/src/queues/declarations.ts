@@ -25,11 +25,32 @@ export class ManifestError extends Error {
   readonly code = 'invalid_manifest';
   readonly context: Readonly<Record<string, string>>;
 
-  constructor(moduleId: string, problem: string) {
+  /** `where` names the queue and option at fault: it is what the log of a failed start shows. */
+  constructor(moduleId: string, problem: string, where: Readonly<{ queue?: string; option?: string }> = {}) {
     super(`invalid module manifest ${moduleId}: ${problem}`);
     this.name = 'ManifestError';
-    this.context = { moduleId };
+    this.context = { moduleId, ...where };
   }
+}
+
+type Issue = NonNullable<ReturnType<typeof moduleManifestSchema.safeParse>['error']>['issues'][number];
+
+/** The queue and option an issue is about, read from its path: queues, index, options, option. */
+function locate(manifest: ModuleManifest, issue: Issue): { queue?: string; option?: string } {
+  const [list, index, , field] = issue.path;
+  if (list !== 'queues' || typeof index !== 'number') return {};
+  const queue = manifest.queues?.[index]?.name;
+  const option = issue.code === 'unrecognized_keys' ? issue.keys[0] : field;
+  return {
+    ...(typeof queue === 'string' ? { queue } : {}),
+    ...(typeof option === 'string' ? { option } : {}),
+  };
+}
+
+function describeIssue(manifest: ModuleManifest, issue: Issue): string {
+  const { queue, option } = locate(manifest, issue);
+  const subject = [queue && `queue ${queue}`, option && `option ${option}`].filter(Boolean).join(' ');
+  return `${subject || issue.path.join('.')}: ${issue.message}`;
 }
 
 // Every option is written out: updateQueue only changes what it is given, so an option removed from a manifest has to
@@ -81,8 +102,10 @@ export function collectQueues(manifests: readonly ModuleManifest[]): EffectiveQu
   return manifests.flatMap((manifest) => {
     const parsed = moduleManifestSchema.safeParse(manifest);
     if (!parsed.success) {
-      const where = parsed.error.issues.map((issue) => `${issue.path.join('.')} ${issue.message}`).join('; ');
-      throw new ManifestError(String(manifest.id), where);
+      const { issues } = parsed.error;
+      const problem = issues.map((issue) => describeIssue(manifest, issue)).join('; ');
+      const first = issues[0];
+      throw new ManifestError(String(manifest.id), problem, first ? locate(manifest, first) : {});
     }
     if (ids.has(parsed.data.id)) throw new ManifestError(parsed.data.id, 'module id used twice');
     ids.add(parsed.data.id);

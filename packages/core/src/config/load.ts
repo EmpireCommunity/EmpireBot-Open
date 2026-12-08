@@ -88,6 +88,13 @@ function readSecrets(env: Environment, names: readonly string[], filesOnly: bool
   };
 }
 
+// A child process, or anything that later lists the environment, gets none of them. The system still holds what the
+// process started with: outside development, secrets come from files (docs/contracts/runtime.md).
+function forgetPlainSecrets(env: Environment, names: readonly string[]): void {
+  if (env !== process.env) return;
+  for (const secretName of names) Reflect.deleteProperty(process.env, secretName);
+}
+
 function load(processName: ProcessName, env: Environment) {
   const { settings, problems } = readSettings(env, processName === 'web' ? DEFAULT_HEALTH_PORT.web : DEFAULT_HEALTH_PORT.bot);
   const own: readonly string[] = ['DATABASE_PASSWORD', ...OWN_SECRETS[processName]];
@@ -98,6 +105,7 @@ function load(processName: ProcessName, env: Environment) {
   const read = readSecrets(env, own, settings.SECRETS_FILES_ONLY === 'true');
   const allProblems = [...problems, ...refused, ...read.problems];
   if (allProblems.length > 0) throw new ConfigError(processName, allProblems);
+  forgetPlainSecrets(env, own);
   const secret = (key: string): Secret => {
     const value = read.secrets.get(key);
     if (value === undefined) throw new ConfigError(processName, [{ key, reason: 'is missing' }]);

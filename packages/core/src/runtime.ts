@@ -10,7 +10,7 @@ import {
 
 import { ConfigError, EXIT_CONFIG } from './config/error.js';
 import type { DatabaseSettings, ProcessName } from './config/load.js';
-import { createLogger, errorSummary, type Logger } from './logger.js';
+import { createLogger, errorSummary, type LogDestination, type Logger } from './logger.js';
 
 // One pool per process. Each stays below the connection limit of its database role.
 const POOL_SIZE = { bot: 10, web: 10, migrate: 3 } as const;
@@ -63,7 +63,12 @@ function contextOf(error: unknown): unknown {
 }
 
 /** Entry point of a process: reports a failure without values and sets the exit code. */
-export async function runProcess(processName: ProcessName, main: () => Promise<void>): Promise<void> {
+export async function runProcess(
+  processName: ProcessName,
+  main: () => Promise<void>,
+  /** Where the failure is logged; standard output when absent. */
+  destination?: LogDestination,
+): Promise<void> {
   try {
     await main();
   } catch (error) {
@@ -71,7 +76,7 @@ export async function runProcess(processName: ProcessName, main: () => Promise<v
       // Written for the operator, and holds names only.
       process.stderr.write(`${error.message}\n`);
     } else {
-      createLogger(processName, 'info').fatal('process.failed', {
+      createLogger(processName, 'info', destination).fatal('process.failed', {
         error: errorSummary(error),
         // Ids and codes naming what failed; "context" would be redacted by its name.
         where: contextOf(error),

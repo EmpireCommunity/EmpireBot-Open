@@ -126,6 +126,27 @@ CREATE INDEX change_notice_guild_idx ON empirebot.change_notice (guild_id, id);
 -- Only the trigger below writes notices.
 GRANT SELECT, DELETE ON empirebot.change_notice TO empirebot_bot;
 
+-- A row that names the database as actor comes only from a trigger of a recorded table: written directly, it would be a
+-- forged record. The depth is 1 for a direct insert and 2 or more from such a trigger. The application roles create no
+-- trigger and no table, so they cannot raise it.
+CREATE FUNCTION empirebot.refuse_forged_audit() RETURNS trigger
+  LANGUAGE plpgsql
+  SECURITY INVOKER
+  SET search_path = pg_catalog, pg_temp
+AS $$
+BEGIN
+  IF NEW.actor_kind = 'database' AND pg_trigger_depth() < 2 THEN
+    RAISE EXCEPTION 'only a change record names the database as actor' USING ERRCODE = 'insufficient_privilege';
+  END IF;
+  RETURN NEW;
+END
+$$;
+
+REVOKE EXECUTE ON FUNCTION empirebot.refuse_forged_audit() FROM PUBLIC;
+
+CREATE TRIGGER refuse_forged BEFORE INSERT ON empirebot.audit_event
+  FOR EACH ROW EXECUTE FUNCTION empirebot.refuse_forged_audit();
+
 -- Change record functions ---------------------------------------------------------------------------------------------
 
 -- What identifies a row of a recorded table, without its server.

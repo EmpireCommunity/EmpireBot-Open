@@ -75,6 +75,47 @@ describe('rights of the application roles', () => {
     }
   });
 
+  // A grant on some columns only does not show in has_table_privilege: audit_event INSERT is one.
+  it.each(TABLES)('hold no column grant beyond the contract on %s', async (table) => {
+    for (const role of ['bot', 'web'] as const) {
+      const { rows } = await database.pool('postgres').query(
+        `SELECT privilege FROM unnest(ARRAY['SELECT','INSERT','UPDATE','REFERENCES']) AS privilege
+          WHERE has_any_column_privilege($1, $2, privilege)`,
+        [`empirebot_${role}`, `empirebot.${table}`],
+      );
+      const held = rows.map((row) => (row.privilege === 'SELECT' ? 'S' : row.privilege[0])).join('');
+      const expected = (RIGHTS[table]?.[role] ?? '').replace('D', '');
+
+      expect({ role, held }).toEqual({ role, held: table === 'audit_event' ? 'SI' : expected });
+    }
+  });
+
+  it.each(['empirebot_bot', 'empirebot_web'] as const)(
+    'refuse %s an audit row that says the database made it',
+    async (role) => {
+      const insert = `INSERT INTO empirebot.audit_event (guild_id, actor_kind, action, outcome)
+                      VALUES (1, 'database', 'permission_grant.insert', 'success')`;
+
+      await refused(role, insert);
+    },
+  );
+
+  it('keep the notice function from recording another table', async () => {
+    await run(
+      'postgres',
+      `SET ROLE empirebot_owner;
+       CREATE TABLE empirebot.other (guild_id bigint);
+       CREATE TRIGGER record_notice AFTER INSERT ON empirebot.other
+         FOR EACH ROW EXECUTE FUNCTION empirebot.record_change_notice();
+       RESET ROLE`,
+    );
+    try {
+      await expect(run('postgres', 'INSERT INTO empirebot.other VALUES (1)')).rejects.toMatchObject({ code: '42501' });
+    } finally {
+      await run('postgres', 'DROP TABLE empirebot.other');
+    }
+  });
+
   it.each(['empirebot_bot', 'empirebot_web'] as const)('give %s no way to change the structure', async (role) => {
     await refused(role, 'CREATE TABLE empirebot.own (id int)');
     await refused(role, 'CREATE TABLE public.own (id int)');
@@ -114,7 +155,7 @@ describe('rights of the application roles', () => {
 
   it('let nobody but the owner execute or attach the recording functions', async () => {
     for (const role of ['empirebot_bot', 'empirebot_web']) {
-      for (const name of ['record_change_notice()', 'record_change_audit()']) {
+      for (const name of ['record_change_notice()', 'record_change_audit()', 'refuse_forged_audit()']) {
         const { rows } = await database
           .pool('postgres')
           .query('SELECT has_function_privilege($1, $2, $3) AS allowed', [role, `empirebot.${name}`, 'EXECUTE']);

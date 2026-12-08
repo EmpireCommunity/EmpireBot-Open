@@ -56,6 +56,34 @@ describe('declared queues', () => {
   });
 });
 
+describe('a refused manifest', () => {
+  const refusal = (queues: object[]) => {
+    try {
+      collectQueues([{ id: 'sample', queues: queues as never }]);
+    } catch (error) {
+      return error as ManifestError;
+    }
+    throw new Error('expected a manifest error');
+  };
+
+  it.each([
+    ['a value out of range', { retentionSeconds: WEEK + 1 }, 'retentionSeconds'],
+    ['an unknown option', { partition: true }, 'partition'],
+  ])('names the queue and the option for %s', (_, options, option) => {
+    const error = refusal([{ name: 'sample.work', options }]);
+
+    expect(error.context).toEqual({ moduleId: 'sample', queue: 'sample.work', option });
+    expect(error.message).toContain('sample.work');
+    expect(error.message).toContain(option);
+  });
+
+  it('names the queue alone when the problem is not one of its options', () => {
+    const error = refusal([{ name: 'sample.fine' }, { name: 'other.work' }]);
+
+    expect(error.context).toEqual({ moduleId: 'sample', queue: 'other.work' });
+  });
+});
+
 describe('job data and options', () => {
   it('accepts ids, codes, numbers and times', () => {
     const data = { guildId: '123456789012345678', code: 'ban_expired', at: '2026-12-08T10:00:00.000Z', list: [1, null] };

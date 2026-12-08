@@ -11,6 +11,10 @@ All notable changes to this project are documented here. The format follows
 - Runtime base: each process reads its own validated configuration (secrets from files, exit 78 naming the key), logs
   with redaction, answers a health check on the loopback interface and stops cleanly. `bot` and `web` refuse a database
   role that could change the structure.
+- Review hardening of the runtime base: direct inserts of audit rows naming the database are refused; the logger
+  redacts addresses anywhere in a value; secret files are read once, with the whitespace rule of the role script, and
+  plain secret variables are removed after loading; more elevated database memberships are refused; manifest errors name
+  the queue and option; no test waits on the clock; a `coverage` script (`@vitest/coverage-v8`).
 - First database migration (servers and their mirror, audit, change notices and the settings tables, with the rights of
   each role) and a forward-only, checksummed and locked migration runner used by `migrate`.
 - Job queues on pg-boss: declared in module manifests, created by `migrate`, used by `bot` with limited rights, with

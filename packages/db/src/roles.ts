@@ -3,6 +3,7 @@ import type { Pool } from './connection.js';
 /** Created by whoever operates the database, never by a migration (docs/contracts/runtime.md, "Database roles"). */
 export const OWNER_ROLE = 'empirebot_owner';
 export const BOT_ROLE = 'empirebot_bot';
+const MIGRATOR_ROLE = 'empirebot_migrator';
 
 export class ElevatedRoleError extends Error {
   readonly code = 'elevated_role';
@@ -13,13 +14,26 @@ export class ElevatedRoleError extends Error {
   }
 }
 
-/** bot and web refuse to run with a role that is superuser, has role attributes or is a member of the owner role. */
+// Membership in any of these reaches beyond what an application role may do: the structure, the server's files and
+// programs, or every row.
+const FORBIDDEN_MEMBERSHIPS = [
+  OWNER_ROLE,
+  MIGRATOR_ROLE,
+  'pg_read_server_files',
+  'pg_write_server_files',
+  'pg_execute_server_program',
+  'pg_read_all_data',
+  'pg_write_all_data',
+];
+
+/** bot and web refuse to run with a role that is superuser, has role attributes or one of the memberships above. */
 export async function assertApplicationRole(pool: Pick<Pool, 'query'>): Promise<void> {
   const { rows } = await pool.query<{ elevated: boolean }>(
-    `SELECT rolsuper OR rolcreatedb OR rolcreaterole OR rolreplication OR rolbypassrls
-            OR pg_catalog.pg_has_role(oid, $1, 'MEMBER') AS elevated
-       FROM pg_catalog.pg_roles WHERE rolname = current_user`,
-    [OWNER_ROLE],
+    `SELECT me.rolsuper OR me.rolcreatedb OR me.rolcreaterole OR me.rolreplication OR me.rolbypassrls
+            OR EXISTS (SELECT FROM pg_catalog.pg_roles AS other
+                        WHERE other.rolname = ANY($1) AND pg_catalog.pg_has_role(me.oid, other.oid, 'MEMBER')) AS elevated
+       FROM pg_catalog.pg_roles AS me WHERE me.rolname = current_user`,
+    [FORBIDDEN_MEMBERSHIPS],
   );
   if (rows[0]?.elevated !== false) throw new ElevatedRoleError();
 }

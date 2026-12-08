@@ -5,7 +5,9 @@ import path from 'node:path';
 import { assertApplicationRole, createPool, ElevatedRoleError, sharedMigrations } from '@empirecommunity/bot-db';
 import { afterAll, afterEach, beforeEach, describe, expect, it } from 'vitest';
 
-import { createTestDatabase, runMigrate, type TestDatabase } from './testkit/database.testkit.js';
+import { openApplicationDatabase } from './runtime.js';
+import { Secret } from './secret.js';
+import { createTestDatabase, runMigrate, silentLogger, type TestDatabase, type TestRole } from './testkit/database.testkit.js';
 
 const folders: string[] = [];
 afterAll(() => folders.forEach((folder) => rmSync(folder, { recursive: true, force: true })));
@@ -93,6 +95,51 @@ describe('migrate against PostgreSQL', () => {
     const connection = { ...database.settings('empirebot_migrator'), password: () => 'wrong' };
 
     await expect(runMigrate(database, { connection })).rejects.toMatchObject({ code: '28P01' });
+  });
+
+  it.each([
+    'empirebot_owner',
+    'empirebot_migrator',
+    'pg_read_server_files',
+    'pg_write_server_files',
+    'pg_execute_server_program',
+    'pg_read_all_data',
+    'pg_write_all_data',
+  ])('keeps bot and web from running as a member of %s', async (membership) => {
+    // A role of its own for this test: the cluster roles are shared by every test database.
+    const probe = `probe_${membership}`;
+    const client = await database.pool('postgres').connect();
+    try {
+      await client.query(`CREATE ROLE ${probe}`);
+      await client.query(`SET ROLE ${probe}`);
+      await expect(assertApplicationRole(client)).resolves.toBeUndefined();
+      await client.query(`RESET ROLE; GRANT ${membership} TO ${probe}; SET ROLE ${probe}`);
+
+      await expect(assertApplicationRole(client)).rejects.toBeInstanceOf(ElevatedRoleError);
+    } finally {
+      await client.query(`RESET ROLE; DROP ROLE IF EXISTS ${probe}`);
+      client.release();
+    }
+  });
+
+  it('opens the database of bot and web for an application role only', async () => {
+    const target = (role: TestRole) => {
+      const { host, port, database: name, user, password } = database.settings(role);
+      return { host, port, database: name, user, password: new Secret(password()) };
+    };
+
+    const pool = await openApplicationDatabase('bot', target('empirebot_bot'), silentLogger());
+    try {
+      const { rows } = await pool.query('SELECT current_user AS role, current_setting($1) AS name', [
+        'application_name',
+      ]);
+      expect(rows[0]).toEqual({ role: 'empirebot_bot', name: 'empirebot-bot' });
+    } finally {
+      await pool.end();
+    }
+    await expect(openApplicationDatabase('web', target('empirebot_migrator'), silentLogger())).rejects.toBeInstanceOf(
+      ElevatedRoleError,
+    );
   });
 
   it('keeps bot and web from running with a role that can change the structure', async () => {

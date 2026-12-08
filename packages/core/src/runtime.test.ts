@@ -1,9 +1,9 @@
 import { DatabaseRejectedError, ElevatedRoleError, waitForDatabase } from '@empirecommunity/bot-db';
-import { describe, expect, it } from 'vitest';
+import { describe, expect, it, vi } from 'vitest';
 
 import { ConfigError } from './config/error.js';
 import { healthReport, startHealthServer } from './health.js';
-import { exitCodeFor } from './runtime.js';
+import { exitCodeFor, runProcess } from './runtime.js';
 
 function failingPool(code: string, failures: number) {
   let calls = 0;
@@ -54,6 +54,51 @@ describe('exit codes', () => {
     expect(exitCodeFor(new DatabaseRejectedError('28P01'))).toBe(78);
     expect(exitCodeFor(new ElevatedRoleError())).toBe(78);
     expect(exitCodeFor(new Error('anything else'))).toBe(1);
+  });
+});
+
+describe('running a process', () => {
+  /** Runs a failing process and gives back what it wrote and the exit code it set, restoring the real one. */
+  async function failed(error: Error) {
+    const lines: string[] = [];
+    const stderr = vi.spyOn(process.stderr, 'write').mockImplementation((chunk) => {
+      lines.push(String(chunk));
+      return true;
+    });
+    const previous = process.exitCode;
+    try {
+      await runProcess('bot', () => Promise.reject(error), { write: (line: string) => void lines.push(line) });
+      return { output: lines.join(''), exitCode: process.exitCode };
+    } finally {
+      process.exitCode = previous;
+      stderr.mockRestore();
+    }
+  }
+
+  const noisy = <T extends Error>(error: T): T =>
+    Object.assign(error, {
+      message: 'password synthetic-value for user someone at host db',
+      stack: 'Error: synthetic-value\n    at somewhere',
+    });
+
+  it.each([
+    ['a refused login', noisy(new DatabaseRejectedError('28P01')), 78, '28P01'],
+    ['an elevated role', noisy(new ElevatedRoleError()), 78, 'elevated_role'],
+    ['anything else', noisy(Object.assign(new Error(), { code: 'ECONNRESET' })), 1, 'ECONNRESET'],
+  ])('ends after %s with its code and no value in the output', async (_, error, exitCode, code) => {
+    const result = await failed(error);
+
+    expect(result.exitCode).toBe(exitCode);
+    expect(result.output).toContain('process.failed');
+    expect(result.output).toContain(code);
+    expect(result.output).not.toMatch(/synthetic-value|someone|somewhere/);
+  });
+
+  it('ends after a configuration error with 78 and the names of the keys', async () => {
+    const result = await failed(new ConfigError('bot', [{ key: 'DATABASE_HOST', reason: 'is required' }]));
+
+    expect(result).toMatchObject({ exitCode: 78 });
+    expect(result.output).toContain('DATABASE_HOST: is required');
   });
 });
 

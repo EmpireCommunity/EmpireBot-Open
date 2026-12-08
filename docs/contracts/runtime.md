@@ -11,8 +11,13 @@ application).
 - Only the config module reads the environment. It validates everything with Zod at start and exits with code 78 and
   the **names** (never values) of what is missing or wrong.
 - A secret is read from the file named by `NAME_FILE`, or from `NAME`. Both set: refuse to start. Files are preferred.
-- A host can require **files only**: then a secret given as `NAME` stops the start. Recommended in production, because
-  environment variables are visible to container inspection and child processes.
+- **Outside development, files only** (`SECRETS_FILES_ONLY=true`, as the Compose file sets): then a secret given as
+  `NAME` stops the start, because environment variables are visible to container inspection and child processes. A
+  secret read from `NAME` is removed from the process environment after loading, which keeps it from child processes but
+  not from what the system recorded at start.
+- A secret is one line. Only the line ends at its end are removed and nothing is trimmed: an empty value, a space at
+  either end or a control character anywhere is refused. The script that creates the database roles applies the same
+  rule.
 - Secret values are wrapped so that printing or serializing them shows `[redacted]`; the logger also redacts by key.
 - Per-server settings live in the database, never in the environment.
 - Development and production use different Discord applications, databases and secrets.
@@ -56,7 +61,9 @@ Created by whoever operates the database (a Compose init script when self-hostin
 - No role of the bot is a member of predefined server roles (such as `pg_read_server_files` or
   `pg_execute_server_program`), and none is allowed to change `session_replication_role`.
 
-- No application role is superuser or has `CREATEDB`, `CREATEROLE`, `REPLICATION` or `BYPASSRLS`.
+- No application role is superuser or has `CREATEDB`, `CREATEROLE`, `REPLICATION` or `BYPASSRLS`. `bot` and `web` do not
+  start with a role that has one of these, or is a member of the owner role, of the migrator role or of a predefined
+  role that reaches the server's files and programs or all data.
 - The migration runner does `SET ROLE` to the owner role on every connection it opens, so the host needs no role setting
   for it. A connection that did not do it has none of the owner's rights.
 - There is no TLS to a remote database yet: the database stays on a private or local network.
@@ -106,6 +113,8 @@ writes in the same transaction.
   above. `REVOKE EXECUTE ... FROM PUBLIC`, with no grant to application roles: creating a trigger needs that right, so
   none of them can attach the function to a table of its own.
 - The record is in the same transaction as the change: no record, no change.
+- An audit row whose actor is `database` comes only from these triggers: a third trigger function, on `audit_event`,
+  refuses a direct insert of one, so that no application role forges a record.
 - The key of a recorded row never changes: an update that moves it is refused. A service writes an upsert, or a delete
   and an insert.
 - When a whole server is deleted, its audit rows and notices are removed last.

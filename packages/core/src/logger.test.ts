@@ -60,6 +60,44 @@ describe('logger', () => {
     expect(lines[0]).not.toContain(value);
   });
 
+  // Synthetic values, from the ranges reserved for documentation.
+  it.each([
+    ['an IPv4 address after other characters', 'host-203.0.113.7'],
+    ['an IPv4 address with a port', 'peer:198.51.100.4:8080'],
+    ['an IPv4 address between dots', 'v.192.0.2.55.x'],
+    ['a full IPv6 address', '2001:db8:0:0:0:0:0:1'],
+    ['an IPv4 address inside IPv6', '::ffff:192.0.2.1'],
+    ['a value with two colons', 'user:abc:def'],
+  ])('redacts %s', (_, value) => {
+    const { logger, lines } = capture();
+
+    logger.info('thing.happened', { target: value });
+
+    expect(lines[0]).not.toContain(value);
+  });
+
+  it.each([
+    '2026-12-08T10:00:00.000Z',
+    '2026-12-08T10:00:00+03:00',
+    'job:123',
+    '1.2.3',
+    '999.999.999.999',
+  ])('keeps %s', (value) => {
+    const { logger, last } = capture();
+
+    logger.info('thing.happened', { target: value });
+
+    expect(last()['target']).toBe(value);
+  });
+
+  it('keeps the ids of messages while redacting messages', () => {
+    const { logger, last } = capture();
+
+    logger.info('thing.happened', { messageId: '123', message_id: '456', messageIds: ['7'], message: 'abc' });
+
+    expect(last()).toMatchObject({ messageId: '123', message_id: '456', messageIds: ['7'], message: '[redacted]' });
+  });
+
   it('redacts wrapped secrets, class instances and byte buffers', () => {
     const { logger, lines } = capture();
 

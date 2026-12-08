@@ -3,7 +3,7 @@ import { tmpdir } from 'node:os';
 import path from 'node:path';
 import { inspect } from 'node:util';
 
-import { afterAll, describe, expect, it } from 'vitest';
+import { afterAll, describe, expect, it, vi } from 'vitest';
 
 import { ConfigError } from './error.js';
 import { loadBotConfig, loadMigrateConfig, loadWebConfig } from './load.js';
@@ -54,12 +54,63 @@ describe('configuration', () => {
     expect(Object.keys(loadMigrateConfig(database)).sort()).toEqual(['database', 'logLevel']);
   });
 
-  it('reads a secret from its file and trims it', () => {
+  it('reads a secret from its file, without the line ends at the end and with nothing else removed', () => {
     const rest = without(bot, 'DISCORD_BOT_TOKEN');
+    // A no-break space is part of the value, as it is for the shell script that creates the database roles.
+    const value = 'from file ';
 
-    const loaded = loadBotConfig({ ...rest, DISCORD_BOT_TOKEN_FILE: secretFile('token', '  from-file \r\n') });
+    const loaded = loadBotConfig({ ...rest, DISCORD_BOT_TOKEN_FILE: secretFile('token', `${value}\n\n`) });
 
-    expect(loaded.discordBotToken.reveal()).toBe('from-file');
+    expect(loaded.discordBotToken.reveal()).toBe(value);
+  });
+
+  it.each([
+    ['a space before', ' value', 'space'],
+    ['a space after', 'value \n', 'space'],
+    ['a tab', '\tvalue', 'control'],
+    ['a Windows line end', 'value\r\n', 'control'],
+    ['a NUL byte', 'va\u0000lue', 'control'],
+    ['a delete character', 'value\u007f', 'control'],
+  ])('refuses %s in a file and in a variable, as the role script does', (_, raw, reason) => {
+    const rest = without(database, 'DATABASE_PASSWORD');
+    const fromFile = failure(() => loadMigrateConfig({ ...rest, DATABASE_PASSWORD_FILE: secretFile('odd', raw) }));
+
+    expect(fromFile.message).toContain(reason);
+    // A NUL byte cannot be in a variable of a real environment, but the rule is the same.
+    expect(failure(() => loadMigrateConfig({ ...rest, DATABASE_PASSWORD: raw })).message).toContain(reason);
+  });
+
+  it('reads non-default ports and log level', () => {
+    const loaded = loadBotConfig({ ...bot, DATABASE_PORT: '6543', HEALTH_PORT: '9000', LOG_LEVEL: 'debug' });
+
+    expect(loaded).toMatchObject({ logLevel: 'debug', healthPort: 9000, database: { port: 6543 } });
+  });
+
+  it.each(['1', '65535'])('accepts port %s', (value) => {
+    const loaded = loadWebConfig({ ...web, DATABASE_PORT: value, HEALTH_PORT: value });
+
+    expect([loaded.database.port, loaded.healthPort]).toEqual([Number(value), Number(value)]);
+  });
+
+  it.each(['0', '65536', '-1', '80.5', '0x50'])('refuses port %s', (value) => {
+    const error = failure(() => loadWebConfig({ ...web, DATABASE_PORT: value, HEALTH_PORT: value }));
+
+    expect(keys(error)).toEqual(['DATABASE_PORT', 'HEALTH_PORT']);
+  });
+
+  it('removes the plain secret variables from the environment of the process once loaded', () => {
+    for (const [name, value] of Object.entries(bot)) vi.stubEnv(name, value);
+    try {
+      const loaded = loadBotConfig();
+
+      expect(loaded.discordBotToken.reveal()).toBe('synthetic-token');
+      for (const name of ['DATABASE_PASSWORD', 'DISCORD_BOT_TOKEN', 'PSEUDONYM_KEY']) {
+        expect(process.env).not.toHaveProperty(name);
+      }
+      expect(process.env['DATABASE_HOST']).toBe('db');
+    } finally {
+      vi.unstubAllEnvs();
+    }
   });
 
   it('names every missing key at once', () => {
