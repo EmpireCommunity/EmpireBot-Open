@@ -40,7 +40,7 @@ The bot has **its own database**, with its own roles, shared with no other appli
 | Schema | Holds | Changed by |
 |---|---|---|
 | `empirebot` | application tables | migrations |
-| `empirebot_jobs` | pg-boss (schedules and internal jobs of `bot`) | installed and upgraded by `migrate`; `bot` runs it with `migrate: false` |
+| `empirebot_jobs` | pg-boss (schedules and internal jobs of `bot`) | installed and upgraded by `migrate`, which also creates the [queues](jobs.md#pg-boss-queues); `bot` runs it with `migrate: false` |
 
 ## Database roles
 
@@ -57,8 +57,9 @@ Created by whoever operates the database (a Compose init script when self-hostin
   `pg_execute_server_program`), and none is allowed to change `session_replication_role`.
 
 - No application role is superuser or has `CREATEDB`, `CREATEROLE`, `REPLICATION` or `BYPASSRLS`.
-- `PUBLIC` loses `CONNECT` on the database and `CREATE` on `public`. Each role has a fixed `search_path`, a connection
-  limit and a statement timeout. Password authentication uses SCRAM.
+- `PUBLIC` loses `CONNECT` and `TEMPORARY` on the database and `CREATE` on `public`, so no application role creates a
+  table, temporary ones included; only the owner role (and so `migrate`) can. Each role has a fixed `search_path`, a
+  connection limit and a statement timeout. Password authentication uses SCRAM.
 - **Grants live in the migration that creates the object**, one table at a time. No blanket or default privileges.
 - `audit_event`: both roles get `INSERT` and `SELECT` only, and **no right to write `producer` or `at`**, which the
   database fills (`DEFAULT current_user`, `DEFAULT now()`). Pseudonymizing and purging go through two `SECURITY DEFINER`
@@ -123,9 +124,10 @@ and the database reachable; `web` only with the database reachable. Health outpu
   in a variable stops it.
 - Against a real PostgreSQL: each role is refused every operation outside the table above (`web` cannot read a module
   table or the jobs schema; neither role can update or delete audit rows directly or run DDL).
-- `web` cannot execute any `SECURITY DEFINER` function, insert into `change_notice`, attach the notice function to a
-  table of its own (temporary included), write `producer`, disable a trigger, truncate, or read action rows of another
-  producer; a change made with raw SQL as `web` still creates the audit row naming `web`, also when a
-  temporary table with the same name exists.
-- pg-boss runs, schedules and cleans with `empirebot_bot` rights only (to confirm at T-27).
+- `web` cannot create a table (temporary included), execute any `SECURITY DEFINER` function, insert into
+  `change_notice`, write `producer`, disable a trigger, truncate, or read action rows of another producer; a change made
+  with raw SQL as `web` still creates the audit row naming `web`.
+- Name shadowing: in a session of the owner role holding temporary tables named like `audit_event` and `change_notice`,
+  a change to a recorded table still writes to the real tables.
+- pg-boss runs, schedules and cleans with `empirebot_bot` rights only, without temporary tables (to confirm at T-27).
 - A new table without an explicit grant is unreachable by both roles.

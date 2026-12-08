@@ -19,6 +19,23 @@ bot token.)
 | `action_request` table | requests from another process, with a result | `web`, downstream hosts, `bot` |
 | pg-boss (`empirebot_jobs`) | schedules, expiry and internal work of `bot` | `bot` only |
 
+### pg-boss queues
+
+Creating a queue with its own table is a structure change, and `bot` has no right to make one.
+
+| Rule | Detail |
+|---|---|
+| Declared in code | each module lists its queues in its [manifest](module.md); no queue name comes from data (not one per server or member) |
+| Created by `migrate` | `createQueue` for every declared queue, a dead letter queue before the queues that use it; later runs apply changed options with `updateQueue`. Policy and partitioning cannot change: that takes a new queue name |
+| `bot` never manages queues | no `createQueue`, `updateQueue` or `deleteQueue` in application code; a declared queue missing from the database stops the boot |
+| No partitioned queues | `partition` stays off: such a queue gets its own table |
+| `migrate` finishes the upgrade | it starts pg-boss with supervision and scheduling off. pg-boss may leave index builds to run in the background, and only an instance with `migrate` on runs them: the step waits until every one is completed and fails otherwise. After installing or upgrading, it grants `bot` its rights on each pg-boss table (there are no default privileges) |
+| Options of `bot` | `migrate: false`; queue statistics and warning storage stay off (the first creates a table per day, the second can store query values); `reindex: false` (index maintenance needs ownership and is the operator's) |
+
+pg-boss itself registers one internal queue when its scheduler starts: a row, no table. So `bot` keeps `INSERT` on the
+queue list, and the database stops it from creating a table, not a plain queue. Read in pg-boss 12.41.0; confirmed
+against a real database at T-27 and again on each major upgrade.
+
 ## `action_request`
 
 | Column | Rule |
@@ -120,3 +137,6 @@ deleted 7 days after they end.
 - A target from another server is rejected.
 - Expired rows never run; the same idempotency key runs once; two executors never run one row.
 - Crash simulation: `safe` types retry, `never` types end `unknown`.
+- Queues, with the real database roles: after `migrate` on an empty database and on an upgrade, every declared queue
+  exists, no background index build is left and `bot` runs a scheduled job without a permission error; as `bot`,
+  creating a partitioned queue fails and leaves nothing behind.

@@ -18,6 +18,7 @@ defineModule({
   capabilities: [{ key: 'moderation.ban', sensitive: true }],
   commands: [{ key: 'moderation.ban', capability: 'moderation.ban', cooldownSeconds: 3, defer: 'ephemeral' }],
   actions: [...],                 // action types it handles (jobs.md)
+  queues: [{ name: 'moderation.expire', options }],   // pg-boss queues, created by migrate (jobs.md)
   events: { emits: [...], handles: [...] },
   data: { fields: [...], export, erase, purge, eraseGuild },   // mandatory (data.md)
 })
@@ -30,9 +31,9 @@ whose change is announced to staff, and a panel route declares whether its respo
 
 ## Boot checks (any failure stops the process)
 
-Duplicate module id, command, capability, namespace or `custom_id` prefix; missing data declaration; invalid defaults;
-command limits exceeded (per application: 100 slash, 15 user and 15 message commands; 8000 characters per command);
-downstream id without `x-`.
+Duplicate module id, command, capability, queue, namespace or `custom_id` prefix; missing data declaration; invalid
+defaults; command limits exceeded (per application: 100 slash, 15 user and 15 message commands; 8000 characters per command);
+downstream id without `x-`; in `bot`, a declared queue that `migrate` has not created.
 
 - **Intents** are the union of the **installed** modules plus `Guilds` and `GuildMembers` (core). They are fixed at
   Identify, so a per-server switch never changes them. `MessageContent` is requested only if an installed module needs
