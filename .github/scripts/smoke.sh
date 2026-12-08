@@ -1,16 +1,36 @@
 #!/usr/bin/env bash
 # Starts the Compose stack with the secrets in ./secrets and no outside network: postgres creates the roles,
-# migrate ends with 0, web turns healthy, bot reaches the database, and both stop with 0 on SIGTERM.
+# migrate ends with 0, web turns healthy, bot reaches the database, and both stop with 0 on SIGTERM. None of
+# the secret values may appear in the logs of migrate, bot or web.
 set -euo pipefail
 
 # Its own project name: the volumes removed at the end are never those of an installation.
 compose=(docker compose --project-name empirebot-smoke --file compose.yaml --file .github/compose.ci.yaml)
 
+# Names, never values, the secret files whose content is in the logs of the application processes.
+leaked_secrets() {
+  local logs file found=0
+  logs="$("${compose[@]}" logs --no-color migrate bot web)" || return 2
+  # An empty log would make the search below pass without having looked at anything.
+  [[ -n "$logs" ]] || { echo "there are no logs to check" >&2; return 2; }
+  for file in secrets/*; do
+    # grep reads the value from the file, so it never appears in a command line.
+    if grep --quiet --fixed-strings --file="$file" <<<"$logs"; then
+      echo "the value of $file is in the logs" >&2
+      found=1
+    fi
+  done
+  return "$found"
+}
+
 finish() {
   local status=$?
   if ((status != 0)); then
     "${compose[@]}" ps --all || true
-    "${compose[@]}" logs --no-color --tail 100 || true
+    # The logs are printed only when they are known to hold no secret value.
+    if leaked_secrets; then
+      "${compose[@]}" logs --no-color --tail 100 || true
+    fi
   fi
   "${compose[@]}" down --volumes --timeout 30 || true
   exit "$status"
@@ -52,4 +72,5 @@ for service in bot web; do
   code="$(exit_code "$service")"
   [[ "$code" == 0 ]] || { echo "$service ended with $code after SIGTERM" >&2; exit 1; }
 done
-echo "smoke: migrate, bot and web started and stopped cleanly"
+leaked_secrets
+echo "smoke: migrate, bot and web started and stopped cleanly, with no secret value in their logs"
