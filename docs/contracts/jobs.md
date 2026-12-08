@@ -1,6 +1,6 @@
 # Contract: jobs and Discord actions (T-22)
 
-Status: **proposed**, threat model applied (T-23, T-22b), waiting for its re-check. Risk: High (staff powers, bot
+Status: **proposed** until the maintainers approve; reviewed for security before code. Risk: High (staff powers, bot
 output). Decisions: OD-6 (PostgreSQL, no Redis), OD-19, OD-25, OD-35 (recent two-factor), OD-36 (change records and
 alerts). Discord facts checked 2026-12-08 with the `discord-dev` plugin
 (including its "one token, several processes" blueprint).

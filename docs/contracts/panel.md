@@ -1,6 +1,7 @@
 # Contract: panel API and session (T-22)
 
-Status: **proposed**, threat model applied (T-23, T-22b), waiting for its re-check. Risk: High (authentication, sessions,
+Status: **proposed** until the maintainers approve; reviewed for security before code.
+Risk: High (authentication, sessions,
 staff powers).
 Decisions: OD-23 with D6 (edge access in front of the panel) and D36 (staff two-factor), OD-35, OD-40, feature F-121.
 OAuth2 facts checked 2026-12-08 (`discord-dev` plugin and Discord's server metadata); Cloudflare Access docs likewise.

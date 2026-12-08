@@ -1,8 +1,8 @@
 # Contracts
 
 Written before the code of every High-risk area. All are **proposed** until their threat model has no open Critical or
-Major finding and the maintainers approve. Phase 0: the findings of the threat model are applied and wait for its
-re-check. Threat models are not kept in this repository. `OD-n` and `D-n` refer to
+Major finding and the maintainers approve. The phase 0 contracts, packages included, were reviewed for security before
+code. Threat models are not kept in this repository. `OD-n` and `D-n` refer to
 the maintainers' decision log.
 
 | Contract | Subject | Task | Sensitive surfaces |

@@ -1,6 +1,7 @@
 # Contract: configuration, secrets and database access (T-22)
 
-Status: **proposed**, threat model applied (T-23, T-22b), waiting for its re-check. Risk: High (secrets, personal data).
+Status: **proposed** until the maintainers approve; reviewed for security before code.
+Risk: High (secrets, personal data).
 Decisions: OD-6 (PostgreSQL, no Redis, `bot` and `web`), OD-31 (roles, databases and secrets loading are defined before
 the database is created), OD-34 (one database per application), OD-36 (change records), D8 (separate development
 application).

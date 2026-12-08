@@ -2,7 +2,7 @@
 
 - Status: **Accepted** for the stack and processes (decisions 1 to 5) and for publishing the shared code as packages
   (decision 8, maintainer decision OD-19); **Proposed** for layout, libraries, intents list and self-hosting, set out in
-  the [contracts](../contracts/README.md): threat model applied, waiting for its re-check.
+  the [contracts](../contracts/README.md), reviewed for security before code.
 - Date: 2026-12-05, aligned 2026-12-08. Author: maintainers (EmpireCommunity).
 - Specs: [features](../features.md), [business rules](../business-rules.md), [project structure](../project-structure.md),
   [contracts](../contracts/README.md).

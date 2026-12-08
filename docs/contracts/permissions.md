@@ -1,6 +1,7 @@
 # Contract: staff permission model (T-22)
 
-Status: **proposed**, threat model applied (T-23, T-22b), waiting for its re-check. Risk: High (authorization, staff powers).
+Status: **proposed** until the maintainers approve; reviewed for security before code.
+Risk: High (authorization, staff powers).
 Decisions: OD-1, OD-5, OD-23 with D36 (staff need Discord two-factor), OD-25 (the bot never holds `Administrator`),
 OD-35 (recent two-factor for sensitive actions), OD-40 (roles checked from the bot's mirror).
 Features F-009, F-117, F-121. Discord hierarchy and interaction fields checked 2026-12-08 with the `discord-dev` plugin.
