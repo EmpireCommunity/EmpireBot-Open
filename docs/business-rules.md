@@ -36,6 +36,8 @@ Generic rules that every module follows. Feature ids refer to [features.md](feat
   group.
 - Votekick (F-008) works only when enabled, only in channels the owner picked, needs a minimum number of votes from members
   with a minimum time on the server, and never targets staff.
+- Anti-nuke limit per staff member: by default 10 bans or kicks by one person in 10 minutes (configurable). Past it, that
+  person's sensitive capabilities are suspended and the server owner is alerted.
 - A ban appeal (F-011) is one open appeal per banned person; staff decide, the person is told the result. An appeal does not
   unban by itself.
 
@@ -121,14 +123,15 @@ Generic rules that every module follows. Feature ids refer to [features.md](feat
 - Birthdays, profile text, gender for sentences and registered channels are given by the member and can be changed or
   removed by the member at any time.
 - Retention: engagement and coin data, suggestions and quotes included, are kept while the person is a member and deleted
-  with them or on request. Case evidence follows its case; proposed: it is removed on deletion, unless a punishment is
+  with them or on request. Case evidence follows its case and is removed on deletion, unless a punishment is
   still active. Proposed: a quote is also removed when the original message is deleted.
 - **My data (F-123):** a member can see everything stored about them on a server, export it in a machine-readable file, and
   delete it. Deletion removes or anonymizes profile data, XP, coins, reminders, birthdays, suggestions, quotes and
   registered channels. Ledger entries
   keep their numbers and lose the link to the person. Records that protect the community stay: the moderation case history
   keeps its link to the person for 1 year after deletion or leaving (default; legitimate interest, which the host states
-  in its privacy policy), or until an active punishment ends, and a bot block stays while it is active.
+  in its privacy policy), or until an active punishment ends (never beyond the normal retention of the case), and a bot block stays while it is
+  active. Backups are kept for a period each host configures and states in its privacy policy.
 - When a member leaves a server, the data of that server is kept for a grace period (default 30 days, configurable) in
   case they return, then deleted, except the case history and an active block. When the bot is removed from a server, all data of that server is deleted after the same period.
 - Logs contain ids and event types only, never message content or names.

@@ -23,7 +23,7 @@ Not written yet. Each of these contracts must include its rows.
 
 | Contract (phase F1) | Requirement |
 |---|---|
-| `moderation.md` (T-32) | A limit **per actor** on punishments and mass actions (proposed default: 10 bans or kicks in 10 minutes, configurable). Over it, the actor's sensitive capabilities are suspended and the owner and the staff alert channel are told |
+| `moderation.md` (T-32) | A limit **per actor** on punishments and mass actions (default: 10 bans or kicks in 10 minutes, configurable; OD-43). Over it, the actor's sensitive capabilities are suspended and the owner and the staff alert channel are told |
 | `moderation.md` (T-32) | An absolute maximum of targets for one mass action |
 | `moderation.md` (T-32) | Expiry never applies again a punishment staff undid by hand (reconcile with Discord); mentions are escaped in reasons and evidence; reading a member record is written to the audit log |
 | `roles.md` (T-35) | A role menu's `custom_id` or selected value is accepted only if the role is in the set configured in the database for that menu |

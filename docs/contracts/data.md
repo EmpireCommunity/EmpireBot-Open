@@ -1,8 +1,9 @@
 # Contract: data v1 and "my data" (T-22)
 
 Status: **proposed**, threat model applied (T-23, T-22b), waiting for its re-check. Risk: High (personal data,
-deletion). Decisions: OD-7, OD-23 with D22 (backups 30 days) and D42 (retention), OD-24 (retention values), OD-35
-(two-factor record), OD-36 (change records), OD-37 (case history after erase or leaving), F-123.
+deletion). Decisions: OD-7, OD-23 with D22 (deletion covers backups) and D42 (retention), OD-24 (retention values), OD-35
+(two-factor record), OD-36 (change records), OD-37 (case history after erase or leaving), OD-43 (case retention
+and evidence), OD-44 (backup retention), F-123.
 Access by role: [runtime.md](runtime.md).
 
 ## Rules for every table
@@ -34,7 +35,7 @@ Access by role: [runtime.md](runtime.md).
 | `panel_session`, `oauth_flow` | hashes, user, times, two-factor flag | login; 7 days after expiry; delete |
 | `outbox_event`, jobs | ids and event data | delivery; 7 days after completion |
 | `privacy_request` | user, kind, status, times | proof of handling; 1 year; kept |
-| `deletion_tombstone` | server, user, scope, time | reapply deletions after a restore; 35 days |
+| `deletion_tombstone` | server, user, scope, time | reapply deletions after a restore; longer than the oldest restorable backup (host configuration, default 45 days) |
 
 Technical logs are rotated after 14 days and hold no personal data. Module tables arrive with their modules (cases and
 message log: their own contracts; message log default 7 days, configurable).
@@ -69,8 +70,9 @@ table that has it.
 
 **Case history (OD-37):** after an erase or after leaving, moderation cases keep the link to the person for **1 year**
 (default, configurable; legitimate interest, so that leaving or erasing does not reset the history), or until an active
-punishment ends if that is later. Only the history is kept (number, type, reason, author, dates); proposed: attached
-evidence is removed at the erase unless a punishment is active. The erase and the leave purge set when the link ends;
+punishment ends if that is later. This **never extends the normal retention of a case**: a case
+that reaches the end of its own retention earlier is removed then (OD-43). Only the history is kept (number, type,
+reason, author, dates): attached evidence is removed at the erase unless a punishment is active. The erase and the leave purge set when the link ends;
 the purge removes it then. Coming back cancels the timer started by leaving, not one started by an erase. A host states
 this in its privacy policy.
 
@@ -78,8 +80,10 @@ this in its privacy policy.
 block. **Bot removed:** after the same period **all data of the server is deleted, `audit_event` and case history
 included**; coming back cancels it.
 
-**Backups** expire within 30 days. A tombstone inside the database would be lost by restoring an older backup, so the
-operator exports tombstones apart from the backups and the restore procedure reapplies them before the bot starts.
+**Backups:** their retention is host configuration, and the host states in its privacy policy within how long erased
+data is gone from every copy, counting every layer (for example a server image that contains a dump). A tombstone inside
+the database would be lost by restoring an older backup, so the operator exports tombstones apart from the backups, keeps
+them longer than that period, and the restore procedure reapplies them before the bot starts.
 
 ## Sensitive surfaces (T-23)
 

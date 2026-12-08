@@ -128,7 +128,7 @@ A virtual coin that is never bought with money (see [business-rules.md](business
 | Id | Feature | Description |
 |---|---|---|
 | F-073 | Live and video alerts | Twitch and YouTube, with clips. Filter by game and title, alert for a whole team, and a message that updates when the stream ends. |
-| F-074 | Other network alerts | RSS, X, Instagram, TikTok, Bluesky and Amino. |
+| F-074 | Other network alerts | RSS, X, Instagram, TikTok and Bluesky. |
 | F-075 | Members register their own channel | Community creators register and the bot promotes their streams. |
 | F-076 | Live role and actions | A "live" role while streaming (with filters) and actions triggered when someone goes live. |
 | F-077 | Stream schedule becomes an event | The Twitch schedule shows up in Discord events. |

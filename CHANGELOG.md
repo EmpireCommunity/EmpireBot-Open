@@ -20,4 +20,7 @@ All notable changes to this project are documented here. The format follows
 - Required Claude Code plugin `discord-dev` (project settings, marketplace, rules in `AGENTS.md`).
 - Initial documentation: README, rules for humans and agents, security policy, contributing guide, feature catalog,
   business rules, architecture decision record and project structure.
+- Maintainer decisions applied: default anti-nuke limit; the case link never extends case retention and evidence is
+  removed on deletion; backup retention is host configuration, with deletion records kept longer than it; Amino removed
+  from the network alerts.
 - GPL-3.0 license.
