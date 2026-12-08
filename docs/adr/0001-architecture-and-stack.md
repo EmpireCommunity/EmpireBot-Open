@@ -2,7 +2,7 @@
 
 - Status: **Accepted** for the stack and processes (decisions 1 to 5) and for publishing the shared code as packages
   (decision 8, maintainer decision OD-19); **Proposed** for layout, libraries, intents list and self-hosting, set out in
-  the [contracts](../contracts/README.md), which wait for their threat models.
+  the [contracts](../contracts/README.md): threat model applied, waiting for its re-check.
 - Date: 2026-12-05, aligned 2026-12-08. Author: maintainers (EmpireCommunity).
 - Specs: [features](../features.md), [business rules](../business-rules.md), [project structure](../project-structure.md),
   [contracts](../contracts/README.md).
@@ -57,7 +57,8 @@ infrastructure experts: one machine, one database, one command to start.
    | `packages/web` | `bot-web` | OAuth login, sessions, panel API |
    | `packages/panel` | `bot-panel` | panel user interface |
 
-   **Package registry: one open point** (O-1 in the [packages contract](../contracts/packages.md#open-point-o-1-the-registry)).
+   Registry: **npmjs.com**, public packages published by trusted publishing with provenance
+   ([packages contract](../contracts/packages.md)).
 9. **Libraries** (current major versions on 2026-12-07; license and maintenance checked again at the scaffold):
    discord.js 14, Fastify 5, Zod 4 at every boundary, pg-boss 12 with the `pg` 8 driver for scheduled and durable work,
    i18next 27, pino 10 with redaction, Vitest 5, React 19 and Vite 8 for the panel. Lint and tooling are tested with
@@ -92,5 +93,5 @@ infrastructure experts: one machine, one database, one command to start.
 - Sharding is not planned; if a very large host needs it, it will be a new decision.
 - Other projects run this code with their own secrets, so contributions are reviewed as untrusted code and a published
   version is never replaced.
-- Open points: the package registry (O-1), the thin SQL layer, exact Compose files and whether prebuilt images are
+- Open points: the thin SQL layer, exact Compose files and whether prebuilt images are
   published.

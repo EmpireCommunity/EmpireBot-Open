@@ -121,15 +121,16 @@ Generic rules that every module follows. Feature ids refer to [features.md](feat
 - Birthdays, profile text, gender for sentences and registered channels are given by the member and can be changed or
   removed by the member at any time.
 - Retention: engagement and coin data, suggestions and quotes included, are kept while the person is a member and deleted
-  with them or on request. Case evidence follows its case; proposed: it is removed on deletion together with the link to
-  the person, unless a punishment is still active. Proposed: a quote is also removed when the original message is deleted.
+  with them or on request. Case evidence follows its case; proposed: it is removed on deletion, unless a punishment is
+  still active. Proposed: a quote is also removed when the original message is deleted.
 - **My data (F-123):** a member can see everything stored about them on a server, export it in a machine-readable file, and
   delete it. Deletion removes or anonymizes profile data, XP, coins, reminders, birthdays, suggestions, quotes and
-  registered channels. Records
-  that protect the community stay in anonymized form: cases and ledger entries keep the numbers but lose the link to the
-  person, except while a punishment is still active.
+  registered channels. Ledger entries
+  keep their numbers and lose the link to the person. Records that protect the community stay: the moderation case history
+  keeps its link to the person for 1 year after deletion or leaving (default; legitimate interest, which the host states
+  in its privacy policy), or until an active punishment ends, and a bot block stays while it is active.
 - When a member leaves a server, the data of that server is kept for a grace period (default 30 days, configurable) in
-  case they return, then deleted. When the bot is removed from a server, all data of that server is deleted after the same period.
+  case they return, then deleted, except the case history and an active block. When the bot is removed from a server, all data of that server is deleted after the same period.
 - Logs contain ids and event types only, never message content or names.
 - Retention of each personal field is written next to its table in the database schema docs when they exist.
 
