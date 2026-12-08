@@ -3,7 +3,8 @@
 Status: **approved** by the maintainers on 2026-12-08; reviewed for security before code. Risk: High (supply chain).
 Decisions: OD-19 (shared code ships as packages), OD-30 (standing OK to publish from a protected tag), OD-32
 (**npmjs.com**, trusted publishing), OD-38 (release age), OD-39 (required review, tags), OD-40 (license, no local
-patching), OD-29 (plan and supply chain controls), OD-6 (stack), OD-7 (two languages).
+patching), OD-29 (plan and supply chain controls), OD-6 (stack), OD-7 (two languages), OD-53 (module subpaths made
+explicit; Changesets and package changelogs before the first publication).
 
 **Registry: npmjs.com**, scope `@empirecommunity`, public packages. Installing them needs no account and no token.
 
@@ -18,19 +19,22 @@ Scope `@empirecommunity`. All `GPL-3.0-only`, ES modules, built output only.
 | `bot-db` | the only shared SQL: queries, migrations, migration runner | contracts |
 | `bot-core` | config, secrets, logging, health, module registry, permissions, audit, "my data", queues | contracts, i18n, db |
 | `bot-domain` | services used by more than one module (ledger, cases, temporary actions, members) | the above |
-| `bot-modules` | shared feature modules, one folder each, separate `manifest`, `bot` and `web` subpath exports | the above |
-| `bot-gateway` | `createBotApp`: gateway, interaction router, command deploy, action executor | the above |
-| `bot-web` | `createWebApp`: OAuth, sessions, CSRF, panel API | contracts, i18n, db, core, domain, module web parts |
+| `bot-modules` | shared feature modules, one folder each; subpath exports `./<id>` (manifest), `./<id>/bot` and `./<id>/web` | the above |
+| `bot-gateway` | `createBotApp`: gateway, interaction router, command deploy, action executor | contracts, i18n, db, core, domain, module manifests and bot parts |
+| `bot-web` | `createWebApp`: OAuth, sessions, CSRF, panel API | contracts, i18n, db, core, domain, module manifests and web parts |
 | `bot-panel` | panel UI shell and shared pages | contracts, i18n |
 
-`apps/bot` and `apps/web` are thin entry points, **not published**. A module never imports another module (lint rule).
+`apps/bot`, `apps/web` and `apps/migrate` are thin entry points, **not published**. A module never imports another
+module (lint rule).
 `discord.js`, `zod`, `fastify`, `pg-boss` and `react` are peer dependencies: one copy per process.
 
 ## 2. Versioning and changelog
 
 - **One version for all packages** (lockstep), SemVer; `0.x` until F0 is done, where a minor may break.
-- Each package has its own `CHANGELOG.md`. Proposed tool: Changesets in fixed mode (license and maintenance checked at
-  T-25). A change to a package adds a change file; a "version" pull request writes versions and changelogs.
+- Each package has its own `CHANGELOG.md`, written with Changesets in fixed mode. Both are **deferred** to their own
+  pull request **before the first publication**; license and maintenance of the tool, transitive dependencies included,
+  are checked then. From then on a change to a package adds a change file, and a "version" pull request writes versions
+  and changelogs.
 - Breaking: an exported type or function, the module contract, an action schema, a setting schema without automatic
   upgrade, a removed i18n key, or a migration that changes a table downstream code may reference.
 - A published version is never reused or replaced. A bad release gets a new version and a deprecation note.
@@ -111,6 +115,10 @@ namespaces, capabilities, action types and migration series start with `x-`; sha
 One namespace per module (its id) plus `core`, `errors`, `panel`. Shared files in `bot-i18n/locales/{pt-BR,en}/`;
 downstream passes its catalogs to the app factory. A duplicate namespace stops the boot. No downstream override of
 shared keys in v1. CI checks key parity in every catalog tree.
+
+**Open, to settle in T-28, before the first plural message:** i18next builds plural keys from the plural categories of
+each language, and these differ (`pt-BR`: `one`, `many`, `other`; `en`: `one`, `other`). Exact key parity does not fit
+plural keys, so the check needs a rule for them.
 
 ## 8. Guard: this repository stays self-contained
 

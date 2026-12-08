@@ -64,6 +64,12 @@ infrastructure experts: one machine, one database, one command to start.
    discord.js 14, Fastify 5, Zod 4 at every boundary, pg-boss 12 with the `pg` 8 driver for scheduled and durable work,
    i18next 27, pino 10 with redaction, Vitest 5, React 19 and Vite 8 for the panel. Lint and tooling are tested with
    TypeScript 7, a recent major, at the scaffold. The thin SQL layer is chosen at the scaffold.
+
+   **Note (T-25, 2026-12-08), replaces the last two sentences above:** TypeScript is pinned to 6.0.x, not 7, because
+   typescript-eslint supports only versions below 6.1 and the module boundary lint is part of the scaffold. The move to 7
+   happens in its own pull request once a stable typescript-eslint release supports it, with lint, typecheck, tests and
+   build green. The thin SQL layer was not needed by the scaffold and is chosen with the runtime base (T-27).
+
 10. **Gateway intents.** Each module declares what it needs; the bot asks for the union of the **installed** modules plus
     `Guilds` and `GuildMembers`. With the whole catalog installed (checked against the Discord documentation on
     2026-12-08): `Guilds`, `GuildMembers` (privileged), `MessageContent` (privileged, only if an installed module reads
@@ -94,5 +100,4 @@ infrastructure experts: one machine, one database, one command to start.
 - Sharding is not planned; if a very large host needs it, it will be a new decision.
 - Other projects run this code with their own secrets, so contributions are reviewed as untrusted code and a published
   version is never replaced.
-- Open points: the thin SQL layer, exact Compose files and whether prebuilt images are
-  published.
+- Open points: the thin SQL layer (T-27) and whether prebuilt images are published.
