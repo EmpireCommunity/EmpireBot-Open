@@ -13,6 +13,10 @@ EmpireBot-Open/
   package.json  pnpm-workspace.yaml  pnpm-lock.yaml
   tsconfig*.json  eslint.config.js  vitest.config.ts
   tools/boundaries/            lint rule and manifest check for the dependency graph
+  .github/                     CI and publish workflows, release checks, CODEOWNERS, Dependabot
+  Dockerfile  .dockerignore    one image for the three processes
+  compose.yaml                 self-hosting on one machine
+  secrets/                     local secret files (ignored)
   docs/
     features.md  business-rules.md  plan.md  project-structure.md
     adr/                       architecture decision records
