@@ -8,6 +8,7 @@ All notable changes to this project are documented here. The format follows
 
 ### Added
 
+- Contract of the shared packages, publication and composition (`docs/contracts/packages.md`; registry still open).
 - Plan and roadmap (`docs/plan.md`).
 - Required Claude Code plugin `discord-dev` (project settings, marketplace, rules in `AGENTS.md`).
 - Initial documentation: README, rules for humans and agents, security policy, contributing guide, feature catalog,
