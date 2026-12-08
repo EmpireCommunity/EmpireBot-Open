@@ -1,18 +1,29 @@
 #!/usr/bin/env bash
 # Starts the Compose stack with the secrets in ./secrets and no outside network: postgres creates the roles,
-# migrate ends with 0, web turns healthy, bot reaches the database, and both stop with 0 on SIGTERM. None of
-# the secret values may appear in the logs of migrate, bot or web.
+# migrate ends with 0, web turns healthy, bot reaches the database, and both stop with 0 on SIGTERM. migrate,
+# bot and web must each log something, and no secret value may appear in their logs or in those of postgres.
 set -euo pipefail
 
 # Its own project name: the volumes removed at the end are never those of an installation.
 compose=(docker compose --project-name empirebot-smoke --file compose.yaml --file .github/compose.ci.yaml)
 
-# Names, never values, the secret files whose content is in the logs of the application processes.
+# A process that printed nothing would make the search for secrets pass without having looked at anything.
+require_logs() {
+  local service logs silent=0
+  for service in migrate bot web; do
+    logs="$("${compose[@]}" logs --no-color --no-log-prefix "$service")" || return 2
+    if [[ -z "$logs" ]]; then
+      echo "$service printed no log" >&2
+      silent=1
+    fi
+  done
+  return "$silent"
+}
+
+# Names, never values, the secret files whose content is in the logs of the database or of the processes.
 leaked_secrets() {
   local logs file found=0
-  logs="$("${compose[@]}" logs --no-color migrate bot web)" || return 2
-  # An empty log would make the search below pass without having looked at anything.
-  [[ -n "$logs" ]] || { echo "there are no logs to check" >&2; return 2; }
+  logs="$("${compose[@]}" logs --no-color postgres migrate bot web)" || return 2
   for file in secrets/*; do
     # grep reads the value from the file, so it never appears in a command line.
     if grep --quiet --fixed-strings --file="$file" <<<"$logs"; then
@@ -72,5 +83,6 @@ for service in bot web; do
   code="$(exit_code "$service")"
   [[ "$code" == 0 ]] || { echo "$service ended with $code after SIGTERM" >&2; exit 1; }
 done
+require_logs
 leaked_secrets
-echo "smoke: migrate, bot and web started and stopped cleanly, with no secret value in their logs"
+echo "smoke: migrate, bot and web started and stopped cleanly, with no secret value in any log"

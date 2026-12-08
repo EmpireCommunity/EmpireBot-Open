@@ -18,8 +18,10 @@
 # exists: run it again once the database is up, which is also how a changed db_*_password file is applied:
 #   docker compose exec -T postgres /docker-entrypoint-initdb.d/10-empirebot.sh
 #
-# bot and web come back by themselves after a reboot. When one of them refuses its configuration it stays up,
-# unhealthy, without retrying: read "docker compose logs", fix the file, then "docker compose restart bot web".
+# bot and web come back by themselves after a reboot. A process that fails is started again inside its container,
+# after a wait that grows from 90 s to 30 min (docker/run-process.sh), so the container shows as running and
+# unhealthy meanwhile. When one of them refuses its configuration it stays up, unhealthy, without retrying: read
+# "docker compose logs", fix the file, then "docker compose restart bot web", which also skips a pending wait.
 # migrate does not run on a reboot; "docker compose up -d" runs it, as after every update.
 name: empirebot
 
