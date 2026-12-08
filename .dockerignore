@@ -6,6 +6,7 @@
 !tsconfig*.json
 !apps
 !packages
+!docker/run-process.sh
 !LICENSE
 
 **/node_modules

@@ -17,6 +17,10 @@
 # as a normal clone gives). If that step fails, or the volume is older than these files, no application role
 # exists: run it again once the database is up, which is also how a changed db_*_password file is applied:
 #   docker compose exec -T postgres /docker-entrypoint-initdb.d/10-empirebot.sh
+#
+# bot and web come back by themselves after a reboot. When one of them refuses its configuration it stays up,
+# unhealthy, without retrying: read "docker compose logs", fix the file, then "docker compose restart bot web".
+# migrate does not run on a reboot; "docker compose up -d" runs it, as after every update.
 name: empirebot
 
 x-app: &app
@@ -88,10 +92,10 @@ services:
 
   bot:
     <<: *app
-    command: [node, apps/bot/dist/main.js]
-    # Bounded: a configuration error (exit code 78) must not be retried forever, and Compose cannot
-    # select by exit code (docs/contracts/jobs.md).
-    restart: on-failure:3
+    # Comes back after a reboot or a restart of Docker. Compose cannot choose by exit code, so
+    # docker/run-process.sh does: a configuration error (78) is not retried, other failures are retried slowly.
+    command: [/bin/sh, docker/run-process.sh, node, apps/bot/dist/main.js]
+    restart: unless-stopped
     environment:
       <<: *database
       DATABASE_USER: empirebot_bot
@@ -122,8 +126,9 @@ services:
 
   web:
     <<: *app
-    command: [node, apps/web/dist/main.js]
-    restart: on-failure:3
+    # Same restart rules as bot.
+    command: [/bin/sh, docker/run-process.sh, node, apps/web/dist/main.js]
+    restart: unless-stopped
     environment:
       <<: *database
       DATABASE_USER: empirebot_web

@@ -15,6 +15,9 @@ All notable changes to this project are documented here. The format follows
   redacts addresses anywhere in a value; secret files are read once, with the whitespace rule of the role script, and
   plain secret variables are removed after loading; more elevated database memberships are refused; manifest errors name
   the queue and option; no test waits on the clock; a `coverage` script (`@vitest/coverage-v8`).
+- Compose: `bot` and `web` come back after a reboot; a refused configuration is held instead of retried, which
+  replaces the bounded restarts; secret files with surrounding spaces are refused; the start and stop check fails if a
+  secret value is in the logs.
 - First database migration (servers and their mirror, audit, change notices and the settings tables, with the rights of
   each role) and a forward-only, checksummed and locked migration runner used by `migrate`.
 - Job queues on pg-boss: declared in module manifests, created by `migrate`, used by `bot` with limited rights, with

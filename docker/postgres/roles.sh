@@ -16,12 +16,17 @@ sql() {
 }
 
 # Prints the password held in a secret file; names the file, never the value, when it is unusable.
+# The same rule as the processes apply: line feeds at the end are dropped, and then the value must not be empty,
+# hold a control character (NUL included) or begin or end with a space. Nothing is trimmed.
 read_password() {
-  local file="$secrets_dir/$1" value
+  local file="$secrets_dir/$1" value LC_ALL=C
   [[ -r "$file" ]] || { echo "cannot read secret file $1" >&2; return 1; }
+  # The shell drops NUL bytes when it reads, so they are counted in the file itself.
+  (($(tr -cd '\0' <"$file" | wc -c) == 0)) ||
+    { echo "secret file $1 holds a control character" >&2; return 1; }
   value=$(<"$file")
-  [[ -n "$value" && "$value" != *$'\n'* && "$value" != *$'\r'* ]] ||
-    { echo "secret file $1 must hold one non-empty line" >&2; return 1; }
+  [[ -n "$value" && "$value" != *[[:cntrl:]]* && "$value" != ' '* && "$value" != *' ' ]] ||
+    { echo "secret file $1 must hold one non-empty line with no space around it" >&2; return 1; }
   printf '%s' "$value"
 }
 
