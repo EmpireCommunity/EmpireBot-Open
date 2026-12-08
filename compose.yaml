@@ -52,7 +52,7 @@ services:
     cap_add: [CHOWN, DAC_OVERRIDE, FOWNER, SETGID, SETUID]
     # Adjust the limits to the size of your host.
     mem_limit: 1g
-    cpus: 2
+    cpus: 1 # more than the host has makes the container fail to start
     pids_limit: 200
     healthcheck:
       # Over TCP, so the temporary server that runs the init scripts does not count as ready.
