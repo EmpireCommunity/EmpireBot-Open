@@ -6,6 +6,8 @@ Decisions: OD-19 (shared code ships as packages), OD-30 (standing OK to publish 
 patching), OD-29 (plan and supply chain controls), OD-6 (stack), OD-7 (two languages), OD-53 (module subpaths made
 explicit; Changesets and package changelogs before the first publication).
 
+Sections changed for the module system are **proposed**, not approved yet ([README](README.md)).
+
 **Registry: npmjs.com**, scope `@empirecommunity`, public packages. Installing them needs no account and no token.
 
 ## 1. Packages
@@ -123,15 +125,31 @@ downstream adds its catalog trees to the translator it gives the bot factory, an
 A duplicate namespace stops the boot. No downstream override of shared keys in v1. CI checks key parity in every
 catalog tree.
 
-**Open, to settle in T-28, before the first plural message:** i18next builds plural keys from the plural categories of
-each language, and these differ (`pt-BR`: `one`, `many`, `other`; `en`: `one`, `other`). Exact key parity does not fit
-plural keys, so the check needs a rule for them.
+A key may have variants, as suffixes in this order: `<key>[_female|_male][_<plural category>]`. These suffixes are
+reserved. Plural categories come from `Intl.PluralRules` (no library) and the parameter is `count`.
+
+| Rule checked in CI | Detail |
+|---|---|
+| Parity | compared on the key without its suffixes |
+| Plural | a plural key has, in each language, exactly that language's categories (`pt-BR`: `one`, `many`, `other`; `en`: `one`, `other`) and is plural in both |
+| Gender | the form without a gender suffix is neutral and mandatory; gendered forms are optional per language |
+
+Lookup: the member's gender form, then the neutral one. A reply uses the invoking member's gender unless the module
+names another. The member's language is their own choice, else their Discord client language when it is one of ours,
+else the server's.
 
 ## 8. Guard: this repository stays self-contained
 
 CI fails when: an `@empirecommunity/*` dependency is not a workspace package (`workspace:` protocol); a dependency uses
 `git:`, `file:`, `link:` or a URL; an import leaves its package by relative path; a boundary of section 1 is broken; a
 tarball holds a file outside the allow list; the secret scan finds anything. It must build, test and start alone.
+
+## 8b. Coverage
+
+CI runs the unit and integration tests together with coverage and fails below the thresholds. **Critical areas** (at
+least 80% of lines and of branches): authorization and its queries, block and cooldown, the interaction router, role
+mirror, member data (export, erase, purge), configuration and secrets, job data checks and migrations. The rest has a
+global floor set to the measured value, which never goes down.
 
 ## 9. Sensitive surfaces (T-23)
 

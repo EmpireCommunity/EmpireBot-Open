@@ -6,6 +6,8 @@ staff powers).
 Decisions: OD-23 with D6 (edge access in front of the panel) and D36 (staff two-factor), OD-35, OD-40, feature F-121.
 OAuth2 facts checked 2026-12-08 (`discord-dev` plugin and Discord's server metadata); Cloudflare Access docs likewise.
 
+Sections changed for the module system are **proposed**, not approved yet ([README](README.md)).
+
 `web` serves the single-page app and the API from one origin, with no CORS. It holds no bot token.
 
 ## Optional edge access check (Cloudflare Access)
@@ -90,12 +92,14 @@ truth; the OpenAPI 3.1 file is generated from them. Paths below `/api/v1/guilds/
 | `GET`, `PUT /modules/{moduleId}/settings` | the module's | `{ revision, value }` both ways; value follows the module schema |
 | `GET /roles` | `core.panel.access` | → `[{ id, name, position, managed }]` |
 | `GET /channels` | `core.panel.access` | → `[{ id, name, type, parentId, hidden }]` |
-| `GET`, `PUT /permissions` (sensitive) | `core.permissions.manage` | `{ revision, grants: [{ roleId, capability, effect }], commandRules: [{ commandKey, subjectType, subjectId, effect, cooldownSeconds? }] }`; `PUT` replaces, and every added or removed entry is authorized |
+| `GET`, `PUT /permissions` (sensitive) | `core.permissions.manage` | `{ revision, grants: [{ roleId, capability, effect }], commandRules: [{ commandKey, subjectType, subjectId, effect?, cooldownSeconds? }] }` (at least one of the last two); `revision` is the server's [permission revision](permissions.md#changing-grants-and-command-rules); `PUT` replaces, and every added or removed entry is authorized |
 | `PUT /locale` | `core.modules.manage` | `{ locale: 'pt-BR' \| 'en' }` → same |
 | `GET /audit?cursor&limit` | `core.audit.read` | → `[{ id, at, producer, actor, action, target, outcome, reason }]`, `meta.nextCursor`; limit at most 100; the read is recorded |
 | `GET /actions/{id}` | the action's | → `{ id, status, errorCode?, result? }` of [a request](jobs.md) |
 
-`POST /auth/logout` (with CSRF) ends the session. F0 has no route that creates an action.
+`POST /auth/logout` (with CSRF) ends the session. F0 has no route that creates an action, and `GET /actions/{id}`
+arrives with the first action type ([jobs.md](jobs.md#action_request)). The panel's session tables add their data
+declarations to the core ([data.md](data.md#data-hooks)).
 
 Errors: 401 no session; 403 `forbidden`, `csrf`, `reauth_required` (send the user to login again) or
 `two_factor_required`; 404 unknown **or not visible** server or object; 409 `revision` conflict; 422 invalid; 429 rate;

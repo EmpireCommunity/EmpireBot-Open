@@ -6,18 +6,34 @@ Decisions: OD-1, OD-5, OD-23 with D36 (staff need Discord two-factor), OD-25 (th
 OD-35 (recent two-factor for sensitive actions), OD-40 (roles checked from the bot's mirror).
 Features F-009, F-117, F-121. Discord hierarchy and interaction fields checked 2026-12-08 with the `discord-dev` plugin.
 
+Sections changed for the module system are **proposed**, not approved yet ([README](README.md)).
+
 ## Actor and capability
 
 Authorization happens in the **service**, not in the command or route, with one function:
 
 ```ts
-authorize({ actor, guildId, channelId?, command?, capability?, public?, target?, interaction? })
-  : Allowed | Denied(reasonKey)
-// actor: { kind: 'member' | 'panel', userId } | { kind: 'system', origin }
-// command: key of the command whose channel rules and denies apply
-// capability: absent only with public: true, which only the router sets, from the manifest
-// interaction: { actorRoleIds, targetUserId?, targetRoleIds? } from the interaction being handled
+authorize(request: AuthorizationRequest): Allowed | Denied(reasonKey)
+
+type AuthorizationRequest = {
+  guildId: string
+  channelId?: string    // channel rules apply only when present
+  command?: string      // key of the command whose command rules apply
+  target?: { userId: string } | { roleId: string; userId?: string }
+} & (
+  | { actor: { kind: 'member'; userId }; interaction?: InteractionContext; capability: string }
+  | { actor: { kind: 'member'; userId }; interaction?: InteractionContext; public: true; command: string }
+  | { actor: { kind: 'panel'; userId }; capability: string }
+  | { actor: { kind: 'system'; origin: string }; capability: string }
+)
+// InteractionContext: { actorRoleIds, targetUserId?, targetRoleIds?, threadParentId?: string | null }
+// public: true is set only by the router, from the manifest, and never together with a capability
 ```
+
+The type is a union, so a request with neither or both of `capability` and `public` does not compile, and it is still
+denied at run time. A `panel` actor is resolved like a member, from the mirror. A `system` actor (`origin` is a code,
+`<module>.<rule>`) has no grants, denies or command rules: it is allowed for a declared capability, never against the
+server owner or the bot, and role grants follow the "another bot rule" row of [role contents](#role-contents).
 
 A downstream host may add an actor kind; it must say how its capabilities resolve and how it meets the two-factor
 rule below, and nothing is granted by default. `system` is only for work the bot starts itself (expiry, automod) and
@@ -25,6 +41,17 @@ records which rule started it.
 
 A **capability** is `<module>.<verb>` (`core.permissions.manage`, `moderation.ban`). It is flagged **sensitive** when it
 punishes or lifts a punishment, grants a role, acts on many members at once, or changes grants or command rules.
+
+### Core capabilities
+
+| Capability | Allows | Sensitive | Setup |
+|---|---|---|---|
+| `core.setup` | setup assistant and diagnostics | no | yes |
+| `core.modules.manage` | module switches, server language | no | yes |
+| `core.permissions.manage` | grants, command rules, staff alert channel | yes | yes |
+| `core.panel.access` | opening the panel | no | yes |
+| `core.audit.read` | reading the audit log | no | no |
+| `core.members.block` | blocking a member from the bot and unblocking | yes | no |
 
 ## Where roles and permissions come from
 
@@ -41,17 +68,29 @@ The router fills the target only for a user command, or for a slash command that
 
 - `targetUserId` and `targetRoleIds` are both present or both absent. `authorize` uses `targetRoleIds` only when the
   target it is checking is that same user.
-- Absent means **unknown**, never "no roles": a hierarchy check without them denies, until the mirror lookup is defined.
+- Absent means **unknown**, never "no roles". `authorize` then reads the target from a **fresh** mirror; a mirror that is
+  not fresh denies. Only a fresh mirror can say that a user is not a member (and so has no roles).
 - A resolved user without member data (not in the server) leaves both absent, not an empty list.
 - Neither list holds `@everyone`: `authorize` adds the server id where a rule needs it.
+- `threadParentId` is present only for a thread, and `null` when its parent is not known.
+
+What a mirror that is not fresh allows:
+
+| State of the server in the mirror | Interaction | Panel, action request, job |
+|---|---|---|
+| Never fully synchronized, or the query fails | deny | deny |
+| Synchronized before, not fresh now | resolved with the stored rows; sensitive capabilities and role changes are denied | deny, except the panel reads that [panel.md](panel.md#mirror-freshness) allows with an older mirror |
+| Fresh | resolved | resolved |
+
+An interaction is itself proof that the actor is a member; for the other actors the mirror must list them as one.
 
 ## Resolution (first match wins)
 
 1. Unknown capability, actor not a member of the server, or mirror unavailable: **deny**.
 2. Server owner, or `Administrator` / `Manage Server` asking for a setup capability (list below): allow (hierarchy
    rules still protect targets).
-3. Channel rule of the command denies this channel: deny.
-4. Any of the actor's roles has a **deny** for the command or capability: deny.
+3. The command's [channel rules](#command-rules) refuse this channel: deny.
+4. The command's role rules refuse the actor, or any of the actor's roles has a **deny** for the capability: deny.
 5. Any of the actor's roles is **granted** the capability: allow.
 6. Public command: allow. Otherwise deny.
 
@@ -68,7 +107,35 @@ An "allow" for a sensitive capability then passes the [two-factor check](#recent
 - `default_member_permissions` on commands only hides them in Discord; this check is the one that counts.
 - Deleting a role removes its grants.
 
+## Command rules
+
+A command rule (F-117) **only restricts**; it never gives a capability. To let a role use a staff command, grant the
+capability.
+
+- Per command and per subject type (role, channel): any matching `deny` refuses; when the command has at least one
+  `allow` of that type, one of them must match. A role rule matches any of the actor's roles, `@everyone` included.
+- A channel rule matches the channel, the parent channel of a thread and the category above them. A thread with an
+  unknown parent is refused when the command has any channel rule, so that opening a thread never avoids a rule.
+- A row may carry only a cooldown override, with no effect.
+- The core's [member data](data.md#my-data) and preference commands accept **no** rule, deny or cooldown override: a
+  server cannot keep a member from them.
+
+## Cooldown
+
+Per server, member and command, kept in memory (one bot instance; a restart forgets it). Seconds that apply: the
+smallest override among the actor's roles; else the override of the channel (the thread, then its parent, then the
+category); else the manifest. `0` is no cooldown. Components and autocomplete have none.
+
+## Changing grants and command rules
+
+One service writes them, for Discord and the panel alike. Each server has one **permission revision**
+([data.md](data.md)): in one transaction the service locks it, refuses a stale value, applies the difference, increments
+it and writes the audit rows. Removing the grants of a deleted role increments it too.
+
 ## Hierarchy (actions on a member or a role)
+
+A `target` with `roleId` is a role change (and, with `userId`, of that member): role and role-content rules apply. A
+`target` with only `userId` is an action on that member: the first three rows apply, and nobody is their own target.
 
 | Rule | Applies to |
 |---|---|
@@ -117,12 +184,28 @@ person to have **logged in to the panel with Discord two-factor enabled within t
 - Checked at execution time, also by the executor of [action requests](jobs.md). Without it: deny with
   `two_factor_required`, and the answer says to log in to the panel.
 - Not required for `system` actors, nor for roles a member chooses for themselves.
-- On by default. Only the host configuration can turn it off, never a panel or server setting.
+- On by default. Only the host configuration can turn it off (`REQUIRE_STAFF_TWO_FACTOR=false`), never a panel or server
+  setting.
 
 ## Blocked from the bot (F-009)
 
-A blocked member gets no reply and earns nothing. The block has author, reason and optional expiry. The server owner
-cannot be blocked; blocking follows the hierarchy.
+A blocked member gets no reply and earns nothing. The block has author, reason (1 to 512 characters) and optional
+expiry, and needs `core.members.block`. The server owner, the bot and the actor cannot be blocked; blocking follows the
+hierarchy. **One exception:** a blocked member still uses the core's [member data](data.md#my-data) commands.
+
+## Role mirror
+
+The bot keeps `guild`, `guild_role`, `guild_channel`, `member`, `member_role` and `guild_sync`.
+
+- Writes of one server run **one at a time, in the order received**. A full synchronization is one of them, so a later
+  event is never overwritten by an older snapshot. It never writes a member's language or gender.
+- A server is fresh only after a **complete** member list was applied. A list that failed or is partial changes no
+  membership and leaves the server stale.
+- A member who left loses their mirrored roles at once and is marked left; coming back clears the mark.
+- A server is marked left, with its purge date, only when the bot was removed, **never when Discord reports it as
+  unavailable**. After a new session, a known server the bot is no longer in is marked the same way.
+- A deleted role takes its grants and command rules with it, also when the deletion is found by a synchronization.
+- `heartbeat_at` is written at least every 20 s while the gateway is connected.
 
 ## Panel two-factor and freshness
 
@@ -135,7 +218,8 @@ cannot be blocked; blocking follows the hierarchy.
 
 Every grant change, block and staff action writes `audit_event` in the same transaction as the change: actor,
 capability, target, outcome, reason, time. Denied sensitive attempts are recorded too, **with a limit per actor and
-capability** (repeats inside a short window are counted, not written one by one). No message content. Changes to grants,
+capability**: the first is written, repeats within 10 minutes are only counted, and one row with the count follows. No
+message content. Changes to grants,
 command rules, settings and module switches are also recorded by the database itself
 ([runtime.md](runtime.md#change-records)) and the sensitive ones are announced ([jobs.md](jobs.md#change-alerts)).
 
@@ -157,5 +241,9 @@ command rules, settings and module switches are also recorded by the database it
   channel overwrite are refused.
 - Two-factor: no record, a record older than 30 days and the owner without a record are denied; clock injected.
 - Interaction roles win over an older mirror; values from `custom_id` or options never become roles.
+- Command rules: an `allow` list refuses everyone else and gives no capability; a thread inherits its channel's rules and
+  one with an unknown parent is refused; member data commands accept no rule.
+- Mirror: a partial member list and an unavailable server change nothing; each state of the table above.
+- Two writers with the same permission revision: one is refused.
 - Stale or missing mirror denies panel writes and personal-data reads.
 - End to end: the same command allowed and denied by role and by channel.

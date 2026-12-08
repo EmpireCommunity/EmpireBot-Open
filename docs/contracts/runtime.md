@@ -6,6 +6,8 @@ Decisions: OD-6 (PostgreSQL, no Redis, `bot` and `web`), OD-31 (roles, databases
 the database is created), OD-34 (one database per application), OD-36 (change records), D8 (separate development
 application).
 
+Sections changed for the module system are **proposed**, not approved yet ([README](README.md)).
+
 ## Configuration
 
 - Only the config module reads the environment. It validates everything with Zod at start and exits with code 78 and
@@ -19,6 +21,9 @@ application).
   either end or a control character anywhere is refused. The script that creates the database roles applies the same
   rule.
 - Secret values are wrapped so that printing or serializing them shows `[redacted]`; the logger also redacts by key.
+- The session and pseudonym keys have at least 32 characters; a shorter one stops the start.
+- Host settings of the staff model and retention: `REQUIRE_STAFF_TWO_FACTOR` (default `true`; only `false` turns it off)
+  and `MEMBER_GRACE_DAYS` (default 30).
 - Per-server settings live in the database, never in the environment.
 - Development and production use different Discord applications, databases and secrets.
 
@@ -75,9 +80,8 @@ Created by whoever operates the database (a Compose init script when self-hostin
   database fills (`DEFAULT current_user`, `DEFAULT now()`). Pseudonymizing and purging go through two `SECURITY DEFINER`
   functions.
 - Those two functions: `REVOKE EXECUTE ... FROM PUBLIC` (PostgreSQL grants it by default), then `EXECUTE` for `bot` only;
-  fixed `search_path` ending in `pg_temp`; schema-qualified names; they validate their arguments (the purge of a whole
-  server only when it is marked left and past its purge date). The application computes the pseudonym and passes the
-  result: **the pseudonym key never reaches the database**.
+  fixed `search_path` ending in `pg_temp`; schema-qualified names; they validate their arguments
+  ([below](#audit-functions)).
 - `action_request` has **row-level security**: `bot` sees every row; `web` selects and inserts only rows whose `producer`
   is itself; a downstream executor also selects and updates the rows targeted at it. A downstream migration series adds
   the grants and policies of its own role.
@@ -93,8 +97,18 @@ Created by whoever operates the database (a Compose init script when self-hostin
 | `audit_event` | insert (not `producer`, `at`), read | insert (not `producer`, `at`), read |
 | `change_notice` | read, delete (no insert) | none |
 | `guild_alert_channel` | read, write | read |
+| `permission_revision` | read, write | read, insert, update |
 | Blocks, outbox, privacy requests, tombstones | read, write | none |
 | Module tables with member data | per module | none, unless a panel page declares it |
+
+## Audit functions
+
+| Function | Does | Refuses |
+|---|---|---|
+| `pseudonymize_audit(guild, user, pseudonym)` | replaces the user's id in `actor_id` (actor kind `member` or `panel`) and in `target_id` (target kind `member`) of that server; returns the count | a null argument; a pseudonym that is not `p:` and 64 hex digits |
+| `purge_audit(guild)` | with `null`, removes rows older than 1 year by the database clock (no cutoff is passed in); with a server, removes every row of it | a server that is not marked left with its purge date reached |
+
+The application computes the pseudonym and passes the result: **the pseudonym key never reaches the database**.
 
 ## Change records
 
@@ -160,4 +174,5 @@ and the database reachable; `web` only with the database reachable. Health outpu
 - Name shadowing: in a session of the owner role holding temporary tables named like `audit_event` and `change_notice`,
   a change to a recorded table still writes to the real tables.
 - pg-boss runs, schedules and cleans with `empirebot_bot` rights only, without temporary tables (to confirm at T-27).
+- The audit functions refuse each case of their table; pseudonymizing one server leaves the others unchanged.
 - A new table without an explicit grant is unreachable by both roles.

@@ -17,6 +17,20 @@ security before code and **approved by the maintainers on 2026-12-08**. Threat m
 
 A change to a contract is announced to those who build on it and states the migration path.
 
+## Changes proposed for the module system (T-28)
+
+**Proposed**, not approved yet: they need a security review and the maintainers' approval before code.
+
+| Change | Contracts | Builders affected and migration path |
+|---|---|---|
+| `AuthorizationRequest` becomes a union; actors `panel` and `system`; `InteractionRoles` becomes `InteractionContext` with the thread parent | permissions | gateway and every caller of `authorize`; types only, nothing published yet |
+| Command rules only restrict; cooldown-only rows; permission revision | permissions, data, panel, runtime | new migration (nullable `effect`, `permission_revision`); the panel is not built yet |
+| Role mirror rules and what a stale mirror allows | permissions | gateway and `bot-db` |
+| Core commands under `/bot`; modules off by default; sample module series | module | bot factory, apps; no server has data yet |
+| Audit functions, member data details, host settings | data, runtime | new migration and configuration keys with defaults |
+| `action_request`, its executor and route wait for the first action type | jobs, panel | the panel leaves out `GET /actions/{id}` |
+| Plural and gender keys; coverage thresholds | packages | `i18n` check and CI |
+
 ## Requirements already fixed for later contracts
 
 Not written yet. Each of these contracts must include its rows.

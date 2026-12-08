@@ -5,6 +5,8 @@ Risk: High (permissions, bot output,
 personal data). Decisions: OD-1 (every feature group is a module), OD-5, OD-7, OD-13, OD-17 (message content only where
 needed), OD-19 (modules compose through packages), OD-35 (recent two-factor), OD-40 (servers outside the allow list). Discord facts checked 2026-12-08 with the `discord-dev` plugin.
 
+Sections changed for the module system are **proposed**, not approved yet ([README](README.md)).
+
 ## Manifest
 
 Pure data plus data hooks, importable by any host. Host code is a separate export (`./<id>/bot`, `./<id>/web`).
@@ -33,7 +35,8 @@ whose change is announced to staff, and a panel route declares whether its respo
 ### Commands, components and intents
 
 Implemented by the runtime today: `id`, `queues`, `intents`, `capabilities`, `commands`, `components` and
-`defaultMemberPermissions`. The other fields arrive with the module system.
+`defaultMemberPermissions`. The module system adds `botPermissions`, `settings` and `data`. `actions` and `events`
+arrive with their first producer ([jobs.md](jobs.md)).
 
 | Part | Rule |
 |---|---|
@@ -47,6 +50,31 @@ Implemented by the runtime today: `id`, `queues`, `intents`, `capabilities`, `co
 | `defer` | commands: `ephemeral` or `public`; components: `ephemeral` or `update`; absent when the handler answers at once or opens a modal |
 | `cooldownSeconds` | commands only |
 | `components` | `{ action, type: 'button' \| 'select' \| 'modal', capability \| public, command?, defer?, fields? }`. A received interaction of another type is refused. `command` names the command whose channel rules and denies apply. A modal declares its text inputs, and its texts are `<module>.components.<action>.title` and `.fields.<id>` |
+
+### Settings and switches
+
+- A module is **off** in a server until staff turn it on. The core is always on.
+- Settings are read as: stored data, upgraded to the current version, validated. Stored data that does not validate
+  fails that module's operation and shows in the diagnostics; it is never replaced by defaults.
+- Switches, settings and language are written by one service, with the actor's audit row in the same transaction and
+  the expected `revision` where the table has one.
+
+### Core commands
+
+The core declares its commands like a module, with keys `core.*`, but its slash command is `/bot`. Its manifest is in
+`bot-core`, its handlers in `bot-gateway`, and the bot factory always installs it.
+
+| Command | Capability |
+|---|---|
+| `/bot data export`, `/bot data delete` | public ([data.md](data.md#my-data)) |
+| `/bot preferences` (own language and gender) | public |
+| `/bot setup` (assistant and diagnostics) | `core.setup` |
+| `/bot modules`, `/bot language` | `core.modules.manage` |
+| `/bot permissions`, `/bot alerts` | `core.permissions.manage` |
+| `/bot block`, `/bot unblock` | `core.members.block` |
+
+Configuration inside Discord (F-120) covers what is in this table. Each module brings its own settings panel.
+`/bot` has no `defaultMemberPermissions`: members use it, and staff without `Manage Server` must see it.
 
 ### Bot part
 
@@ -73,7 +101,8 @@ data declaration; invalid defaults; command limits exceeded (per application: 10
 commands; 25 options or subcommands per level; 8000 characters per command); downstream id without `x-`; a queue above the [retention limits](jobs.md#pg-boss-queues); in `bot`, a declared queue that
 `migrate` has not created.
 
-The id `core` is reserved for the manifest of the core itself, which declares its queues the same way; no module uses it.
+The id `core` is reserved for the manifest of the core itself, which declares its queues the same way; no module uses it,
+nor the id `bot`, which names the core's slash command.
 
 - **Intents** are the union of the **installed** modules and of the core manifest, which declares `Guilds` and
   `GuildMembers`. They are fixed at
@@ -97,11 +126,11 @@ refusal is ephemeral. An interaction without a server is refused.
    also leaves such a server when it joins one and after each new gateway session. An empty list means no list; an
    entry that is not an id stops the start (exit 78), so that a mistake never makes the bot leave servers. A failure to
    leave is logged and the server keeps being refused.
-2. The member is not blocked from the bot.
+2. The member is not blocked from the bot. Only the core's member data commands and their components skip this step.
 3. The module is enabled in this server. If not: an ephemeral "turned off" notice, and nothing runs.
 4. Permission check, recent two-factor for sensitive capabilities and, for actions on a member or role, hierarchy and
    role contents ([permissions.md](permissions.md)).
-5. Cooldown.
+5. [Cooldown](permissions.md#cooldown). The port receives the channel, the thread parent and the actor's roles.
 6. Input validation, then the handler.
 
 - Steps 2 to 5 share a deadline of 2 s. A check that fails or does not answer in time refuses with the generic error.
@@ -125,6 +154,9 @@ refusal is ephemeral. An interaction without a server is refused.
 - Modules talk through domain events (outbox table) or `bot-domain` services, never by importing each other.
 - The client default is `allowedMentions: { parse: [] }`; a mention needs an explicit option and the author's own
   right to use it. Text from members or external sources is escaped.
+- Link previews are suppressed **per message**: every message suppresses them unless it carries embeds the bot built, and
+  such a message holds no member or external text outside the embed.
+- A reply may carry files. In F0 only the member data export uses it.
 - Handlers parse and reply; services take plain values and receive an `actor`; only `bot-db` writes SQL.
 - Every user-facing string comes from the module's i18n namespace, in both languages.
 - Logs carry ids and event types only: no message content, names or interaction tokens.
@@ -133,6 +165,13 @@ refusal is ephemeral. An interaction without a server is refused.
 
 Commands answer with the notice, events and jobs stop, data stays until deleted. "My data" hooks and retention purge
 **keep running** for every installed module, enabled or not.
+
+## Sample module
+
+It exists to exercise the module system: a public command, a command with a non-sensitive capability and a table with
+member data. Its migrations are a series of their own, `sample`, run by this repository's `migrate` app and never part
+of `shared`. It stays installed until the first real module: the change that installs that module removes it from the
+installed list. While it is installed, global command registration is refused.
 
 ## Sensitive surfaces (T-23)
 

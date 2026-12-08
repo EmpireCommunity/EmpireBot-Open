@@ -5,6 +5,8 @@ output). Decisions: OD-6 (PostgreSQL, no Redis), OD-19, OD-25, OD-35 (recent two
 alerts). Discord facts checked 2026-12-08 with the `discord-dev` plugin
 (including its "one token, several processes" blueprint).
 
+Sections changed for the module system are **proposed**, not approved yet ([README](README.md)).
+
 ## Rule
 
 **Only the `bot` process holds the bot token and talks to Discord as the bot.** One gateway session, one instance,
@@ -32,7 +34,7 @@ Creating a queue with its own table is a structure change, and `bot` has no righ
 | `migrate` finishes the upgrade | it starts pg-boss with supervision and scheduling off. pg-boss may leave index builds to run in the background, and only an instance with `migrate` on runs them: the step waits until every one is completed and fails otherwise |
 | Rights of `bot` | after every install or upgrade `migrate` grants exactly this (there are no default privileges): `USAGE` on `empirebot_jobs`; `SELECT`, `INSERT`, `UPDATE`, `DELETE` on the pg-boss tables; `EXECUTE` on the pg-boss functions it uses. Never `TRUNCATE`, `TRIGGER`, `REFERENCES` or `ALL`. `web` gets nothing there, and no function of the schema is `SECURITY DEFINER` |
 | Retention | `retentionSeconds` (a job not finished, counted from when it may start) and `deleteAfterSeconds` (after it ends) are at most the 7 days of [data.md](data.md). `migrate` sets 7 days when a queue omits them (the library default of the first is longer) and refuses a larger value or `deleteAfterSeconds: 0`, which never deletes; the boot refuses such a manifest too. Options given when a job is sent or scheduled obey the same limits |
-| Content | job and schedule data carry ids, codes, numbers and times only: no names, message content or other text (a job that needs text reads it from the domain row). The same holds for what a job stores when it ends: a failure keeps an error code, not the error message or stack. The one exception: when a job expires or the process shuts down, pg-boss stores a constant text of its own, with no variable data |
+| Content | job and schedule data carry ids, codes, numbers and times only: no names, network addresses (the same rule the logger applies), message content or other text (a job that needs text reads it from the domain row). The same holds for what a job stores when it ends: a failure keeps an error code, not the error message or stack. The one exception: when a job expires or the process shuts down, pg-boss stores a constant text of its own, with no variable data |
 | Options of `bot` | `migrate: false`; queue statistics and warning storage stay off (the first creates a table per day, the second can store query values); `reindex: false` (index maintenance needs ownership and is the operator's) |
 
 pg-boss itself registers one internal queue when its scheduler starts: a row, no table. So `bot` keeps `INSERT` on the
@@ -41,6 +43,9 @@ retention; it holds schedule names and keys only. Read in pg-boss 12.41.0; confi
 against a real database at T-27 and again on each major upgrade.
 
 ## `action_request`
+
+F0 has no producer, so it creates neither the table nor the executor. The first action type brings, in one change, the
+table, its row-level security, its grants, the executor and `GET /actions/{id}`; nothing may insert before all of it.
 
 | Column | Rule |
 |---|---|
