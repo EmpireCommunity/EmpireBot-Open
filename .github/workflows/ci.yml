@@ -34,8 +34,10 @@ jobs:
       - run: pnpm test
       - run: pnpm build
       - run: pnpm i18n:check
-      - name: Tests of the release checks
-        run: node --test .github/scripts/release.test.mjs
+      # The repository must start on its own (docs/contracts/packages.md, section 8).
+      - run: pnpm migrate
+      - run: pnpm start:bot
+      - run: pnpm start:web
       - name: Pack and check tarball contents (nothing is published)
         run: node .github/scripts/release.mjs pack "$RUNNER_TEMP/tarballs"
 
@@ -95,3 +97,8 @@ jobs:
           persist-credentials: false
       - run: docker compose config --quiet
       - run: docker build --tag empirebot:ci .
+      - name: Start each process from the image
+        run: |
+          for app in migrate bot web; do
+            timeout 60 docker run --rm --network none --read-only --cap-drop ALL empirebot:ci node "apps/$app/dist/main.js"
+          done

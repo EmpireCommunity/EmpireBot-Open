@@ -18,17 +18,54 @@ const ALLOWED_FOLDERS = ['dist/', 'migrations/', 'locales/'];
 // Run by npm or pnpm on install or on pack: none is allowed in a published package.
 const FORBIDDEN_SCRIPTS = ['preinstall', 'install', 'postinstall', 'prepare', 'prepack', 'postpack'];
 const DEPENDENCY_FIELDS = ['dependencies', 'peerDependencies', 'optionalDependencies'];
+const PERMISSIONS_KEY = /(^|[\s{,])["']?permissions["']?\s*:/;
 const TAG_PATTERN = /^v(\d+\.\d+\.\d+(-[0-9A-Za-z.-]+)?)$/;
 
-export function checkWorkflow(fileName, text) {
-  const errors = [];
-  const lines = text.split('\n').filter((line) => !line.trim().startsWith('#'));
-  const body = lines.join('\n');
-  if (fileName !== PUBLISH_WORKFLOW && /(id-token|packages)["']?\s*:\s*["']?write\b(?!-)/.test(body)) {
-    errors.push(`${fileName}: only ${PUBLISH_WORKFLOW} may ask for id-token or packages write`);
+/** Scopes of the permissions block that starts at `lines[index]`, or null when it cannot be read. */
+function readPermissions(lines, index) {
+  const [, indent, value] = lines[index].match(/^(\s*)permissions:(.*)$/) ?? [];
+  if (value === undefined) return null;
+  const inline = value.replace(/\s#.*$/, '').trim();
+  if (inline === '{}' || inline === 'read-all') return [];
+  if (inline !== '') return null;
+  const scopes = [];
+  for (const line of lines.slice(index + 1)) {
+    if (line.trim() === '') continue;
+    if (line.search(/\S/) <= indent.length) break;
+    const entry = line.match(/^\s+([a-z-]+):\s*(read|write|none)\s*(#.*)?$/);
+    if (!entry) return null;
+    scopes.push({ scope: entry[1], access: entry[2] });
   }
-  if (/write-all/.test(body)) errors.push(`${fileName}: write-all is not allowed`);
-  if (/pull_request_target/.test(body)) errors.push(`${fileName}: pull_request_target is not allowed`);
+  return scopes.length > 0 ? scopes : null;
+}
+
+/** Allow list: every scope is read or none; the only write is id-token in the publish workflow. */
+function checkPermissions(fileName, lines) {
+  const errors = [];
+  if (!lines.some((line) => line.startsWith('permissions:'))) {
+    errors.push(`${fileName}: top-level permissions are missing`);
+  }
+  lines.forEach((line, index) => {
+    if (!PERMISSIONS_KEY.test(line)) return;
+    const scopes = readPermissions(lines, index);
+    if (!scopes) {
+      errors.push(`${fileName}: write permissions as a block, one "scope: read" per line`);
+      return;
+    }
+    for (const { scope, access } of scopes) {
+      if (access !== 'write' || (fileName === PUBLISH_WORKFLOW && scope === 'id-token')) continue;
+      errors.push(`${fileName}: ${scope}: write is not allowed`);
+    }
+  });
+  return errors;
+}
+
+export function checkWorkflow(fileName, text) {
+  const lines = text.split('\n').filter((line) => !line.trim().startsWith('#'));
+  const errors = checkPermissions(fileName, lines);
+  if (lines.some((line) => /pull_request_target/.test(line))) {
+    errors.push(`${fileName}: pull_request_target is not allowed`);
+  }
   for (const line of lines) {
     const uses = line.match(/^\s*(?:-\s*)?uses:\s*([^\s#]+)/)?.[1];
     if (!uses || uses.startsWith('./')) continue;

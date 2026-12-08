@@ -3,6 +3,11 @@
 
 # Supply chain and database paths, listed so they stay covered if the line above ever changes.
 /.github/ @Or4cu1o
+# The checks themselves.
+/tools/ @Or4cu1o
+/eslint.config.js @Or4cu1o
+/tsconfig*.json @Or4cu1o
+/vitest.config.ts @Or4cu1o
 migrations/ @Or4cu1o
 package.json @Or4cu1o
 pnpm-lock.yaml @Or4cu1o
