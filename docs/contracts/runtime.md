@@ -125,9 +125,12 @@ writes in the same transaction.
   that the supervisor does not identify again and again.
 - While Discord cannot say where to connect (the REST request fails), `bot` retries inside the process with a growing
   wait (5 s up to 5 min), staying up and unhealthy.
-- When the **first** gateway connection fails after that, `bot` ends with exit 1 and the supervisor starts it again with
-  its growing wait: the library keeps such a connection trying on its own, so a second attempt in the same process would
-  end with two sessions handling every interaction. Later disconnections are the library's to resume.
+- When the library reports an error on the **first** gateway connection after that (for example, a refused upgrade),
+  `bot` ends with exit 1 and the supervisor starts it again with its growing wait: the library keeps such a connection
+  trying on its own, so a second attempt in the same process would end with two sessions handling every interaction.
+- Network errors the library retries by itself (connection reset, refused or timed out, temporary name resolution
+  failure) do not fail the login: `bot` stays up and unhealthy while the library keeps trying, with its own short wait.
+  Later disconnections are the library's to resume.
 - Before the login and after every new session (not a resume) `bot` marks the mirror of every server stale. A failure to
   mark it is retried, and the first login waits for it.
 - Anything nobody caught ends the process, with only the class and code of the error in the log.

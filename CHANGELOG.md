@@ -13,6 +13,11 @@ All notable changes to this project are documented here. The format follows
   nothing mentions anyone; errors reach the member as a generic text with a reference. A refused token or intents end
   `bot` with exit 78.
 - Command deploy as a one-shot step: dry run by default, showing what would be created, changed and removed.
+- Review hardening of the gateway: no link previews, and member text cannot form mentions, command links or timestamps;
+  logs name the module and command or action of an interaction, never the short id of a `custom_id`; autocomplete drops
+  choices Discord would refuse; the start says whether a server list is active; the shipped `bot` refuses
+  `deploy --global` while the sample module is installed; tests pin the permission request of every protected target and,
+  against the real library, the exit on a refused first connection.
 - Optional `ALLOWED_GUILD_IDS`: the bot refuses and leaves every other server.
 - A sample module with one public command and one button. Until the permission system exists, only public commands run.
 - Numeric Discord error codes are kept in logs and job failures.

@@ -114,7 +114,8 @@ refusal is ephemeral. An interaction without a server is refused.
   in memory: never stored, logged or sent to another process.
 - `custom_id` is `<module>:v1:<action>:<short id>`, at most 100 characters (`action`: 1 to 32 of `a-z 0-9 -`;
   `short id`: 1 to 30 of `A-Z a-z 0-9 _ -`), **untrusted input**: parsed strictly, state loaded from the database, and
-  every click authorized again for the member who clicked. Logs carry its parts, never the whole value.
+  every click authorized again for the member who clicked. Logs carry its module and action, never the short id or the
+  whole value.
 - Errors reach the member as a generic ephemeral message with a reference id. Missing permission or access (50013,
   50001) is explained, not retried.
 

@@ -96,9 +96,12 @@ or lockfile. A linked package resolves its own dependencies, so check peer warni
 ## 5. Composition and module hosts
 
 ```ts
-createBotApp({ modules, catalogs, migrations, config })
+createBotApp({ modules, translator, ports, logger, token, allowedGuildIds, markMirrorStale })
 createWebApp({ modules, catalogs, pages, config })
 ```
+
+For the bot, every port is mandatory and has no default. It takes no migrations (`migrate` runs them), and the host
+builds the `translator` from the catalog trees, its own downstream ones included.
 
 A **host** is a process that loads module parts. Shipped: `bot` and `web`. A downstream project may define more (for
 example `games`) on `bot-contracts`, `bot-i18n`, `bot-db` and `bot-core`, without gateway, web or feature modules.
@@ -116,8 +119,9 @@ namespaces, capabilities, action types and migration series start with `x-`; sha
 ## 7. i18n namespaces
 
 One namespace per module (its id) plus `core`, `errors`, `panel`. Shared files in `bot-i18n/locales/{pt-BR,en}/`;
-downstream passes its catalogs to the app factory. A duplicate namespace stops the boot. No downstream override of
-shared keys in v1. CI checks key parity in every catalog tree.
+downstream adds its catalog trees to the translator it gives the bot factory, and passes its catalogs to the web one.
+A duplicate namespace stops the boot. No downstream override of shared keys in v1. CI checks key parity in every
+catalog tree.
 
 **Open, to settle in T-28, before the first plural message:** i18next builds plural keys from the plural categories of
 each language, and these differ (`pt-BR`: `one`, `many`, `other`; `en`: `one`, `other`). Exact key parity does not fit

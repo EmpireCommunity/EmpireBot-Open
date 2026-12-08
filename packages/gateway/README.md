@@ -16,6 +16,11 @@ docker compose run --rm --no-deps bot node apps/bot/dist/deploy.js --guild <serv
 ```
 
 `--global` registers for every server instead. The overwrite removes whatever is not in the list, so read the dry run.
+The shipped `bot` refuses `--global` while the sample module is installed. Do not register the sample module globally
+from a host of your own either: it is for development.
+
+A host of `createBotApp` ends its process when `fatal` rejects, and runs under a supervisor that waits longer after each
+failure: the library may go on trying a failed first connection until the process ends.
 Turn on the **Server Members Intent** in the Developer Portal before starting the bot: without it Discord closes the
 connection and the process ends with exit 78.
 
