@@ -9,7 +9,7 @@ Licensed under GPL-3.0.
 ## Status
 
 **Planning. There is no code yet.** This repository currently holds the project rules, the feature catalog, the
-business rules and the first architecture decision. Nothing here can be installed or run. The development plan and
+business rules, the first architecture decision and the proposed contracts. Nothing here can be installed or run. The development plan and
 roadmap are in [docs/plan.md](docs/plan.md).
 
 ## What it will do
@@ -43,6 +43,7 @@ The intent is that anyone can host it:
 - PostgreSQL
 - Docker Compose as the proposed way to run it (see [ADR-0001](docs/adr/0001-architecture-and-stack.md))
 - Two processes: the Discord bot and the staff web panel
+- The shared code is also published as packages, for projects that build their own modules on it
 
 You will create your own Discord application and bot token. Setup instructions arrive with the first release.
 
@@ -57,6 +58,7 @@ Brazilian Portuguese (pt-BR) and English, chosen per server and per member.
 - [Business rules](docs/business-rules.md)
 - [Architecture decision and stack](docs/adr/0001-architecture-and-stack.md)
 - [Project structure](docs/project-structure.md)
+- [Contracts](docs/contracts/README.md)
 - [Rules for humans and agents](AGENTS.md)
 
 ## Contributing and security

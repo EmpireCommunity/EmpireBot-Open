@@ -52,7 +52,8 @@ Generic rules that every module follows. Feature ids refer to [features.md](feat
 ## 5. Logs
 
 - Logs (F-016 to F-019) go to channels the owner picks; each type can be turned off.
-- Message content is stored only for the message log, for a retention period (default 7 days, proposed; to confirm in P2), and then deleted.
+- Message content is stored only where a module needs it: the message log (default 7 days, configurable, then deleted),
+  evidence attached to a case, suggestions and quotes (section 12).
 - Logs shown in channels follow the channel's visibility: the owner is responsible for making log channels staff-only.
 
 ## 6. Joining, verification and roles
@@ -75,9 +76,9 @@ Generic rules that every module follows. Feature ids refer to [features.md](feat
 
 ## 8. Virtual coin and economy
 
-- The virtual coin is **never sold for money, never tied to payments or donations**, and has no cash value. No feature may
+- The virtual coin is **never sold for money, never tied to payments or contributions**, and has no cash value. No feature may
   convert real money into coins or coins into money.
-- Gambling-style games (F-049, F-051) use only the virtual coin. They have bet limits, a cooldown, a house edge that is shown
+- Gambling-style games (F-049, F-051) use only the virtual coin. They have a daily bet limit, a cooldown, a house edge that is shown
   to the player, and never pay out anything with real value. Members must be told the odds.
 - Balances are integers. All coin changes happen in one database transaction that also writes a ledger entry (who, what,
   why, before, after). Balances never go below zero and a transfer cannot be applied twice.
@@ -113,16 +114,22 @@ Generic rules that every module follows. Feature ids refer to [features.md](feat
 
 ## 12. Data protection and member rights
 
-- Stored personal data is limited to: Discord ids, per-server settings and history needed by modules (cases, warnings, XP,
-  coins, profile fields, birthdays, reminders), optional registered social channels, and the short-lived message log.
+- Stored personal data is limited to: Discord ids, per-server settings and history needed by modules (cases and their
+  evidence, warnings, XP, coins, profile fields, birthdays, reminders, suggestions, quotes), optional registered social
+  channels, and the short-lived message log. Staff display names are stored only for panel users
+  ([data contract](contracts/data.md)).
 - Birthdays, profile text, gender for sentences and registered channels are given by the member and can be changed or
   removed by the member at any time.
+- Retention: engagement and coin data, suggestions and quotes included, are kept while the person is a member and deleted
+  with them or on request. Case evidence follows its case; proposed: it is removed on deletion together with the link to
+  the person, unless a punishment is still active. Proposed: a quote is also removed when the original message is deleted.
 - **My data (F-123):** a member can see everything stored about them on a server, export it in a machine-readable file, and
-  delete it. Deletion removes or anonymizes profile data, XP, coins, reminders, birthdays and registered channels. Records
+  delete it. Deletion removes or anonymizes profile data, XP, coins, reminders, birthdays, suggestions, quotes and
+  registered channels. Records
   that protect the community stay in anonymized form: cases and ledger entries keep the numbers but lose the link to the
   person, except while a punishment is still active.
-- When a member leaves a server, the data of that server is kept for a grace period (default 30 days, configurable; proposed, to confirm in P2) in case they
-  return, then deleted. When the bot is removed from a server, all data of that server is deleted after the same period.
+- When a member leaves a server, the data of that server is kept for a grace period (default 30 days, configurable) in
+  case they return, then deleted. When the bot is removed from a server, all data of that server is deleted after the same period.
 - Logs contain ids and event types only, never message content or names.
 - Retention of each personal field is written next to its table in the database schema docs when they exist.
 
