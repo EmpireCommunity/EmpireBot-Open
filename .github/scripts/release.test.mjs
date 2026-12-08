@@ -26,6 +26,11 @@ test('refuses extra files, links and traversal', () => {
   }
 });
 
+test('refuses a tarball without LICENSE', () => {
+  const without = entries.filter((entry) => entry.path !== 'package/LICENSE');
+  assert.deepEqual(checkTarball(manifest, without), [`${manifest.name}: LICENSE is missing`]);
+});
+
 test('refuses unsafe manifests', () => {
   const bad = [
     { scripts: { postinstall: 'node x.js' } },
@@ -35,6 +40,8 @@ test('refuses unsafe manifests', () => {
     { dependencies: { a: 'github:someone/a' } },
     { dependencies: { a: 'someone/a' } },
     { name: 'bot-core' },
+    { license: 'MIT' },
+    { publishConfig: { ...manifest.publishConfig, tag: 'latest' } },
   ];
   for (const change of bad) {
     assert.notDeepEqual(checkTarball({ ...manifest, ...change }, entries), [], JSON.stringify(change));
@@ -67,18 +74,30 @@ test('refuses a tag whose commit is not on main', (t) => {
   assert.deepEqual(main(root, ['guard', 'v0.1.0']), ['the commit of v0.1.0 is not on main']);
 });
 
-test('only publish.yml may ask for publish rights; actions are pinned', () => {
-  const sha = 'a'.repeat(40);
-  const ok = `permissions:\n  contents: read\nsteps:\n  - uses: actions/checkout@${sha} # v1\n`;
-  assert.deepEqual(checkWorkflow('ci.yml', ok), []);
-  assert.deepEqual(checkWorkflow('publish.yml', 'permissions:\n  id-token: write\n'), []);
-  for (const bad of [
-    'permissions:\n  id-token: write\n',
-    'permissions: { packages: write }\n',
-    'permissions: write-all\n',
-    'on: pull_request_target\n',
-    '  - uses: actions/checkout@v7\n',
-  ]) {
-    assert.equal(checkWorkflow('ci.yml', bad).length, 1, bad);
+const readOnly = 'permissions:\n  contents: read\n';
+const job = (permissions) => `${readOnly}jobs:\n  a:\n    ${permissions}\n`;
+
+test('accepts read permissions, and id-token write in publish.yml only', () => {
+  const pinned = `${readOnly}steps:\n  - uses: actions/checkout@${'a'.repeat(40)} # v1\n`;
+  assert.deepEqual(checkWorkflow('ci.yml', pinned), []);
+  assert.deepEqual(checkWorkflow('publish.yml', job('permissions:\n      id-token: write')), []);
+});
+
+test('refuses any other write, unreadable or missing permissions, and unsafe triggers or actions', () => {
+  const scopes = ['id-token', 'packages', 'contents', 'actions', 'pull-requests', 'attestations', 'deployments'];
+  const bad = [
+    ...scopes.map((scope) => job(`permissions:\n      ${scope}: write`)),
+    job('permissions: write-all'),
+    job('permissions: { contents: write }'),
+    job('"permissions":\n      contents: write'),
+    job("permissions:\n      contents: 'write'"),
+    job('permissions: *shared'),
+    'on: push\n',
+    `${readOnly}on: pull_request_target\n`,
+    `${readOnly}steps:\n  - uses: actions/checkout@v7\n`,
+  ];
+  for (const text of bad) {
+    assert.equal(checkWorkflow('ci.yml', text).length, 1, text);
   }
+  assert.equal(checkWorkflow('publish.yml', job('permissions:\n      contents: write')).length, 1);
 });

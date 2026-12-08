@@ -1,6 +1,13 @@
 name: Publish
 
 # Only a v* tag publishes. Contract: docs/contracts/packages.md, section 3.
+#
+# If a run fails part way:
+# 1. Use "Re-run failed jobs": the publish job reuses the tarballs of the build job (kept for 7 days) and skips
+#    the versions already published with the same content.
+# 2. "Re-run all jobs", or a re-run after the tarballs expired, packs again. If the bytes differ from what npm
+#    holds, the run refuses to continue.
+# 3. Then do not move or reuse the tag: raise the version, merge, and push a new tag.
 on:
   push:
     tags: ['v*']
@@ -47,7 +54,8 @@ jobs:
           name: tarballs
           path: ${{ runner.temp }}/tarballs/*.tgz
           if-no-files-found: error
-          retention-days: 1
+          retention-days: 7
+          overwrite: true
 
   publish:
     name: Publish the packed tarballs

@@ -1,5 +1,8 @@
 # Dependabot: built into GitHub, so no third-party app gets write access to the repository.
 # The cooldown delays version updates only; security updates are not delayed. Nothing is merged automatically.
+# A security update may therefore bring a version younger than the 24 h release age of pnpm (not verified how
+# Dependabot applies that age). Check the publish date of every changed lockfile entry in such a pull request;
+# --frozen-lockfile does not check ages.
 version: 2
 updates:
   - package-ecosystem: npm # pnpm uses this value
@@ -13,6 +16,9 @@ updates:
       # Node types follow the Node major of the project.
       - dependency-name: '@types/node'
         update-types: ['version-update:semver-major']
+      # typescript-eslint supports TypeScript below 6.1.0 only.
+      - dependency-name: typescript
+        versions: ['>=6.1.0']
 
   - package-ecosystem: github-actions # keeps the commit SHA pin and its version comment
     directory: /

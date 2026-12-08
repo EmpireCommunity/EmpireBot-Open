@@ -23,6 +23,9 @@ x-app: &app
   tmpfs: [/tmp]
   cap_drop: [ALL]
   security_opt: ['no-new-privileges:true']
+  mem_limit: 512m
+  cpus: 1
+  pids_limit: 200
 
 x-database: &database
   DATABASE_HOST: postgres
@@ -44,6 +47,13 @@ services:
     # Internal network only, and no published port.
     networks: [database]
     security_opt: ['no-new-privileges:true']
+    # Only what the image entrypoint needs to prepare the data folder and drop to the postgres user.
+    cap_drop: [ALL]
+    cap_add: [CHOWN, DAC_OVERRIDE, FOWNER, SETGID, SETUID]
+    # Adjust the limits to the size of your host.
+    mem_limit: 1g
+    cpus: 1 # more than the host has makes the container fail to start
+    pids_limit: 200
     healthcheck:
       # Over TCP, so the temporary server that runs the init scripts does not count as ready.
       test: [CMD, pg_isready, --host=127.0.0.1, --username=postgres, --dbname=empirebot]
@@ -69,7 +79,9 @@ services:
   bot:
     <<: *app
     command: [node, apps/bot/dist/main.js]
-    restart: on-failure
+    # Bounded: a configuration error (exit code 78) must not be retried forever, and Compose cannot
+    # select by exit code (docs/contracts/jobs.md).
+    restart: on-failure:3
     environment:
       <<: *database
       DATABASE_USER: empirebot_bot
@@ -88,7 +100,7 @@ services:
   web:
     <<: *app
     command: [node, apps/web/dist/main.js]
-    restart: on-failure
+    restart: on-failure:3
     environment:
       <<: *database
       DATABASE_USER: empirebot_web

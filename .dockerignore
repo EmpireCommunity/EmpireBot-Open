@@ -13,4 +13,11 @@
 **/*.tsbuildinfo
 **/coverage
 **/.env*
+**/.npmrc
+**/*.pem
+**/*.key
+# Only at these levels: a source folder deeper down may be called secrets.
+secrets
+apps/*/secrets
+packages/*/secrets
 **/*.log
