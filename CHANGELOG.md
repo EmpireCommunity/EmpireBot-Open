@@ -8,6 +8,8 @@ All notable changes to this project are documented here. The format follows
 
 ### Added
 
+- Plan and roadmap (`docs/plan.md`).
+- Required Claude Code plugin `discord-dev` (project settings, marketplace, rules in `AGENTS.md`).
 - Initial documentation: README, rules for humans and agents, security policy, contributing guide, feature catalog,
   business rules, architecture decision record and project structure.
 - GPL-3.0 license.

@@ -10,7 +10,7 @@ Licensed under GPL-3.0.
 
 **Planning. There is no code yet.** This repository currently holds the project rules, the feature catalog, the
 business rules and the first architecture decision. Nothing here can be installed or run. The development plan and
-roadmap come next.
+roadmap are in [docs/plan.md](docs/plan.md).
 
 ## What it will do
 
@@ -52,6 +52,7 @@ Brazilian Portuguese (pt-BR) and English, chosen per server and per member.
 
 ## Documentation
 
+- [Plan and roadmap](docs/plan.md)
 - [Features](docs/features.md)
 - [Business rules](docs/business-rules.md)
 - [Architecture decision and stack](docs/adr/0001-architecture-and-stack.md)

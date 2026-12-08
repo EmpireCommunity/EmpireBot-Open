@@ -1,5 +1,14 @@
 {
   "enabledPlugins": {
-    "impeccable@impeccable": true
+    "impeccable@impeccable": true,
+    "discord-dev@discord-development-plugin-cc": true
+  },
+  "extraKnownMarketplaces": {
+    "discord-development-plugin-cc": {
+      "source": {
+        "source": "github",
+        "repo": "EmpireCommunity/discord-development-plugin-cc"
+      }
+    }
   }
 }
