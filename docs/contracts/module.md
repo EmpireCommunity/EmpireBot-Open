@@ -33,7 +33,8 @@ whose change is announced to staff, and a panel route declares whether its respo
 
 Duplicate module id, command, capability, queue, namespace or `custom_id` prefix; missing data declaration; invalid
 defaults; command limits exceeded (per application: 100 slash, 15 user and 15 message commands; 8000 characters per command);
-downstream id without `x-`; in `bot`, a declared queue that `migrate` has not created.
+downstream id without `x-`; a queue above the [retention limits](jobs.md#pg-boss-queues); in `bot`, a declared queue that
+`migrate` has not created.
 
 - **Intents** are the union of the **installed** modules plus `Guilds` and `GuildMembers` (core). They are fixed at
   Identify, so a per-server switch never changes them. `MessageContent` is requested only if an installed module needs

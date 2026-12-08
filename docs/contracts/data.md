@@ -33,7 +33,7 @@ Access by role: [runtime.md](runtime.md).
 | `guild_alert_channel` | server, channel | none |
 | `action_request` | see [jobs.md](jobs.md) | execute and report; 7 days after the end |
 | `panel_session`, `oauth_flow` | hashes, user, times, two-factor flag | login; 7 days after expiry; delete |
-| `outbox_event`, jobs | ids and event data | delivery; 7 days after completion |
+| `outbox_event`, jobs | ids and event data (jobs: [ids only](jobs.md#pg-boss-queues)) | delivery; 7 days after completion |
 | `privacy_request` | user, kind, status, times | proof of handling; 1 year; kept |
 | `deletion_tombstone` | server, user, scope, time | reapply deletions after a restore; longer than the oldest restorable backup (host configuration, default 45 days) |
 
