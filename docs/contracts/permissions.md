@@ -11,9 +11,12 @@ Features F-009, F-117, F-121. Discord hierarchy and interaction fields checked 2
 Authorization happens in the **service**, not in the command or route, with one function:
 
 ```ts
-authorize({ actor, capability, guildId, channelId?, target?, interaction? }): Allowed | Denied(reasonKey)
+authorize({ actor, guildId, channelId?, command?, capability?, public?, target?, interaction? })
+  : Allowed | Denied(reasonKey)
 // actor: { kind: 'member' | 'panel', userId } | { kind: 'system', origin }
-// interaction: { actorRoleIds, targetRoleIds? } from the interaction being handled
+// command: key of the command whose channel rules and denies apply
+// capability: absent only with public: true, which only the router sets, from the manifest
+// interaction: { actorRoleIds, targetUserId?, targetRoleIds? } from the interaction being handled
 ```
 
 A downstream host may add an actor kind; it must say how its capabilities resolve and how it meets the two-factor
@@ -33,6 +36,15 @@ punishes or lifts a punishment, grants a role, acts on many members at once, or 
 `interaction` is filled only by the interaction router, never from `custom_id`, options or modal fields. Its
 `member.permissions` value is the permission **in that channel**, so it is never used as a server-wide permission.
 
+The router fills the target only for a user command, or for a slash command that declares **exactly one** `user` option
+(a `role` option does not count); never for a component or a modal. And:
+
+- `targetUserId` and `targetRoleIds` are both present or both absent. `authorize` uses `targetRoleIds` only when the
+  target it is checking is that same user.
+- Absent means **unknown**, never "no roles": a hierarchy check without them denies, until the mirror lookup is defined.
+- A resolved user without member data (not in the server) leaves both absent, not an empty list.
+- Neither list holds `@everyone`: `authorize` adds the server id where a rule needs it.
+
 ## Resolution (first match wins)
 
 1. Unknown capability, actor not a member of the server, or mirror unavailable: **deny**.
@@ -42,6 +54,9 @@ punishes or lifts a punishment, grants a role, acts on many members at once, or 
 4. Any of the actor's roles has a **deny** for the command or capability: deny.
 5. Any of the actor's roles is **granted** the capability: allow.
 6. Public command: allow. Otherwise deny.
+
+The router calls `authorize` for public commands too, so that channel rules and denies apply to them. A request with
+neither a capability nor `public` is denied.
 
 An "allow" for a sensitive capability then passes the [two-factor check](#recent-two-factor-verification).
 

@@ -8,6 +8,15 @@ All notable changes to this project are documented here. The format follows
 
 ### Added
 
+- Gateway: discord.js 14.28.1 with only the intents the installed modules declare; one interaction pipeline (allow list
+  of servers, block, module switch, permission, cooldown, input) before any handler; `custom_id` treated as untrusted;
+  nothing mentions anyone; errors reach the member as a generic text with a reference. A refused token or intents end
+  `bot` with exit 78.
+- Command deploy as a one-shot step: dry run by default, showing what would be created, changed and removed.
+- Optional `ALLOWED_GUILD_IDS`: the bot refuses and leaves every other server.
+- A sample module with one public command and one button. Until the permission system exists, only public commands run.
+- Numeric Discord error codes are kept in logs and job failures.
+- Failed processes are restarted with a growing wait, to stay within the Discord session start limit.
 - Runtime base: each process reads its own validated configuration (secrets from files, exit 78 naming the key), logs
   with redaction, answers a health check on the loopback interface and stops cleanly. `bot` and `web` refuse a database
   role that could change the structure.

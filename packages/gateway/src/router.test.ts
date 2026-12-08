@@ -1,0 +1,395 @@
+import { MessageFlags } from 'discord.js';
+import { afterEach, describe, expect, it, vi } from 'vitest';
+
+import { GATE_TIMEOUT_MS } from './router.js';
+import {
+  autocomplete,
+  button,
+  GUILD,
+  harness,
+  member,
+  modal,
+  OTHER,
+  present,
+  ROLE,
+  select,
+  slash,
+  USER,
+} from './testkit/discord.testkit.js';
+
+type Harness = ReturnType<typeof harness>;
+
+const echo = (text: unknown = 'hi', extra: object[] = []) =>
+  slash('echo', [{ type: 3, name: 'text', value: text }, ...extra]);
+
+const isEphemeral = (body: Record<string, unknown> | undefined) => {
+  const flags = (body?.['data'] as { flags?: number } | undefined)?.flags ?? (body?.['flags'] as number | undefined);
+  return ((flags ?? 0) & MessageFlags.Ephemeral) !== 0;
+};
+
+const command = (test: Harness, key: string) => vi.mocked(present(test.bot.commands[key]));
+
+afterEach(() => vi.useRealTimers());
+
+describe('interaction pipeline', () => {
+  it('runs the handler of an allowed command and asks every gate, public command included', async () => {
+    const test = harness();
+
+    await test.send(echo());
+
+    expect(command(test, 'lab.echo')).toHaveBeenCalledOnce();
+    expect(test.ports.authorize).toHaveBeenCalledWith({
+      actor: { kind: 'member', userId: USER },
+      guildId: GUILD,
+      channelId: expect.any(String),
+      command: 'lab.echo',
+      public: true,
+      interaction: { actorRoleIds: [ROLE] },
+    });
+    expect(test.ports.checkCooldown).toHaveBeenCalledWith({
+      guildId: GUILD,
+      userId: USER,
+      command: 'lab.echo',
+      seconds: 5,
+    });
+    expect(test.texts()).toEqual(['done']);
+    expect(isEphemeral(test.calls[0]?.body)).toBe(true);
+  });
+
+  it.each<[string, (test: Harness) => void, RegExp]>([
+    ['the module is off', (t) => t.ports.isModuleEnabled.mockResolvedValue(false), /turned off/],
+    [
+      'authorize denies',
+      (t) => t.ports.authorize.mockResolvedValue({ allowed: false, reasonKey: 'errors.denied' }),
+      /permission/,
+    ],
+    ['on cooldown', (t) => t.ports.checkCooldown.mockResolvedValue({ allowed: false, retryAfterSeconds: 2.5 }), /3 s/],
+    ['a port throws', (t) => t.ports.authorize.mockRejectedValue(new Error('down')), /ref-1/],
+    ['the language cannot be read', (t) => t.ports.resolveLocale.mockRejectedValue(new Error('down')), /ref-1/],
+  ])('refuses in private and runs nothing when %s', async (_, arrange, text) => {
+    const test = harness();
+    arrange(test);
+
+    await test.send(echo());
+
+    expect(test.handled()).toBe(0);
+    expect(test.texts()).toEqual([expect.stringMatching(text)]);
+    expect(isEphemeral(test.calls[0]?.body)).toBe(true);
+  });
+
+  it('does not answer a blocked member at all', async () => {
+    const test = harness();
+    test.ports.isBlocked.mockResolvedValue(true);
+
+    await test.send(echo());
+    await test.send(autocomplete('search', [{ type: 3, name: 'q', value: 'a', focused: true }]));
+
+    expect(test.handled()).toBe(0);
+    expect(test.calls).toEqual([]);
+  });
+
+  it('refuses when the checks take too long together', async () => {
+    vi.useFakeTimers();
+    const test = harness();
+    test.ports.authorize.mockReturnValue(new Promise(() => undefined));
+
+    const done = test.send(echo());
+    await vi.advanceTimersByTimeAsync(GATE_TIMEOUT_MS);
+    await done;
+
+    expect(test.handled()).toBe(0);
+    expect(test.texts()).toEqual([expect.stringContaining('ref-1')]);
+  });
+
+  it('refuses a server outside the allow list, leaves it and asks nothing about it', async () => {
+    const test = harness({ allowedGuilds: [] });
+
+    await test.send(echo());
+
+    expect(test.handled()).toBe(0);
+    expect(test.leaveGuild).toHaveBeenCalledWith(GUILD);
+    expect(test.ports.isBlocked).not.toHaveBeenCalled();
+    expect(test.texts()).toHaveLength(1);
+  });
+
+  it('refuses an interaction that comes from no server', async () => {
+    const test = harness();
+
+    await test.send({ ...echo(), guild_id: undefined, member: undefined, user: member(USER).user, context: 1 });
+
+    expect(test.handled()).toBe(0);
+    expect(test.texts()).toEqual([expect.stringMatching(/inside a server/)]);
+  });
+
+  it('answers refusals in the language the port gives for the member', async () => {
+    const test = harness();
+    test.ports.resolveLocale.mockResolvedValue({ member: 'pt-BR', guild: 'en' });
+    test.ports.isModuleEnabled.mockResolvedValue(false);
+
+    await test.send(echo());
+
+    expect(test.texts()).toEqual([expect.stringMatching(/desligado/)]);
+  });
+});
+
+describe('input', () => {
+  it.each<[string, Record<string, unknown>]>([
+    ['a string over the declared length', echo('x'.repeat(51))],
+    ['a number where a string is declared', echo(5)],
+    ['a missing required option', slash('echo', [])],
+    ['an integer out of range', echo('hi', [{ type: 4, name: 'count', value: 6 }])],
+    ['an option that is not declared', echo('hi', [{ type: 3, name: 'extra', value: 'x' }])],
+    ['a select value that is too long', select('lab:v1:pick:1', ['x'.repeat(101)])],
+    ['a modal field over its length', modal('lab:v1:note:1', { body: 'x'.repeat(21) })],
+    ['an empty required modal field', modal('lab:v1:note:1', { body: '' })],
+    ['a modal field that is not declared', modal('lab:v1:note:1', { body: 'ok', other: 'x' })],
+  ])('refuses %s', async (_, payload) => {
+    const test = harness();
+
+    await test.send(payload);
+
+    expect(test.handled()).toBe(0);
+    expect(test.texts()).toEqual(['That input is not valid.']);
+  });
+
+  it('gives the handler what a modal sent', async () => {
+    const test = harness();
+
+    await test.send(modal('lab:v1:note:abc', { body: 'hello' }));
+
+    expect(test.bot.modals['note']).toHaveBeenCalledWith(
+      expect.objectContaining({ shortId: 'abc', fields: { body: 'hello' } }),
+    );
+  });
+});
+
+describe('custom ids are untrusted', () => {
+  it.each<[string, Record<string, unknown>]>([
+    ['another module', button('other:v1:press:1')],
+    ['an unknown action', button('lab:v1:drop:1')],
+    ['another version', button('lab:v2:press:1')],
+    ['too many parts', button('lab:v1:press:1:2')],
+    ['characters outside the set', button('lab:v1:press:<@1>')],
+    ['the action of a modal sent as a button', button('lab:v1:note:1')],
+    ['the action of a button sent as a select', select('lab:v1:press:1', ['a'])],
+    ['a command that does not exist', slash('drop')],
+  ])('answers safely for %s', async (_, payload) => {
+    const test = harness();
+
+    await test.send(payload);
+
+    expect(test.handled()).toBe(0);
+    expect(test.texts()).toEqual(['That action is not available.']);
+    expect(test.ports.authorize).not.toHaveBeenCalled();
+  });
+
+  it('logs the parts of an unknown id and never the whole value', async () => {
+    const test = harness();
+
+    await test.send(button('lab:v1:drop:abc'));
+
+    const entry = test.entries.find(({ event }) => event === 'interaction.unknown');
+    expect(entry?.fields).toMatchObject({ module: 'lab', action: 'drop', shortId: 'abc' });
+    expect(JSON.stringify(test.entries)).not.toContain('lab:v1');
+  });
+
+  it('authorizes every click for whoever clicked, with the rules of the command it names', async () => {
+    const test = harness();
+    test.ports.authorize.mockResolvedValue({ allowed: false, reasonKey: 'errors.denied' });
+
+    await test.send({ ...button(`lab:v1:tap:${USER}`), member: member(OTHER) });
+
+    expect(test.handled()).toBe(0);
+    expect(test.ports.authorize).toHaveBeenCalledWith(
+      expect.objectContaining({ actor: { kind: 'member', userId: OTHER }, command: 'lab.echo' }),
+    );
+    // Refused before the defer: the message that holds the button is not touched.
+    expect(test.calls).toHaveLength(1);
+    expect(isEphemeral(test.calls[0]?.body)).toBe(true);
+  });
+});
+
+describe('the target the router fills', () => {
+  const OUTSIDER = '200000000000000009';
+  const userOption = (name: string, value: string) => ({ type: 6, name, value });
+  const resolved = (ids: string[], members: string[] = ids) => ({
+    users: Object.fromEntries(ids.map((id) => [id, member(id).user])),
+    members: Object.fromEntries(members.map((id) => [id, { ...member(id, []), user: undefined }])),
+  });
+  const withResolved = (name: string, options: object[], data: object) => {
+    const payload = slash(name, options);
+    return { ...payload, data: { ...payload.data, resolved: data } };
+  };
+  const rolesGiven = (test: Harness) => test.ports.authorize.mock.calls[0]?.[0].interaction;
+
+  it('names the only user option, with an empty list for a member without roles', async () => {
+    const test = harness();
+
+    await test.send(withResolved('who', [userOption('who', OTHER)], resolved([OTHER])));
+
+    expect(rolesGiven(test)).toEqual({ actorRoleIds: [ROLE], targetUserId: OTHER, targetRoleIds: [] });
+  });
+
+  it('names the target of a user command', async () => {
+    const test = harness();
+
+    await test.send({
+      type: 2,
+      data: { id: '1', name: 'Inspect', type: 2, target_id: OTHER, resolved: resolved([OTHER]) },
+    });
+
+    expect(rolesGiven(test)).toEqual({ actorRoleIds: [ROLE], targetUserId: OTHER, targetRoleIds: [] });
+    expect(command(test, 'lab.inspect')).toHaveBeenCalledWith(expect.objectContaining({ targetId: OTHER }));
+  });
+
+  it.each<[string, Record<string, unknown>]>([
+    [
+      'there are two user options',
+      withResolved('pair', [userOption('first', OTHER), userOption('second', USER)], resolved([OTHER, USER])),
+    ],
+    ['the user is not in the server', withResolved('who', [userOption('who', OUTSIDER)], resolved([OUTSIDER], []))],
+    ['the option was not given', slash('who')],
+  ])('leaves both fields absent when %s', async (_, payload) => {
+    const test = harness();
+
+    await test.send(payload);
+
+    expect(rolesGiven(test)).toEqual({ actorRoleIds: [ROLE] });
+  });
+
+  it('keeps a role the library has not cached', async () => {
+    const test = harness();
+    (test.client.guilds as unknown as { _add(data: object): void })._add({ id: GUILD, unavailable: false, roles: [] });
+
+    await test.send(echo());
+
+    // The library's own view of this member has lost the role: reading it would be wrong.
+    expect(test.client.guilds.cache.get(GUILD)?.members.cache.get(USER)?.roles.cache.has(ROLE)).toBe(false);
+    expect(rolesGiven(test)).toEqual({ actorRoleIds: [ROLE] });
+  });
+});
+
+describe('replies', () => {
+  it('escapes member text and lets nothing be notified', async () => {
+    const test = harness();
+    command(test, 'lab.echo').mockImplementation(async (context) => {
+      await context.reply({ key: 'lab.said', params: { text: String(context.options['text']) }, public: true });
+    });
+
+    await test.send(echo('@everyone **x** [a](https://example.com)'));
+
+    const data = test.calls[0]?.body?.['data'] as { content: string; allowed_mentions: unknown };
+    expect(data.allowed_mentions).toEqual({ parse: [], replied_user: false });
+    expect(data.content).toContain('\\*\\*x\\*\\*');
+    expect(data.content).toContain('\\[a](');
+  });
+
+  it('builds buttons with the id of the module, and refuses one it does not declare', async () => {
+    const test = harness();
+    const button = (action: string) => ({ action, shortId: 'a1', labelKey: 'lab.button' });
+    command(test, 'lab.echo')
+      .mockImplementationOnce((context) => context.reply({ key: 'lab.done', buttons: [button('press')] }))
+      .mockImplementationOnce((context) => context.reply({ key: 'lab.done', buttons: [button('note')] }));
+
+    await test.send(echo());
+    await test.send(echo());
+
+    expect(JSON.stringify(test.calls[0]?.body)).toContain('"custom_id":"lab:v1:press:a1"');
+    expect(test.texts()[1]).toContain('ref-1');
+  });
+
+  it('defers as declared, after the checks, and edits the deferred reply', async () => {
+    const test = harness();
+
+    await test.send(slash('lock'));
+
+    expect(test.calls.map(({ method }) => method)).toEqual(['post', 'patch']);
+    expect(test.calls[0]?.body).toMatchObject({ type: 5 });
+    expect(isEphemeral(test.calls[0]?.body)).toBe(false);
+  });
+
+  it('removes a public placeholder and reports the failure in private', async () => {
+    const test = harness();
+    command(test, 'lab.lock').mockRejectedValue(new Error('SECRET detail'));
+
+    await test.send(slash('lock'));
+
+    expect(test.calls.map(({ method }) => method)).toEqual(['post', 'delete', 'post']);
+    expect(isEphemeral(test.calls[2]?.body)).toBe(true);
+    expect(test.texts()).toEqual(['Something went wrong. Reference: ref-1']);
+    expect(JSON.stringify([test.calls, test.entries])).not.toContain('SECRET');
+  });
+
+  it.each([
+    [50013, /lacks a permission/],
+    [50001, /cannot see or reach/],
+  ])('explains Discord error %i and keeps its number in the log', async (code, text) => {
+    const test = harness();
+    command(test, 'lab.echo').mockRejectedValue(Object.assign(new Error('no'), { code }));
+
+    await test.send(echo());
+
+    expect(test.texts()).toEqual([expect.stringMatching(text)]);
+    expect(test.entries.find(({ event }) => event === 'interaction.failed')?.fields).toMatchObject({
+      ref: 'ref-1',
+      code: String(code),
+    });
+  });
+
+  it('reports a handler that answers nothing', async () => {
+    const test = harness();
+    command(test, 'lab.echo').mockResolvedValue(undefined);
+
+    await test.send(echo());
+
+    expect(test.texts()).toEqual([expect.stringContaining('ref-1')]);
+  });
+
+  it('accepts a deferred update that changes nothing', async () => {
+    const test = harness();
+    vi.mocked(present(test.bot.components['tap'])).mockResolvedValue(undefined);
+
+    await test.send(button(`lab:v1:tap:${USER}`));
+
+    expect(test.calls.map(({ body }) => body?.['type'])).toEqual([6]);
+  });
+
+  it('opens a modal as the first response', async () => {
+    const test = harness();
+    command(test, 'lab.form').mockImplementation((context) => context.showModal({ action: 'note', shortId: 'n1' }));
+
+    await test.send(slash('form'));
+
+    expect(test.calls).toHaveLength(1);
+    expect(test.calls[0]?.body).toMatchObject({ type: 9, data: { custom_id: 'lab:v1:note:n1', title: 'Note' } });
+  });
+});
+
+describe('autocomplete', () => {
+  const typing = autocomplete('search', [{ type: 3, name: 'q', value: 'ab', focused: true }]);
+  const choices = (test: Harness) => (test.calls[0]?.body?.['data'] as { choices: { name: string }[] }).choices;
+  const completer = (test: Harness) => vi.mocked(present(test.bot.autocomplete['lab.search']));
+
+  it('sends at most 25 choices and skips the cooldown', async () => {
+    const test = harness();
+    completer(test).mockImplementation((context) =>
+      context.respond(Array.from({ length: 30 }, (_, index) => ({ label: 'x'.repeat(120), value: index }))),
+    );
+
+    await test.send(typing);
+
+    expect(choices(test)).toHaveLength(25);
+    expect(choices(test)[0]?.name).toHaveLength(100);
+    expect(test.ports.checkCooldown).not.toHaveBeenCalled();
+  });
+
+  it('answers a refusal with an empty list', async () => {
+    const test = harness();
+    test.ports.authorize.mockResolvedValue({ allowed: false, reasonKey: 'errors.denied' });
+
+    await test.send(typing);
+
+    expect(test.handled()).toBe(0);
+    expect(choices(test)).toEqual([]);
+  });
+});

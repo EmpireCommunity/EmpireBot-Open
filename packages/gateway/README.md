@@ -2,6 +2,25 @@
 
 Discord gateway, interaction router and command deploy.
 
-Part of [EmpireBot-Open](https://github.com/EmpireCommunity/EmpireBot-Open), licensed GPL-3.0-only. Scaffold only: no
-runtime code yet. What this package may depend on is set in the
+- `createBotApp`: the gateway connection with only the intents the installed manifests declare, the allow list of
+  servers, health, and the conditions that end the process.
+- The interaction router: one pipeline for commands, context menus, components, modals and autocomplete. The host gives
+  every check as a **port** (`GatewayPorts`); none has a default.
+- `deployCommands`: registers the commands of the installed modules. A dry run unless told to apply, and never run by
+  the bot itself.
+
+```sh
+# From the Compose installation. The first form only shows the difference.
+docker compose run --rm --no-deps bot node apps/bot/dist/deploy.js --guild <server id>
+docker compose run --rm --no-deps bot node apps/bot/dist/deploy.js --guild <server id> --apply
+```
+
+`--global` registers for every server instead. The overwrite removes whatever is not in the list, so read the dry run.
+Turn on the **Server Members Intent** in the Developer Portal before starting the bot: without it Discord closes the
+connection and the process ends with exit 78.
+
+The rules are in the [module contract](https://github.com/EmpireCommunity/EmpireBot-Open/blob/main/docs/contracts/module.md).
+
+Part of [EmpireBot-Open](https://github.com/EmpireCommunity/EmpireBot-Open), licensed GPL-3.0-only. What this package
+may depend on is set in the
 [packages contract](https://github.com/EmpireCommunity/EmpireBot-Open/blob/main/docs/contracts/packages.md).

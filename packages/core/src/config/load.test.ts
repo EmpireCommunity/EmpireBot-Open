@@ -193,3 +193,27 @@ describe('configuration', () => {
     for (const value of values) expect(printed).not.toContain(value);
   });
 });
+
+describe('allow list of servers', () => {
+  const first = '100000000000000001';
+  const second = '100000000000000002';
+
+  it.each<[string | undefined, string[]]>([
+    [undefined, []],
+    ['', []],
+    [first, [first]],
+    [` ${first} , ${second} `, [first, second]],
+  ])('reads %j', (value, allowed) => {
+    const env = value === undefined ? bot : { ...bot, ALLOWED_GUILD_IDS: value };
+
+    expect(loadBotConfig(env).allowedGuildIds).toEqual(allowed);
+  });
+
+  // A wrong entry must never shrink the list: the bot would leave a server it was meant to serve.
+  it.each(['my-server', `${first},`, `${first};${second}`, '123'])('stops the start on %j', (value) => {
+    const error = failure(() => loadBotConfig({ ...bot, ALLOWED_GUILD_IDS: value }));
+
+    expect(keys(error)).toEqual(['ALLOWED_GUILD_IDS']);
+    expect(error.message).not.toContain(value);
+  });
+});

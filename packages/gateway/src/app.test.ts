@@ -1,0 +1,184 @@
+import { exitCodeFor, Secret } from '@empirecommunity/bot-core';
+import { createTranslator } from '@empirecommunity/bot-i18n';
+import { Client, type ClientOptions, Events, GatewayIntentBits, RESTEvents, Routes, Status } from 'discord.js';
+import { afterEach, describe, expect, it, vi } from 'vitest';
+
+import { type BotAppOptions, createBotApp } from './app.js';
+import { labBot, labCatalogs, labManifest, openPorts, present, recordingLogger } from './testkit/discord.testkit.js';
+
+const ALLOWED = '100000000000000001';
+const STRANGER = '100000000000000009';
+
+/** The app with every client it creates kept, and `login` and the REST calls replaced. */
+function start(options: { login?: () => Promise<string>; allowedGuildIds?: string[] } = {}) {
+  const clients: Client[] = [];
+  const given: ClientOptions[] = [];
+  const login = vi.fn(options.login ?? (async () => 'ok'));
+  const leave = vi.fn<(route: string) => Promise<void>>(async () => undefined);
+  const markMirrorStale = vi.fn(async () => undefined);
+  const { logger, entries } = recordingLogger();
+  const createClient: NonNullable<BotAppOptions['createClient']> = (clientOptions) => {
+    const client = new Client(clientOptions);
+    client.login = login;
+    Object.assign(client.rest, { delete: leave });
+    clients.push(client);
+    given.push(clientOptions);
+    return client;
+  };
+  const app = createBotApp({
+    modules: [{ manifest: labManifest, bot: labBot() }],
+    translator: createTranslator(labCatalogs()),
+    ports: openPorts(),
+    logger,
+    token: new Secret('synthetic-token'),
+    allowedGuildIds: options.allowedGuildIds ?? [],
+    markMirrorStale,
+    createClient,
+  });
+  const current = () => present(clients.at(-1));
+  return { app, current, clients, given, login, leave, markMirrorStale, entries };
+}
+
+const failing = (code: string) => async (): Promise<string> => {
+  throw Object.assign(new Error('refused'), { code });
+};
+
+const outcome = (fatal: Promise<never>) => Promise.race([fatal, Promise.resolve('running')]);
+
+const setShards = (client: Client, ...statuses: Status[]) => {
+  statuses.forEach((status, id) => client.ws.shards.set(id, { status } as never));
+};
+
+const cacheGuild = (client: Client, id: string) => {
+  client.guilds.cache.set(id, { id } as never);
+};
+
+afterEach(() => vi.useRealTimers());
+
+describe('gateway lifecycle', () => {
+  it('asks only for the intents of the manifests, allows no mention and takes no partials', async () => {
+    const test = start();
+
+    await test.app.start();
+
+    expect(test.given[0]?.intents).toEqual([GatewayIntentBits.Guilds, GatewayIntentBits.GuildMembers]);
+    expect(test.given[0]?.allowedMentions).toEqual({ parse: [], repliedUser: false });
+    expect(test.given[0]?.partials).toBeUndefined();
+    expect(test.login).toHaveBeenCalledWith('synthetic-token');
+  });
+
+  it('is connected only while every shard is ready', async () => {
+    const test = start();
+    expect(test.app.isConnected()).toBe(false);
+    await test.app.start();
+    expect(test.app.isConnected()).toBe(false);
+
+    setShards(test.current(), Status.Ready, Status.Ready);
+    expect(test.app.isConnected()).toBe(true);
+    setShards(test.current(), Status.Ready, Status.Resuming);
+    expect(test.app.isConnected()).toBe(false);
+
+    setShards(test.current(), Status.Ready, Status.Ready);
+    await test.app.stop();
+    expect(test.app.isConnected()).toBe(false);
+  });
+
+  it('ends with the configuration exit code when the token is refused, without retrying', async () => {
+    const test = start({ login: failing('TokenInvalid') });
+
+    await test.app.start();
+
+    const error = await test.app.fatal.catch((reason: unknown) => reason);
+    expect(exitCodeFor(error)).toBe(78);
+    expect(test.login).toHaveBeenCalledOnce();
+    expect(String(error)).not.toContain('synthetic-token');
+  });
+
+  it('stays up and retries with a growing wait while Discord cannot be reached', async () => {
+    vi.useFakeTimers();
+    const test = start({ login: failing('ENOTFOUND') });
+
+    const connecting = test.app.start();
+    await vi.advanceTimersByTimeAsync(0);
+    expect(test.login).toHaveBeenCalledTimes(1);
+    await vi.advanceTimersByTimeAsync(5000);
+    expect(test.login).toHaveBeenCalledTimes(2);
+    await vi.advanceTimersByTimeAsync(9999);
+    expect(test.login).toHaveBeenCalledTimes(2);
+    await vi.advanceTimersByTimeAsync(1);
+    expect(test.login).toHaveBeenCalledTimes(3);
+
+    await expect(outcome(test.app.fatal)).resolves.toBe('running');
+    expect(test.entries.some(({ event }) => event === 'gateway.login_failed')).toBe(true);
+    // Each attempt takes a new client: one that failed to log in has been destroyed.
+    expect(new Set(test.clients).size).toBe(3);
+
+    await test.app.stop();
+    await connecting;
+    await vi.advanceTimersByTimeAsync(60_000);
+    expect(test.login).toHaveBeenCalledTimes(3);
+  });
+
+  it.each([4004, 4010, 4011, 4012, 4013, 4014])('ends on close code %i, which never reconnects', async (code) => {
+    const test = start();
+    await test.app.start();
+
+    test.current().emit(Events.ShardDisconnect, { code } as never, 0);
+
+    expect(exitCodeFor(await test.app.fatal.catch((reason: unknown) => reason))).toBe(78);
+  });
+
+  it.each<[string, boolean, number, boolean]>([
+    ['a refused bot token', true, 401, true],
+    ['a missing permission', true, 403, false],
+    ['a refused interaction token', false, 401, false],
+  ])('judges a REST answer: %s', async (_, auth, status, ends) => {
+    const test = start();
+    await test.app.start();
+
+    test.current().rest.emit(RESTEvents.Response, { data: { auth } } as never, { status } as never);
+
+    const result = await outcome(test.app.fatal).catch((reason: unknown) => String(reason));
+    expect(result).toEqual(ends ? expect.stringContaining('DISCORD_BOT_TOKEN') : 'running');
+  });
+
+  it('marks the mirror stale before the login and after a new session, not after a resume', async () => {
+    const test = start();
+    await test.app.start();
+    expect(test.markMirrorStale).toHaveBeenCalledTimes(1);
+    expect(test.markMirrorStale.mock.invocationCallOrder[0]).toBeLessThan(present(test.login.mock.invocationCallOrder[0]));
+
+    test.current().emit(Events.ShardResume, 0, 1);
+    expect(test.markMirrorStale).toHaveBeenCalledTimes(1);
+    test.current().emit(Events.ShardReady, 0, undefined);
+    expect(test.markMirrorStale).toHaveBeenCalledTimes(2);
+  });
+
+  it('leaves the servers outside the allow list, and logs a failure to leave', async () => {
+    const test = start({ allowedGuildIds: [ALLOWED] });
+    await test.app.start();
+    cacheGuild(test.current(), ALLOWED);
+    cacheGuild(test.current(), STRANGER);
+
+    test.current().emit(Events.ShardReady, 0, undefined);
+    await vi.waitFor(() => expect(test.entries.some(({ event }) => event === 'guild.left')).toBe(true));
+    expect(test.leave.mock.calls).toEqual([[Routes.userGuild(STRANGER)]]);
+
+    test.leave.mockRejectedValueOnce(Object.assign(new Error(), { code: 50001 }));
+    test.current().emit(Events.GuildCreate, { id: STRANGER } as never);
+    await vi.waitFor(() => expect(test.entries.at(-1)?.event).toBe('guild.leave_failed'));
+    expect(test.entries.at(-1)?.fields).toMatchObject({ guildId: STRANGER, code: '50001' });
+  });
+
+  it('keeps every server when there is no list', async () => {
+    const test = start();
+    await test.app.start();
+    cacheGuild(test.current(), STRANGER);
+
+    test.current().emit(Events.ShardReady, 0, undefined);
+    test.current().emit(Events.GuildCreate, { id: STRANGER } as never);
+    await test.app.stop();
+
+    expect(test.leave).not.toHaveBeenCalled();
+  });
+});

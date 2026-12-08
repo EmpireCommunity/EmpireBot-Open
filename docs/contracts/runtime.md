@@ -119,6 +119,13 @@ writes in the same transaction.
   and an insert.
 - When a whole server is deleted, its audit rows and notices are removed last.
 
+## Gateway connection
+
+- A refused token (401), or a close code that never reconnects (4004, 4010 to 4014), ends `bot` with **exit 78**, so
+  that the supervisor does not identify again and again. Any other failure to connect is retried inside the process
+  with a growing wait (5 s up to 5 min) while it stays up and unhealthy.
+- Before the login and after every new session (not a resume) `bot` marks the mirror of every server stale.
+
 ## Health
 
 Each process answers a health check on a port that is not published. `bot` is healthy only with the gateway connected

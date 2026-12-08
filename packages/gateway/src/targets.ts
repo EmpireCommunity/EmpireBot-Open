@@ -34,7 +34,8 @@ export interface Target {
   readonly access: { readonly capability?: string; readonly public?: true; readonly command?: string };
   /** Seconds, and the command they count for; null when there is none. */
   readonly cooldown: { readonly command: string; readonly seconds: number } | null;
-  readonly targetRoleIds: readonly string[] | null;
+  /** The one member the command is about, when it can be only one and Discord sent their member data. */
+  readonly targetMember: { readonly targetUserId: string; readonly targetRoleIds: readonly string[] } | null;
   readonly defer: DeferMode | null;
   /** The handler ready to run, or null when the input is not valid. */
   prepare(context: HandlerContext, tools: Tools): (() => Promise<void>) | null;
@@ -61,15 +62,21 @@ function commandType(interaction: CommandInteraction): CommandType | null {
   return interaction.isMessageContextMenuCommand() ? 'message' : null;
 }
 
-// The member a command is about, when there is exactly one it can be: the one of a user command, or the only user
-// option a slash command declares.
-function commandTargetRoles(interaction: CommandInteraction, entry: CommandEntry, guildId: string) {
-  if (interaction.isUserContextMenuCommand()) return roleIdsOf(interaction.targetMember, guildId);
+const memberTarget = (targetUserId: unknown, member: unknown) => {
+  const targetRoleIds = roleIdsOf(member);
+  return typeof targetUserId === 'string' && targetRoleIds ? { targetUserId, targetRoleIds } : null;
+};
+
+// Only a user command, or a slash command that declares exactly one user option. A role option does not count.
+function commandTargetMember(interaction: CommandInteraction, entry: CommandEntry) {
+  if (interaction.isUserContextMenuCommand()) {
+    return memberTarget(interaction.targetId, interaction.targetMember);
+  }
   const users = entry.declaration.options?.filter((option) => option.type === 'user') ?? [];
   const [only] = users;
   if (!interaction.isChatInputCommand() || users.length !== 1 || !only) return null;
   const received = commandPath(interaction.options.data).options.find(({ name }) => name === only.name);
-  return roleIdsOf(received?.member, guildId);
+  return memberTarget(received?.value, received?.member);
 }
 
 function commandTarget(interaction: CommandInteraction, registry: Registry): Target | null {
@@ -85,7 +92,7 @@ function commandTarget(interaction: CommandInteraction, registry: Registry): Tar
     fields: { module: entry.moduleId, command: key },
     access: access(entry.declaration, key),
     cooldown: cooldownSeconds > 0 ? { command: key, seconds: cooldownSeconds } : null,
-    targetRoleIds: commandTargetRoles(interaction, entry, interaction.guildId ?? ''),
+    targetMember: commandTargetMember(interaction, entry),
     defer,
     prepare(context, tools) {
       const values = readOptions(options, received?.options ?? []);
@@ -115,7 +122,7 @@ function autocompleteTarget(interaction: AutocompleteInteraction, registry: Regi
     fields: { module: entry.moduleId, command: key },
     access: access(entry.declaration, key),
     cooldown: null,
-    targetRoleIds: null,
+    targetMember: null,
     defer: null,
     prepare(context, tools) {
       const typed = readPartialOptions(options, received.options);
@@ -174,7 +181,7 @@ function componentTarget(
     fields: { module: parts.module, action: parts.action, shortId: parts.shortId },
     access: access(entry.declaration, command),
     cooldown: null,
-    targetRoleIds: null,
+    targetMember: null,
     // A modal that did not come from a message has none to update.
     defer: defer === 'update' && !interaction.isMessageComponent() ? 'ephemeral' : defer,
     prepare: (context, tools) => runComponent(interaction, entry, parts.shortId, context, responderOf(tools)),

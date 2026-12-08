@@ -63,6 +63,20 @@ const FATAL_CLOSE = new Map([
   [4014, BAD_INTENTS],
 ]);
 
+// Ends after the wait, or as soon as the signal aborts.
+function pause(milliseconds: number, signal: AbortSignal): Promise<void> {
+  return new Promise((resolve) => {
+    if (signal.aborted) return resolve();
+    const done = () => {
+      clearTimeout(timer);
+      signal.removeEventListener('abort', done);
+      resolve();
+    };
+    const timer = setTimeout(done, milliseconds);
+    signal.addEventListener('abort', done);
+  });
+}
+
 export function createBotApp(options: BotAppOptions): BotApp {
   const { logger, translator, allowedGuildIds } = options;
   const modules = [{ manifest: coreManifest }, ...options.modules];
@@ -170,7 +184,7 @@ export function createBotApp(options: BotAppOptions): BotApp {
           if (code === 'TokenInvalid') return fail(BAD_TOKEN);
           if (stopping || isFatal) return;
           logger.warn('gateway.login_failed', { ...errorSummary(error), retrySeconds: wait / 1000 });
-          await sleep(wait, undefined, { signal: stopWaiting.signal }).catch(() => undefined);
+          await pause(wait, stopWaiting.signal);
         }
       }
     },

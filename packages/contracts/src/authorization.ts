@@ -5,11 +5,15 @@ export interface MemberActor {
   readonly userId: string;
 }
 
-/** Roles as the interaction being handled delivered them. Filled by the interaction router only. */
-export interface InteractionRoles {
-  readonly actorRoleIds: readonly string[];
-  readonly targetRoleIds?: readonly string[];
-}
+/**
+ * Roles as the interaction being handled delivered them, without @everyone. Filled by the interaction router only.
+ * The two target fields come together or not at all. Absent means unknown, never "no roles": a hierarchy check
+ * without them denies. `targetRoleIds` counts only when the target being checked is `targetUserId`.
+ */
+export type InteractionRoles = { readonly actorRoleIds: readonly string[] } & (
+  | { readonly targetUserId: string; readonly targetRoleIds: readonly string[] }
+  | { readonly targetUserId?: never; readonly targetRoleIds?: never }
+);
 
 export interface AuthorizationRequest {
   readonly actor: MemberActor;

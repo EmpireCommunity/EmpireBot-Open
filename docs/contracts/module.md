@@ -24,10 +24,39 @@ defineModule({
 })
 ```
 
-A command either names a `capability` or is declared `public: true`; omitting both is a boot error. `sensitive: true` is
+A command either names a `capability` or is declared `public: true`; omitting both, or giving both, is a boot error.
+A capability named by a command or a component must be declared. `sensitive: true` is
 mandatory for the cases listed in [permissions.md](permissions.md#actor-and-capability). A settings schema marks the keys
 whose change is announced to staff, and a panel route declares whether its response holds data about people
 ([panel.md](panel.md#mirror-freshness)).
+
+### Commands, components and intents
+
+Implemented by the runtime today: `id`, `queues`, `intents`, `capabilities`, `commands`, `components` and
+`defaultMemberPermissions`. The other fields arrive with the module system.
+
+| Part | Rule |
+|---|---|
+| `id` | kebab-case, at most 32 characters |
+| `intents` | names from a closed list in `bot-contracts`; `GuildPresences` is not on it |
+| Command `key` | the module id, optionally followed by a group and a subcommand: at most 3 segments of 1 to 32 of `a-z 0-9 -`. A key is never both a command and a group. A slash command is `/<module id>` |
+| Command `type` | `chat` (default), `user` or `message` |
+| Command texts | `<module>.commands.<rest of the key>.description`, with `.options.<name>.description` and `.choices.<value>`; `.name` renames in pt-BR. A user or message command takes its name from `.name` (English as the base), has no description, and the name is unique per type |
+| `options` | `string`, `integer`, `number`, `boolean`, `user`, `channel`, `role`; required ones first; `choices` or `autocomplete`; length and value ranges. The router checks every received value again |
+| `defaultMemberPermissions` | on the manifest for `/<module id>`, and on a command only for `user` and `message`; never per subcommand |
+| `defer` | commands: `ephemeral` or `public`; components: `ephemeral` or `update`; absent when the handler answers at once or opens a modal |
+| `cooldownSeconds` | commands only |
+| `components` | `{ action, type: 'button' \| 'select' \| 'modal', capability \| public, command?, defer?, fields? }`. A received interaction of another type is refused. `command` names the command whose channel rules and denies apply. A modal declares its text inputs, and its texts are `<module>.components.<action>.title` and `.fields.<id>` |
+
+### Bot part
+
+`{ moduleId, commands, autocomplete, components, modals }`: handlers by command key and by action, matching the
+manifest exactly. A handler gets a narrow context and never a library object or the interaction token: `guildId`,
+`channelId`, `actor`, `interaction` (roles, [permissions.md](permissions.md#where-roles-and-permissions-come-from)),
+`locales: { member, guild }` and what was sent. It answers with i18n keys. Replies are **ephemeral unless asked
+otherwise**; a public one uses the server language, and its visibility must match a declared `defer`. Parameters are
+escaped by the context. Buttons are `{ action, shortId, labelKey, style }`: the context builds the `custom_id` with
+the id of the handler's own module.
 
 ## Folder layout (enforced by lint)
 
@@ -38,25 +67,36 @@ import each other. No source file sits directly in `packages/modules/src/`. A te
 
 ## Boot checks (any failure stops the process)
 
-Duplicate module id, command, capability, queue, namespace or `custom_id` prefix; missing data declaration; invalid
-defaults; command limits exceeded (per application: 100 slash, 15 user and 15 message commands; 8000 characters per command);
-downstream id without `x-`; a queue above the [retention limits](jobs.md#pg-boss-queues); in `bot`, a declared queue that
+Duplicate module id, command, capability, queue, namespace or `custom_id` prefix; a handler missing or without a
+declaration; a command text missing in either language or over Discord's limits; an unknown permission name; missing
+data declaration; invalid defaults; command limits exceeded (per application: 100 slash, 15 user and 15 message
+commands; 25 options or subcommands per level; 8000 characters per command); downstream id without `x-`; a queue above the [retention limits](jobs.md#pg-boss-queues); in `bot`, a declared queue that
 `migrate` has not created.
 
 The id `core` is reserved for the manifest of the core itself, which declares its queues the same way; no module uses it.
 
-- **Intents** are the union of the **installed** modules plus `Guilds` and `GuildMembers` (core). They are fixed at
+- **Intents** are the union of the **installed** modules and of the core manifest, which declares `Guilds` and
+  `GuildMembers`. They are fixed at
   Identify, so a per-server switch never changes them. `MessageContent` is requested only if an installed module needs
   it. `GuildPresences` is never requested. `GuildMembers` and `MessageContent` are privileged.
 - **Commands** are global, grouped with subcommands, guild context and guild install only (`contexts: [0]`,
   `integration_types: [0]`), and registered by a deploy step with dry run, never at boot.
+- **Deploy** is `node apps/bot/dist/deploy.js` with `--guild <id>` (development) or `--global`, and `--apply` to change
+  anything. It is a bulk overwrite: the dry run lists what would be created, changed and **removed** (every type that
+  is not in the list; the Activity entry point command is sent back as it is). It compares only the fields it sends,
+  with localizations, and overwrites only when something differs. A guild registration takes neither `contexts` nor
+  `integration_types`. A server outside the allow list is refused.
 
 ## Interaction pipeline
 
-Same order for commands, context menus, components, modals and autocomplete. The first refusal ends it.
+Same order for commands, context menus, components, modals and autocomplete. The first refusal ends it, and every
+refusal is ephemeral. An interaction without a server is refused.
 
-1. The server is allowed (optional allow list in configuration). With a list, the bot refuses every interaction of a
-   server outside it, **leaves the server, stores nothing** about it and logs only its id.
+1. The server is allowed (optional allow list in configuration, `ALLOWED_GUILD_IDS`). With a list, the bot refuses
+   every interaction of a server outside it, **leaves the server, stores nothing** about it and logs only its id. It
+   also leaves such a server when it joins one and after each new gateway session. An empty list means no list; an
+   entry that is not an id stops the start (exit 78), so that a mistake never makes the bot leave servers. A failure to
+   leave is logged and the server keeps being refused.
 2. The member is not blocked from the bot.
 3. The module is enabled in this server. If not: an ephemeral "turned off" notice, and nothing runs.
 4. Permission check, recent two-factor for sensitive capabilities and, for actions on a member or role, hierarchy and
@@ -64,11 +104,17 @@ Same order for commands, context menus, components, modals and autocomplete. The
 5. Cooldown.
 6. Input validation, then the handler.
 
+- Steps 2 to 5 share a deadline of 2 s. A check that fails or does not answer in time refuses with the generic error.
+  A blocked member gets no response at all. `authorize` is called for public commands too.
+- Autocomplete refusals answer with an empty list, and cooldown does not apply to it.
+- The deferred response is sent only after step 6 has accepted the input, so a refusal never comes out public. An error
+  after a public defer deletes the placeholder and follows up in private.
 - Discord needs the first response within 3 s: handlers that may be slow declare `defer`; a handler that opens a modal
   cannot defer; autocomplete cannot defer. Follow-ups use the interaction token for at most 15 minutes. The token stays
   in memory: never stored, logged or sent to another process.
-- `custom_id` is `<module>:v1:<action>:<short id>`, at most 100 characters, **untrusted input**: parsed with a schema,
-  state loaded from the database, and every click authorized again for the member who clicked.
+- `custom_id` is `<module>:v1:<action>:<short id>`, at most 100 characters (`action`: 1 to 32 of `a-z 0-9 -`;
+  `short id`: 1 to 30 of `A-Z a-z 0-9 _ -`), **untrusted input**: parsed strictly, state loaded from the database, and
+  every click authorized again for the member who clicked. Logs carry its parts, never the whole value.
 - Errors reach the member as a generic ephemeral message with a reference id. Missing permission or access (50013,
   50001) is explained, not retried.
 

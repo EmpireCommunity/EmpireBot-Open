@@ -88,9 +88,9 @@ async function runGates(exchange: Exchange, deps: RouterDependencies, guildId: s
     if (!(await within(ports.isModuleEnabled({ guildId, moduleId: target.moduleId })))) {
       return refused('module_disabled');
     }
-    const actorRoleIds = roleIdsOf(interaction.member, guildId);
+    const actorRoleIds = roleIdsOf(interaction.member);
     if (!actorRoleIds) throw new Error('the interaction carries no member');
-    const roles = { actorRoleIds, ...(target.targetRoleIds && { targetRoleIds: target.targetRoleIds }) };
+    const roles = { actorRoleIds, ...target.targetMember };
     const actor = { kind: 'member', userId } as const;
     const channelId = interaction.channelId;
     const decision = await within(
