@@ -15,6 +15,9 @@ All notable changes to this project are documented here. The format follows
   each role) and a forward-only, checksummed and locked migration runner used by `migrate`.
 - Job queues on pg-boss: declared in module manifests, created by `migrate`, used by `bot` with limited rights, with
   ids-only data, only an error code kept on failure and at most 7 days of retention.
+- Contracts from the runtime base: the key of a recorded row never changes, the migration runner takes the owner role
+  by itself, there is no TLS to a remote database yet, the constant texts pg-boss stores on expiry and shutdown, the id
+  `core` and peers never repeated in `devDependencies`.
 - Compose creates the database roles and schema rights on first start; CI runs integration tests against PostgreSQL 18
   and starts and stops the stack with throwaway secrets and no outside network.
 - Scaffold: pnpm workspace with the shared packages and the `bot`, `web` and `migrate` entry points (no runtime code

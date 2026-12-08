@@ -57,6 +57,9 @@ Created by whoever operates the database (a Compose init script when self-hostin
   `pg_execute_server_program`), and none is allowed to change `session_replication_role`.
 
 - No application role is superuser or has `CREATEDB`, `CREATEROLE`, `REPLICATION` or `BYPASSRLS`.
+- The migration runner does `SET ROLE` to the owner role on every connection it opens, so the host needs no role setting
+  for it. A connection that did not do it has none of the owner's rights.
+- There is no TLS to a remote database yet: the database stays on a private or local network.
 - `PUBLIC` loses `CONNECT` and `TEMPORARY` on the database and `CREATE` on `public`, so no application role creates a
   table, temporary ones included; only the owner role (and so `migrate`) can. Each role has a fixed `search_path`, a
   connection limit and a statement timeout. Password authentication uses SCRAM.
@@ -103,6 +106,8 @@ writes in the same transaction.
   above. `REVOKE EXECUTE ... FROM PUBLIC`, with no grant to application roles: creating a trigger needs that right, so
   none of them can attach the function to a table of its own.
 - The record is in the same transaction as the change: no record, no change.
+- The key of a recorded row never changes: an update that moves it is refused. A service writes an upsert, or a delete
+  and an insert.
 - When a whole server is deleted, its audit rows and notices are removed last.
 
 ## Health

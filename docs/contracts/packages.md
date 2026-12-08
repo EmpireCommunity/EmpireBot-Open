@@ -27,7 +27,9 @@ Scope `@empirecommunity`. All `GPL-3.0-only`, ES modules, built output only.
 `apps/bot`, `apps/web` and `apps/migrate` are thin entry points, **not published**. A module never imports another
 module (lint rule). An app loads only the manifest and its own part of a module (`apps/bot`: `bot`; `apps/web`: `web`);
 `apps/migrate`, and any app not listed here, loads manifests only.
-`discord.js`, `zod`, `fastify`, `pg-boss` and `react` are peer dependencies: one copy per process.
+`discord.js`, `zod`, `fastify`, `pg-boss` and `react` are peer dependencies: one copy per process. A package does not
+repeat a peer in its `devDependencies`, or a production install leaves it out. Every app that runs declares the exact
+version, the lockfile holds one version of each, and CI starts the processes from the production image.
 
 ## 2. Versioning and changelog
 

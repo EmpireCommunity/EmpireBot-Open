@@ -158,6 +158,9 @@ AS $$
    WHERE coalesce(old_data, '{}'::jsonb) -> name IS DISTINCT FROM coalesce(new_data, '{}'::jsonb) -> name
 $$;
 
+-- A new column of permission_grant, command_rule or guild_module lands in the recorded detail, which takes every column
+-- but the author and the time (guild_setting records names of settings only). Rule for all four recorded tables: a new
+-- column is never the id of a person nor free text.
 -- SECURITY INVOKER, so that producer is the database role that really made the change.
 CREATE FUNCTION empirebot.record_change_audit() RETURNS trigger
   LANGUAGE plpgsql
