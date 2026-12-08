@@ -3,8 +3,10 @@
 //   node release.mjs guard <tag>   tag format, tag commit on main, tag equal to every package version
 //   node release.mjs pack <dir>    pnpm pack every publishable package and check its contents
 import { execFileSync } from 'node:child_process';
+import console from 'node:console';
 import { existsSync, mkdirSync, readdirSync, readFileSync } from 'node:fs';
 import { join, resolve } from 'node:path';
+import process from 'node:process';
 import { pathToFileURL } from 'node:url';
 
 const SCOPE = '@empirecommunity/';
