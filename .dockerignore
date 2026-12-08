@@ -1,0 +1,16 @@
+# Allow list: everything stays out of the build context unless named here, so local secrets cannot enter a layer.
+*
+!package.json
+!pnpm-lock.yaml
+!pnpm-workspace.yaml
+!tsconfig*.json
+!apps
+!packages
+!LICENSE
+
+**/node_modules
+**/dist
+**/*.tsbuildinfo
+**/coverage
+**/.env*
+**/*.log

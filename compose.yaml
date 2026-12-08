@@ -1,0 +1,132 @@
+# Self-hosting EmpireBot on one machine.
+#
+# Secrets are files in ./secrets/ (ignored by git), one value per file, no extension. Create them once:
+#
+#   mkdir -m 700 secrets
+#   for name in postgres_password db_migrator_password db_bot_password db_web_password session_key pseudonym_key; do
+#     openssl rand -hex 32 | tr -d '\n' > "secrets/$name"
+#   done
+#   # then write the values from the Discord Developer Portal:
+#   #   secrets/discord_bot_token   secrets/discord_client_secret
+#   chmod 444 secrets/*   # readable by the unprivileged user in the containers; the folder stays private (700)
+#
+# Each service gets only its own secrets (docs/contracts/runtime.md, "Secrets per process").
+# The database roles (empirebot_migrator, empirebot_bot, empirebot_web) are not created yet: the init script
+# arrives together with the first migrations.
+name: empirebot
+
+x-app: &app
+  build: .
+  image: empirebot:local
+  init: true
+  read_only: true
+  tmpfs: [/tmp]
+  cap_drop: [ALL]
+  security_opt: ['no-new-privileges:true']
+
+x-database: &database
+  DATABASE_HOST: postgres
+  DATABASE_PORT: '5432'
+  DATABASE_NAME: empirebot
+  DATABASE_PASSWORD_FILE: /run/secrets/database_password
+
+services:
+  postgres:
+    image: postgres:18-trixie@sha256:64c8b0d31e4ab6ea665e8426ea406a94bf52de3c05b3a4a8bf713704eefa9328
+    restart: unless-stopped
+    environment:
+      POSTGRES_DB: empirebot
+      POSTGRES_PASSWORD_FILE: /run/secrets/postgres_password
+      POSTGRES_INITDB_ARGS: --auth-host=scram-sha-256
+    secrets: [postgres_password]
+    volumes:
+      - postgres-data:/var/lib/postgresql
+    # Internal network only, and no published port.
+    networks: [database]
+    security_opt: ['no-new-privileges:true']
+    healthcheck:
+      # Over TCP, so the temporary server that runs the init scripts does not count as ready.
+      test: [CMD, pg_isready, --host=127.0.0.1, --username=postgres, --dbname=empirebot]
+      interval: 5s
+      timeout: 3s
+      retries: 20
+
+  migrate:
+    <<: *app
+    command: [node, apps/migrate/dist/main.js]
+    restart: 'no'
+    environment:
+      <<: *database
+      DATABASE_USER: empirebot_migrator
+    secrets:
+      - source: db_migrator_password
+        target: database_password
+    networks: [database]
+    depends_on:
+      postgres:
+        condition: service_healthy
+
+  bot:
+    <<: *app
+    command: [node, apps/bot/dist/main.js]
+    restart: on-failure
+    environment:
+      <<: *database
+      DATABASE_USER: empirebot_bot
+      DISCORD_BOT_TOKEN_FILE: /run/secrets/discord_bot_token
+      PSEUDONYM_KEY_FILE: /run/secrets/pseudonym_key
+    secrets:
+      - source: db_bot_password
+        target: database_password
+      - discord_bot_token
+      - pseudonym_key
+    networks: [database, outbound]
+    depends_on:
+      migrate:
+        condition: service_completed_successfully
+
+  web:
+    <<: *app
+    command: [node, apps/web/dist/main.js]
+    restart: on-failure
+    environment:
+      <<: *database
+      DATABASE_USER: empirebot_web
+      DISCORD_CLIENT_SECRET_FILE: /run/secrets/discord_client_secret
+      SESSION_KEY_FILE: /run/secrets/session_key
+    secrets:
+      - source: db_web_password
+        target: database_password
+      - discord_client_secret
+      - session_key
+    # No published port yet: the panel does not listen so far. Publish it behind your own HTTPS reverse proxy.
+    networks: [database, outbound]
+    depends_on:
+      migrate:
+        condition: service_completed_successfully
+
+networks:
+  database:
+    internal: true
+  outbound:
+
+volumes:
+  postgres-data:
+
+secrets:
+  postgres_password:
+    file: ./secrets/postgres_password
+  db_migrator_password:
+    file: ./secrets/db_migrator_password
+  db_bot_password:
+    file: ./secrets/db_bot_password
+  db_web_password:
+    file: ./secrets/db_web_password
+  discord_bot_token:
+    file: ./secrets/discord_bot_token
+  discord_client_secret:
+    file: ./secrets/discord_client_secret
+  session_key:
+    file: ./secrets/session_key
+  pseudonym_key:
+    file: ./secrets/pseudonym_key
