@@ -6,7 +6,7 @@ here: those phases or tasks are not part of this project.
 
 ## How the work is organized
 
-- **Packages.** The shared code is published as packages on GitHub Packages, so other projects can depend on it and
+- **Packages.** The shared code is published as packages on npm (scope `@empirecommunity`, trusted publishing with provenance), so other projects can depend on it and
   add their own modules through the module API. Every package is GPL-3.0 and every dependency is GPL-3.0-compatible.
 - **Gates.** Every High-risk area (see [AGENTS.md](../AGENTS.md)) gets a short contract and a threat model **before its
   code**. Contracts live in `docs/contracts/`; threat models are kept out of public text.
