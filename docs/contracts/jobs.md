@@ -19,6 +19,27 @@ bot token.)
 | `action_request` table | requests from another process, with a result | `web`, downstream hosts, `bot` |
 | pg-boss (`empirebot_jobs`) | schedules, expiry and internal work of `bot` | `bot` only |
 
+### pg-boss queues
+
+Creating a queue with its own table is a structure change, and `bot` has no right to make one.
+
+| Rule | Detail |
+|---|---|
+| Declared in code | each module lists its queues in its [manifest](module.md); no queue name comes from data (not one per server or member) |
+| Created by `migrate` | `createQueue` for every declared queue, a dead letter queue before the queues that use it; later runs apply changed options with `updateQueue`. Policy and partitioning cannot change: that takes a new queue name |
+| `bot` never manages queues | no `createQueue`, `updateQueue` or `deleteQueue` in application code; a declared queue missing from the database stops the boot |
+| No partitioned queues | `partition` stays off: such a queue gets its own table |
+| `migrate` finishes the upgrade | it starts pg-boss with supervision and scheduling off. pg-boss may leave index builds to run in the background, and only an instance with `migrate` on runs them: the step waits until every one is completed and fails otherwise |
+| Rights of `bot` | after every install or upgrade `migrate` grants exactly this (there are no default privileges): `USAGE` on `empirebot_jobs`; `SELECT`, `INSERT`, `UPDATE`, `DELETE` on the pg-boss tables; `EXECUTE` on the pg-boss functions it uses. Never `TRUNCATE`, `TRIGGER`, `REFERENCES` or `ALL`. `web` gets nothing there, and no function of the schema is `SECURITY DEFINER` |
+| Retention | `retentionSeconds` (a job not finished, counted from when it may start) and `deleteAfterSeconds` (after it ends) are at most the 7 days of [data.md](data.md). `migrate` sets 7 days when a queue omits them (the library default of the first is longer) and refuses a larger value or `deleteAfterSeconds: 0`, which never deletes; the boot refuses such a manifest too. Options given when a job is sent or scheduled obey the same limits |
+| Content | job and schedule data carry ids, codes, numbers and times only: no names, message content or other text (a job that needs text reads it from the domain row). The same holds for what a job stores when it ends: a failure keeps an error code, not the error message or stack |
+| Options of `bot` | `migrate: false`; queue statistics and warning storage stay off (the first creates a table per day, the second can store query values); `reindex: false` (index maintenance needs ownership and is the operator's) |
+
+pg-boss itself registers one internal queue when its scheduler starts: a row, no table. So `bot` keeps `INSERT` on the
+queue list, and the database stops it from creating a table, not a plain queue. That internal queue keeps the library's
+retention; it holds schedule names and keys only. Read in pg-boss 12.41.0; confirmed
+against a real database at T-27 and again on each major upgrade.
+
 ## `action_request`
 
 | Column | Rule |
@@ -120,3 +141,10 @@ deleted 7 days after they end.
 - A target from another server is rejected.
 - Expired rows never run; the same idempotency key runs once; two executors never run one row.
 - Crash simulation: `safe` types retry, `never` types end `unknown`.
+- Queues, with the real database roles: after `migrate` on an empty database and on an upgrade, every declared queue
+  exists, no background index build is left and `bot` runs a scheduled job without a permission error; as `bot`,
+  creating a partitioned queue fails and leaves nothing behind.
+- Rights, with the real roles: `bot` is refused `CREATE TABLE` in `empirebot_jobs` and holds no `TRUNCATE`, `TRIGGER` or
+  `REFERENCES` there; `web` has no `USAGE` on the schema; no function in it has `prosecdef = true` (`create_queue`
+  included).
+- A queue, send or schedule option above the retention limits is refused; a failed job stores a code and no error text.

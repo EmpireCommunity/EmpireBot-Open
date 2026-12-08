@@ -8,6 +8,8 @@ All notable changes to this project are documented here. The format follows
 
 ### Added
 
+- Contracts: application database roles cannot create temporary tables; job queues are declared by modules and created
+  by `migrate`, never by the bot, with an exact set of rights, limited retention and ids-only job data.
 - Phase 0 contracts approved by the maintainers on 2026-12-08; statuses updated.
 - Docs aligned with the decisions: ADR-0001 and project structure for shared code published as packages, libraries and
   the full gateway intents list; data rules now cover case evidence, suggestions and quotes.
