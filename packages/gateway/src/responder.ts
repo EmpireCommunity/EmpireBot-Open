@@ -10,7 +10,16 @@ export type DeferMode = 'ephemeral' | 'public' | 'update';
 /** The client default as well; repeated on every response so that no default is ever relied on. */
 export const NO_MENTIONS = { parse: [], repliedUser: false } as const;
 
+// The bot sends no embeds of its own, so a preview could only come from a link in someone's text.
+const NO_PREVIEW = { flags: MessageFlags.SuppressEmbeds as const };
+
 const flagsFor = (isPublic: boolean) => (isPublic ? {} : { flags: MessageFlags.Ephemeral as const });
+
+const messageFlags = (isPublic: boolean) => ({
+  flags: isPublic
+    ? ([MessageFlags.SuppressEmbeds] as const)
+    : ([MessageFlags.Ephemeral, MessageFlags.SuppressEmbeds] as const),
+});
 
 export interface Responder {
   defer(mode: DeferMode): Promise<void>;
@@ -34,12 +43,12 @@ export function createResponder(
   const send = async (content: string, components: object[], isPublic: boolean) => {
     const message = { content, components: components as never[], allowedMentions: NO_MENTIONS };
     if (!interaction.deferred && !interaction.replied) {
-      await interaction.reply({ ...message, ...flagsFor(isPublic) });
+      await interaction.reply({ ...message, ...messageFlags(isPublic) });
     } else if (!sent && deferred !== 'update') {
       // The deferred reply: its visibility was fixed when it was deferred.
-      await interaction.editReply(message);
+      await interaction.editReply({ ...message, ...NO_PREVIEW });
     } else {
-      await interaction.followUp({ ...message, ...flagsFor(isPublic) });
+      await interaction.followUp({ ...message, ...messageFlags(isPublic) });
     }
     sent = true;
   };
@@ -73,7 +82,7 @@ export function createResponder(
       }
       const isPrivate = component.message.flags.has(MessageFlags.Ephemeral);
       const { content, components } = renderer.message(spec, isPrivate ? locales().member : locales().guild);
-      const message = { content, components: components as never[], allowedMentions: NO_MENTIONS };
+      const message = { content, components: components as never[], allowedMentions: NO_MENTIONS, ...NO_PREVIEW };
       if (deferred === 'update') await component.editReply(message);
       else await component.update(message);
       sent = true;
@@ -90,7 +99,7 @@ export function createResponder(
       // A public placeholder cannot become private: it is removed and the text goes in an ephemeral follow-up.
       if (deferred === 'public' && !sent) {
         await interaction.deleteReply();
-        await interaction.followUp({ content, allowedMentions: NO_MENTIONS, ...flagsFor(false) });
+        await interaction.followUp({ content, allowedMentions: NO_MENTIONS, ...messageFlags(false) });
         sent = true;
         return;
       }

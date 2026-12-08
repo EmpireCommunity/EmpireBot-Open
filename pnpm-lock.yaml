@@ -139,9 +139,6 @@ importers:
       '@empirecommunity/bot-core':
         specifier: workspace:*
         version: link:../core
-      '@empirecommunity/bot-db':
-        specifier: workspace:*
-        version: link:../db
       '@empirecommunity/bot-i18n':
         specifier: workspace:*
         version: link:../i18n

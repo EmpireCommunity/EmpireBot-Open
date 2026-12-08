@@ -3,11 +3,13 @@ import { coreManifest, guardProcess, loadBotConfig, runProcess } from '@empireco
 import { deployCommands, parseDeployArguments } from '@empirecommunity/bot-gateway';
 import { createTranslator, readCatalogs } from '@empirecommunity/bot-i18n';
 
+import { checkDeployTarget } from './deploy-guard.js';
 import { catalogTrees, installed } from './modules.js';
 
 guardProcess('bot');
 await runProcess('bot', async () => {
   const target = parseDeployArguments(process.argv.slice(2));
+  checkDeployTarget(target, installed);
   const config = loadBotConfig();
   await deployCommands({
     manifests: [coreManifest, ...installed.map(({ manifest }) => manifest)],

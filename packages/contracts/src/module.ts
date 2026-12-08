@@ -7,6 +7,7 @@ import {
   commandDeclarationSchema,
   type ComponentDeclaration,
   componentDeclarationSchema,
+  permissionNames,
 } from './commands.js';
 import { INTENT_NAMES, type IntentName } from './intents.js';
 
@@ -120,7 +121,7 @@ export const moduleManifestSchema = z
     commands: z.array(commandDeclarationSchema).optional(),
     components: z.array(componentDeclarationSchema).optional(),
     /** Who sees /<module> by default. It only hides the command: the runtime check is the one that counts. */
-    defaultMemberPermissions: z.array(z.string().regex(/^[A-Za-z]{1,64}$/)).optional(),
+    defaultMemberPermissions: permissionNames.optional(),
   })
   .superRefine((manifest, context) => {
     const issues = [queueIssues, keyIssues, treeIssues, referenceIssues].flatMap((check) => check(manifest));

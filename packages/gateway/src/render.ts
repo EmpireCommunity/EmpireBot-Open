@@ -23,10 +23,12 @@ const STYLES = {
 } as const;
 
 // The library's own masked link option escapes only the first link of a line, so every "[" is escaped here, after it
-// has doubled the backslashes already there. It leaves quotes and subtext alone, which start a line.
+// has doubled the backslashes already there; "<" too, which opens mentions, command links and timestamps. It leaves
+// quotes and subtext alone, which start a line.
 const escape = (value: string | number) =>
   escapeMarkdown(String(value), { heading: true, bulletedList: true, numberedList: true })
     .replaceAll('[', '\\[')
+    .replaceAll('<', '\\<')
     .replace(/^(\s*)(>|-#)/gm, '$1\\$2');
 
 /** Parameters often come from members or outside sources, so all of them are escaped. */

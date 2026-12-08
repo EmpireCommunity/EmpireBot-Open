@@ -198,7 +198,7 @@ export function createBotApp(options: BotAppOptions): BotApp {
   return {
     fatal,
     async start() {
-      if (allowed.size > 0) logger.info('guild.allow_list', { allowed: allowed.size });
+      logger.info('guild.allow_list', { mode: allowed.size === 0 ? 'open' : 'list', allowed: allowed.size });
       await markStale();
       for (let wait = FIRST_RETRY_MS; !stopping && !isFatal; wait = Math.min(wait * 2, MAX_RETRY_MS)) {
         try {

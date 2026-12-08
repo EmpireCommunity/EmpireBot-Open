@@ -51,6 +51,7 @@ export const labManifest: ModuleManifest = {
     },
     { key: 'lab.search', public: true, options: [{ name: 'q', type: 'string', autocomplete: true }] },
     { key: 'lab.form', public: true },
+    { key: 'lab.admin', capability: 'lab.manage', options: [{ name: 'q', type: 'string', autocomplete: true }] },
     { key: 'lab.inspect', type: 'user', public: true },
   ],
   components: [
@@ -63,6 +64,8 @@ export const labManifest: ModuleManifest = {
       public: true,
       fields: [{ id: 'body', style: 'short', required: true, maxLength: 20 }],
     },
+    { action: 'purge', type: 'button', capability: 'lab.manage', command: 'lab.admin' },
+    { action: 'edit', type: 'modal', capability: 'lab.manage', fields: [{ id: 'body', style: 'short', maxLength: 20 }] },
   ],
 };
 
@@ -73,6 +76,7 @@ const OPTION_NAMES: Record<string, string[]> = {
   pair: ['first', 'second'],
   search: ['q'],
   form: [],
+  admin: ['q'],
 };
 
 function labTexts() {
@@ -85,7 +89,7 @@ function labTexts() {
   ]);
   return {
     commands: { description: 'lab', ...Object.fromEntries(commands), inspect: { name: 'Inspect' } },
-    components: { note: { title: 'Note', fields: { body: 'Body' } } },
+    components: { note: { title: 'Note', fields: { body: 'Body' } }, edit: { title: 'Edit', fields: { body: 'Body' } } },
     done: 'done',
     said: 'said {{text}}',
     button: 'Tap',
@@ -113,9 +117,14 @@ export function labBot() {
   return {
     moduleId: 'lab',
     commands: commands as unknown as NonNullable<BotPart['commands']>,
-    autocomplete: { 'lab.search': vi.fn(async () => undefined) } as NonNullable<BotPart['autocomplete']>,
-    components: { tap: answer(), press: answer(), pick: answer() } as unknown as NonNullable<BotPart['components']>,
-    modals: { note: answer() } as unknown as NonNullable<BotPart['modals']>,
+    autocomplete: {
+      'lab.search': vi.fn(async () => undefined),
+      'lab.admin': vi.fn(async () => undefined),
+    } as NonNullable<BotPart['autocomplete']>,
+    components: { tap: answer(), press: answer(), pick: answer(), purge: answer() } as unknown as NonNullable<
+      BotPart['components']
+    >,
+    modals: { note: answer(), edit: answer() } as unknown as NonNullable<BotPart['modals']>,
   };
 }
 

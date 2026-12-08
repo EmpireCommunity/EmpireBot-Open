@@ -25,7 +25,7 @@ export const capabilityDeclarationSchema = z.strictObject({
 });
 
 /** Names of Discord permission flags, such as "ManageGuild". The gateway refuses an unknown one. */
-const permissionNames = z.array(z.string().regex(/^[A-Za-z]{1,64}$/)).max(60);
+export const permissionNames = z.array(z.string().regex(/^[A-Za-z]{1,64}$/)).max(60);
 
 const optionSchema = z
   .strictObject({

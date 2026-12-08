@@ -29,7 +29,6 @@
   "dependencies": {
     "@empirecommunity/bot-contracts": "workspace:*",
     "@empirecommunity/bot-core": "workspace:*",
-    "@empirecommunity/bot-db": "workspace:*",
     "@empirecommunity/bot-i18n": "workspace:*"
   },
   "peerDependencies": {

@@ -77,6 +77,42 @@ describe('interaction pipeline', () => {
     expect(isEphemeral(test.calls[0]?.body)).toBe(true);
   });
 
+  // The main gate: what a protected target declares is what authorize is asked, and nothing makes it public.
+  it.each<[string, Record<string, unknown>, string | undefined]>([
+    ['slash command', slash('admin'), 'lab.admin'],
+    ['autocomplete', autocomplete('admin', [{ type: 3, name: 'q', value: 'a', focused: true }]), 'lab.admin'],
+    ['button', button('lab:v1:purge:1'), 'lab.admin'],
+    ['modal', modal('lab:v1:edit:1', { body: 'x' }), undefined],
+  ])('asks for the capability of a protected %s, and runs nothing without it', async (_, payload, name) => {
+    const test = harness();
+    test.ports.authorize.mockImplementation(async (request) =>
+      request.public ? { allowed: true } : { allowed: false, reasonKey: 'errors.denied' },
+    );
+
+    await test.send(payload);
+
+    const request = present(test.ports.authorize.mock.calls[0]?.[0]);
+    expect(request).toMatchObject({ capability: 'lab.manage' });
+    expect(request.command).toBe(name);
+    expect(request).not.toHaveProperty('public');
+    expect(test.handled()).toBe(0);
+  });
+
+  it.each<[string, string, (test: Harness) => void]>([
+    ['refusal', 'interaction.refused', (t) => t.ports.isModuleEnabled.mockResolvedValue(false)],
+    ['failure', 'interaction.failed', (t) => t.ports.authorize.mockRejectedValue(new Error('down'))],
+  ])('says in the log which command a %s was about', async (_, event, arrange) => {
+    const test = harness();
+    arrange(test);
+
+    await test.send(echo());
+
+    expect(test.entries.find((logged) => logged.event === event)?.fields).toMatchObject({
+      module: 'lab',
+      command: 'lab.echo',
+    });
+  });
+
   it('does not answer a blocked member at all', async () => {
     const test = harness();
     test.ports.isBlocked.mockResolvedValue(true);
@@ -183,13 +219,18 @@ describe('custom ids are untrusted', () => {
     expect(test.ports.authorize).not.toHaveBeenCalled();
   });
 
-  it('logs the parts of an unknown id and never the whole value', async () => {
+  // A short id may be the id of a member, as in the sample module: technical logs hold no personal data.
+  it.each<[string, Record<string, unknown>, string]>([
+    ['an unknown id', button(`lab:v1:drop:${OTHER}`), 'interaction.unknown'],
+    ['invalid input', modal(`lab:v1:note:${OTHER}`, { body: '' }), 'interaction.refused'],
+  ])('logs the module and action of %s, never the short id or the whole value', async (_, payload, event) => {
     const test = harness();
 
-    await test.send(button('lab:v1:drop:abc'));
+    await test.send(payload);
 
-    const entry = test.entries.find(({ event }) => event === 'interaction.unknown');
-    expect(entry?.fields).toMatchObject({ module: 'lab', action: 'drop', shortId: 'abc' });
+    const entry = test.entries.find((logged) => logged.event === event);
+    expect(entry?.fields).toMatchObject({ module: 'lab', action: expect.any(String) });
+    expect(JSON.stringify(test.entries)).not.toContain(OTHER);
     expect(JSON.stringify(test.entries)).not.toContain('lab:v1');
   });
 
@@ -298,6 +339,63 @@ describe('replies', () => {
     await test.send(echo(text));
 
     for (const part of expected) expect(test.texts()[0]).toContain(part);
+  });
+
+  it('leaves no mention, command link or timestamp of a member text live', async () => {
+    const test = harness();
+    command(test, 'lab.echo').mockImplementation((context) =>
+      context.reply({ key: 'lab.said', params: { text: String(context.options['text']) }, public: true }),
+    );
+
+    await test.send(echo('<@1> <@&2> <#3> </ban:4> <t:5:R> \\<@6>'));
+
+    const [content] = test.texts();
+    expect(content).toContain('\\<@1>');
+    expect(content).toContain('\\</ban:4>');
+    // Every "<" is behind an odd number of backslashes: one that escapes it.
+    expect(content?.match(/\\*</g)?.every((run) => run.length % 2 === 0)).toBe(true);
+  });
+
+  it.each<[string, (test: Harness) => Promise<void>]>([
+    ['a reply', (t) => t.send(echo())],
+    ['the edit of a deferred reply', (t) => t.send(slash('lock'))],
+    [
+      'a follow-up',
+      (t) => {
+        command(t, 'lab.echo').mockImplementation(async (context) => {
+          await context.reply({ key: 'lab.done' });
+          await context.reply({ key: 'lab.done' });
+        });
+        return t.send(echo());
+      },
+    ],
+    [
+      'the update of a message',
+      (t) => {
+        vi.mocked(present(t.bot.components['press'])).mockImplementation((context) =>
+          context.update({ key: 'lab.done' }),
+        );
+        return t.send(button('lab:v1:press:1'));
+      },
+    ],
+    [
+      'the notice of a failure',
+      (t) => {
+        command(t, 'lab.lock').mockRejectedValue(new Error('no'));
+        return t.send(slash('lock'));
+      },
+    ],
+  ])('asks Discord for no link preview on %s', async (_, run) => {
+    const test = harness();
+
+    await run(test);
+
+    const sent = test.calls.flatMap(({ body }) => {
+      const data = (body?.['data'] ?? body) as { content?: string; flags?: number } | undefined;
+      return data?.content === undefined ? [] : [data.flags ?? 0];
+    });
+    expect(sent.length).toBeGreaterThan(0);
+    expect(sent.every((flags) => (flags & MessageFlags.SuppressEmbeds) !== 0)).toBe(true);
   });
 
   it('builds buttons with the id of the module, and refuses one it does not declare', async () => {
@@ -436,6 +534,25 @@ describe('autocomplete', () => {
     expect(choices(test)).toHaveLength(25);
     expect(choices(test)[0]?.name).toHaveLength(100);
     expect(test.ports.checkCooldown).not.toHaveBeenCalled();
+  });
+
+  it('drops the choices Discord would refuse the whole answer for, before counting 25', async () => {
+    const test = harness();
+    const good = Array.from({ length: 25 }, (_, index) => ({ label: 'ok', value: `v${index}` }));
+    completer(test).mockImplementation((context) =>
+      context.respond([
+        { label: 'long', value: 'x'.repeat(101) },
+        { label: 'empty', value: '' },
+        { label: 'not a number', value: Number.NaN },
+        { label: 'endless', value: Number.POSITIVE_INFINITY },
+        { label: '', value: 'nameless' },
+        ...good,
+      ]),
+    );
+
+    await test.send(typing);
+
+    expect(choices(test)).toEqual(good.map(({ label, value }) => ({ name: label, value })));
   });
 
   it('sends a choice name as plain text, which Discord does not format', async () => {

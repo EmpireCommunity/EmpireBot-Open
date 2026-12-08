@@ -105,6 +105,34 @@ describe('gateway lifecycle', () => {
     expect(String(error)).not.toContain('synthetic-token');
   });
 
+  it.each([false, true])('keeps the token out of the log when an error quotes it (shards: %s)', async (reachedShards) => {
+    const quoting = async (token?: string): Promise<string> => {
+      throw Object.assign(new Error(`refused ${token}`), { code: 'ENOTFOUND' });
+    };
+    const test = start({ login: quoting, reachedShards });
+
+    const connecting = test.app.start();
+    await vi.waitFor(() => expect(test.entries.some(({ level }) => level !== 'info')).toBe(true));
+    await test.app.stop();
+    await connecting;
+
+    expect(test.login).toHaveBeenCalledWith('synthetic-token');
+    expect(JSON.stringify(test.entries)).not.toContain('synthetic-token');
+  });
+
+  it.each<[string, string[], number]>([
+    ['open', [], 0],
+    ['list', [ALLOWED], 1],
+  ])('says once at start which servers it serves: %s', async (mode, allowedGuildIds, allowed) => {
+    const test = start({ allowedGuildIds });
+
+    await test.app.start();
+
+    expect(test.entries.filter(({ event }) => event === 'guild.allow_list')).toEqual([
+      { level: 'info', event: 'guild.allow_list', fields: { mode, allowed } },
+    ]);
+  });
+
   it('stays up and retries with a growing wait while Discord cannot be reached', async () => {
     vi.useFakeTimers();
     const test = start({ login: failing('ENOTFOUND') });
@@ -133,12 +161,16 @@ describe('gateway lifecycle', () => {
   // The library keeps a shard that failed its first connection trying by itself, destroyed client or not: a retry
   // in the same process would add one more each time.
   it('ends the process, to start clean, when the first gateway connection fails', async () => {
-    const test = start({ login: failing('ECONNRESET'), reachedShards: true });
+    // What the library reports: the network errors it retries by itself never reach the login.
+    const refusedUpgrade = async (): Promise<string> => {
+      throw new Error('Unexpected server response: 503');
+    };
+    const test = start({ login: refusedUpgrade, reachedShards: true });
 
     await test.app.start();
 
     const error = await test.app.fatal.catch((reason: unknown) => reason);
-    expect(error).toMatchObject({ code: 'ECONNRESET' });
+    expect(error).toMatchObject({ message: 'the gateway connection failed' });
     expect(exitCodeFor(error)).toBe(1);
     expect(test.clients).toHaveLength(1);
   });

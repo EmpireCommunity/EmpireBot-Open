@@ -45,6 +45,8 @@ interface Exchange {
   readonly interaction: HandledInteraction;
   locales: Locales;
   responder: Responder | null;
+  /** What the logs say it was about, once that is known. */
+  about: Target['fields'];
 }
 
 type Refusal = { readonly refusal: string; readonly key: string; readonly params?: MessageParams };
@@ -85,6 +87,7 @@ async function runGates(exchange: Exchange, deps: RouterDependencies, guildId: s
       deps.logger.warn('interaction.unknown', { guildId, ...unknownFields(interaction) });
       return refused('unknown');
     }
+    exchange.about = target.fields;
     if (!(await within(ports.isModuleEnabled({ guildId, moduleId: target.moduleId })))) {
       return refused('module_disabled');
     }
@@ -119,6 +122,9 @@ function openResponder(exchange: Exchange, deps: RouterDependencies, moduleId: s
   return createResponder(interaction, renderer, () => exchange.locales);
 }
 
+const isChoiceValue = (value: string | number) =>
+  typeof value === 'number' ? Number.isFinite(value) : value.length > 0 && value.length <= MAX_CHOICE;
+
 async function sendChoices(exchange: Exchange, deps: RouterDependencies, choices: readonly AutocompleteChoice[]) {
   const { interaction } = exchange;
   if (!interaction.isAutocomplete() || interaction.responded) return;
@@ -126,13 +132,11 @@ async function sendChoices(exchange: Exchange, deps: RouterDependencies, choices
     'label' in choice
       ? choice.label
       : deps.translator.translate(exchange.locales.member, choice.labelKey, choice.params);
-  // Choice names are plain text: nothing to escape.
-  await interaction.respond(
-    choices.slice(0, MAX_CHOICES).map((choice) => ({
-      name: label(choice).slice(0, MAX_CHOICE),
-      value: choice.value,
-    })),
-  );
+  // Choice names are plain text: nothing to escape. One choice Discord would refuse costs the whole answer.
+  const sendable = choices
+    .map((choice) => ({ name: label(choice).slice(0, MAX_CHOICE), value: choice.value }))
+    .filter(({ name, value }) => name.length > 0 && isChoiceValue(value));
+  await interaction.respond(sendable.slice(0, MAX_CHOICES));
 }
 
 // A text of the router's own. Autocomplete has no place for one: it gets an empty list.
@@ -150,7 +154,7 @@ async function runHandler(exchange: Exchange, deps: RouterDependencies, { target
     respondChoices: (choices) => sendChoices(exchange, deps, choices),
   });
   if (!run) {
-    deps.logger.warn('interaction.refused', { guildId: context.guildId, refusal: 'invalid_input', ...target.fields });
+    deps.logger.warn('interaction.refused', { guildId: context.guildId, refusal: 'invalid_input', ...exchange.about });
     return tell(exchange, deps, 'errors.invalid_input');
   }
   // Only now: a refusal above must never come out as a public reply.
@@ -175,7 +179,7 @@ async function pipeline(exchange: Exchange, deps: RouterDependencies) {
   const verdict = await runGates(exchange, deps, guildId);
   if (verdict === 'silent') return;
   if ('refusal' in verdict) {
-    deps.logger.info('interaction.refused', { guildId, refusal: verdict.refusal });
+    deps.logger.info('interaction.refused', { guildId, refusal: verdict.refusal, ...exchange.about });
     return tell(exchange, deps, verdict.key, verdict.params);
   }
   return runHandler(exchange, deps, verdict);
@@ -190,7 +194,7 @@ const EXPLAINED = new Map<unknown, string>([
 async function fail(exchange: Exchange, deps: RouterDependencies, error: unknown) {
   const ref = (deps.newReference ?? (() => randomBytes(4).toString('hex')))();
   const { guildId } = exchange.interaction;
-  deps.logger.error('interaction.failed', { ref, guildId, ...errorSummary(error) });
+  deps.logger.error('interaction.failed', { ref, guildId, ...exchange.about, ...errorSummary(error) });
   const code = typeof error === 'object' && error !== null && 'code' in error ? error.code : undefined;
   try {
     await tell(exchange, deps, EXPLAINED.get(code) ?? 'errors.failed', { ref });
@@ -205,7 +209,7 @@ export function createRouter(deps: RouterDependencies): Router {
   const serve = async (interaction: HandledInteraction) => {
     const member = toLocale(interaction.locale);
     const guild = toLocale(interaction.guildLocale);
-    const exchange: Exchange = { interaction, locales: { member, guild }, responder: null };
+    const exchange: Exchange = { interaction, locales: { member, guild }, responder: null, about: {} };
     try {
       await pipeline(exchange, deps);
     } catch (error) {

@@ -29,7 +29,7 @@ export interface Tools {
 
 export interface Target {
   readonly moduleId: string;
-  /** For logs: the parts that name it, never the whole custom id. */
+  /** For logs: what names it. Never the short id, which may be personal data, or the whole custom id. */
   readonly fields: Readonly<Record<string, string>>;
   readonly access: { readonly capability?: string; readonly public?: true; readonly command?: string };
   /** Seconds, and the command they count for; null when there is none. */
@@ -178,7 +178,7 @@ function componentTarget(
   const { command, defer = null } = entry.declaration;
   return {
     moduleId: entry.moduleId,
-    fields: { module: parts.module, action: parts.action, shortId: parts.shortId },
+    fields: { module: parts.module, action: parts.action },
     access: access(entry.declaration, command),
     cooldown: null,
     targetMember: null,
@@ -207,7 +207,5 @@ export function isHandled(interaction: Interaction): interaction is HandledInter
 export function unknownFields(interaction: HandledInteraction): Readonly<Record<string, string | number>> {
   if (interaction.isCommand() || interaction.isAutocomplete()) return { command: interaction.commandName };
   const parts = parseCustomId(interaction.customId);
-  return parts
-    ? { module: parts.module, action: parts.action, shortId: parts.shortId }
-    : { length: interaction.customId.length };
+  return parts ? { module: parts.module, action: parts.action } : { length: interaction.customId.length };
 }
