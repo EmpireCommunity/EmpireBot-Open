@@ -6,7 +6,7 @@ Decisions: OD-19 (shared code ships as packages), OD-30 (standing OK to publish 
 patching), OD-29 (plan and supply chain controls), OD-6 (stack), OD-7 (two languages), OD-53 (module subpaths made
 explicit; Changesets and package changelogs before the first publication).
 
-Sections changed for the module system are **proposed** until their security review ([README](README.md)).
+Sections changed for the module system are **proposed** until the maintainers approve them ([README](README.md)).
 
 **Registry: npmjs.com**, scope `@empirecommunity`, public packages. Installing them needs no account and no token.
 

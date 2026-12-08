@@ -6,7 +6,7 @@ Decisions: OD-1, OD-5, OD-23 with D36 (staff need Discord two-factor), OD-25 (th
 OD-35 (recent two-factor for sensitive actions), OD-40 (roles checked from the bot's mirror).
 Features F-009, F-117, F-121. Discord hierarchy and interaction fields checked 2026-12-08 with the `discord-dev` plugin.
 
-Sections changed for the module system are **proposed** until their security review ([README](README.md)).
+Sections changed for the module system are **proposed** until the maintainers approve them ([README](README.md)).
 
 ## Actor and capability
 
@@ -119,6 +119,8 @@ capability.
 - A row may carry only a cooldown override, with no effect.
 - The core's [member data](data.md#my-data) and preference commands accept **no** rule, deny or cooldown override: a
   server cannot keep a member from them.
+- Every exemption (this one, the block and the module switch) is decided by a fixed list of the core's own command keys
+  in `bot-core`, matched with the core manifest. **No manifest field grants one.**
 
 ## Cooldown
 
@@ -184,8 +186,10 @@ person to have **logged in to the panel with Discord two-factor enabled within t
 - Checked at execution time, also by the executor of [action requests](jobs.md). Without it: deny with
   `two_factor_required`, and the answer says to log in to the panel.
 - Not required for `system` actors, nor for roles a member chooses for themselves.
-- On by default. Only the host configuration can turn it off (`REQUIRE_STAFF_TWO_FACTOR=false`), never a panel or server
-  setting.
+- Always on in production. `REQUIRE_STAFF_TWO_FACTOR=false` exists for development only
+  ([runtime.md](runtime.md#configuration)); no panel or server setting turns it off.
+- The record is written only by the panel login (T-29). **Until it exists, every sensitive capability is denied, the
+  server owner's included**, by design; no release ships before it.
 
 ## Blocked from the bot (F-009)
 
@@ -202,14 +206,16 @@ The bot keeps `guild`, `guild_role`, `guild_channel`, `member`, `member_role` an
 - A server is fresh only after a **complete** member list was applied. A list that failed or is partial changes no
   membership and leaves the server stale.
 - A member who left loses their mirrored roles at once and is marked left; coming back clears the mark.
-- A server is marked left, with its purge date, only when the bot was removed, **never when Discord reports it as
-  unavailable**. After a new session, a known server the bot is no longer in is marked the same way.
+- A server is marked left only when the bot was removed, **never when Discord reports it as unavailable**. The database
+  sets the dates ([runtime.md](runtime.md#server-departure-dates)). After a new session, a known
+  server the bot is no longer in is marked the same way.
 - A deleted role takes its grants and command rules with it, also when the deletion is found by a synchronization.
 - `heartbeat_at` is written at least every 20 s while the gateway is connected.
 
 ## Panel two-factor and freshness
 
-- Panel access requires `mfa_enabled` from the Discord login ([panel.md](panel.md)). Host configuration; on by default.
+- Panel access requires `mfa_enabled` from the Discord login ([panel.md](panel.md)), under the same setting and the same
+  limits as above.
 - The mirror is **fresh** when the `bot` heartbeat is within 60 s and the server is fully synchronized since the current
   gateway session. After a new Identify (not a Resume) the server is stale until members are synchronized again. What
   each panel request needs: [panel.md](panel.md#mirror-freshness).
@@ -243,6 +249,7 @@ command rules, settings and module switches are also recorded by the database it
 - Interaction roles win over an older mirror; values from `custom_id` or options never become roles.
 - Command rules: an `allow` list refuses everyone else and gives no capability; a thread inherits its channel's rules and
   one with an unknown parent is refused; member data commands accept no rule.
+- A module command that looks like a core member data command gets no exemption.
 - Mirror: a partial member list and an unavailable server change nothing; each state of the table above.
 - Two writers with the same permission revision: one is refused.
 - Stale or missing mirror denies panel writes and personal-data reads.

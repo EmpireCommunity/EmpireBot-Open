@@ -6,7 +6,7 @@ staff powers).
 Decisions: OD-23 with D6 (edge access in front of the panel) and D36 (staff two-factor), OD-35, OD-40, feature F-121.
 OAuth2 facts checked 2026-12-08 (`discord-dev` plugin and Discord's server metadata); Cloudflare Access docs likewise.
 
-Sections changed for the module system are **proposed** until their security review ([README](README.md)).
+Sections changed for the module system are **proposed** until the maintainers approve them ([README](README.md)).
 
 `web` serves the single-page app and the API from one origin, with no CORS. It holds no bot token.
 

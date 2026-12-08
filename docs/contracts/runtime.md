@@ -6,7 +6,7 @@ Decisions: OD-6 (PostgreSQL, no Redis, `bot` and `web`), OD-31 (roles, databases
 the database is created), OD-34 (one database per application), OD-36 (change records), D8 (separate development
 application).
 
-Sections changed for the module system are **proposed** until their security review ([README](README.md)).
+Sections changed for the module system are **proposed** until the maintainers approve them ([README](README.md)).
 
 ## Configuration
 
@@ -22,8 +22,10 @@ Sections changed for the module system are **proposed** until their security rev
   rule.
 - Secret values are wrapped so that printing or serializing them shows `[redacted]`; the logger also redacts by key.
 - The session and pseudonym keys have at least 32 characters; a shorter one stops the start.
-- Host settings of the staff model and retention: `REQUIRE_STAFF_TWO_FACTOR` (default `true`; only `false` turns it off)
-  and `MEMBER_GRACE_DAYS` (default 30).
+- `APP_PROFILE` is `production` (default) or `development`.
+- `REQUIRE_STAFF_TWO_FACTOR` is `true` by default. `false` is accepted **only** with `APP_PROFILE=development` and
+  without `SECRETS_FILES_ONLY=true`; anywhere else it stops the start (exit 78). When accepted, every start logs a warning.
+- `MEMBER_GRACE_DAYS` (default 30) is read by `migrate`.
 - Per-server settings live in the database, never in the environment.
 - Development and production use different Discord applications, databases and secrets.
 
@@ -98,6 +100,7 @@ Created by whoever operates the database (a Compose init script when self-hostin
 | `change_notice` | read, delete (no insert) | none |
 | `guild_alert_channel` | read, write | read |
 | `permission_revision` | read, write | read, insert, update |
+| `retention_setting` | read | none |
 | Blocks, outbox, privacy requests, tombstones | read, write | none |
 | Module tables with member data | per module | none, unless a panel page declares it |
 
@@ -106,9 +109,20 @@ Created by whoever operates the database (a Compose init script when self-hostin
 | Function | Does | Refuses |
 |---|---|---|
 | `pseudonymize_audit(guild, user, pseudonym)` | replaces the user's id in `actor_id` (actor kind `member` or `panel`) and in `target_id` (target kind `member`) of that server; returns the count | a null argument; a pseudonym that is not `p:` and 64 hex digits |
-| `purge_audit(guild)` | with `null`, removes rows older than 1 year by the database clock (no cutoff is passed in); with a server, removes every row of it | a server that is not marked left with its purge date reached |
+| `purge_audit(guild)` | with `null`, removes rows older than 1 year by the database clock (no cutoff is passed in); with a server, removes every row of it | a server with no `guild` row, with `left_at` null, or with `purge_after` still ahead of the database clock |
 
 The application computes the pseudonym and passes the result: **the pseudonym key never reaches the database**.
+
+### Server departure dates
+
+The guard above is worth nothing if its caller sets the dates, so **the database sets them**.
+
+- A `BEFORE INSERT OR UPDATE` trigger on `guild`, owned by the owner role: when `left_at` goes from null to any value it
+  stores `now()` and `purge_after = left_at + grace`; while the server stays left both keep their values; when `left_at`
+  returns to null, `purge_after` is cleared. A date sent by the caller is ignored.
+- `bot` has `INSERT` and `UPDATE` on `guild` by column, **never on `purge_after`**.
+- The grace is in `retention_setting`, one row owned by the owner role, at least 1 day. `migrate` writes it from
+  `MEMBER_GRACE_DAYS`; `bot` only reads it. A change applies to departures after it.
 
 ## Change records
 
@@ -131,7 +145,8 @@ writes in the same transaction.
   refuses a direct insert of one, so that no application role forges a record.
 - The key of a recorded row never changes: an update that moves it is refused. A service writes an upsert, or a delete
   and an insert.
-- When a whole server is deleted, its audit rows and notices are removed last.
+- When a whole server is deleted, its audit rows and notices are removed last, just before the server's own row, which
+  `purge_audit` reads.
 
 ## Gateway connection
 
@@ -175,4 +190,7 @@ and the database reachable; `web` only with the database reachable. Health outpu
   a change to a recorded table still writes to the real tables.
 - pg-boss runs, schedules and cleans with `empirebot_bot` rights only, without temporary tables (to confirm at T-27).
 - The audit functions refuse each case of their table; pseudonymizing one server leaves the others unchanged.
+- As `bot`: a past `left_at` is replaced by the current time, writing `purge_after` or `retention_setting` is refused,
+  coming back clears both dates and `purge_audit` before the grace is refused.
+- `REQUIRE_STAFF_TWO_FACTOR=false` stops the start outside the development profile and logs a warning inside it.
 - A new table without an explicit grant is unreachable by both roles.

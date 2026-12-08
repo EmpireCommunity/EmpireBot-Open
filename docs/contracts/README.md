@@ -19,8 +19,8 @@ A change to a contract is announced to those who build on it and states the migr
 
 ## Changes proposed for the module system (T-28)
 
-The maintainers accepted the product choices behind them on 2026-12-08 (OD-54). The text stays **proposed** until
-its security review; no code before that.
+The maintainers accepted the product choices behind them on 2026-12-08 (OD-54), and the text was reviewed for security
+the same day. It stays **proposed** until the maintainers approve it; the code is audited again at the first review.
 
 | Change | Contracts | Builders affected and migration path |
 |---|---|---|
@@ -31,6 +31,8 @@ its security review; no code before that.
 | Audit functions, member data details, host settings | data, runtime | new migration and configuration keys with defaults |
 | `action_request`, its executor and route wait for the first action type | jobs, panel | the panel leaves out `GET /actions/{id}` |
 | Plural and gender keys; coverage thresholds | packages | `i18n` check and CI |
+| Server departure dates set by the database | runtime, permissions, data | new migration; `bot` loses the write on `purge_after` |
+| Two-factor can be turned off only in development | runtime, permissions | `APP_PROFILE`; a development setup sets it |
 
 ## Requirements already fixed for later contracts
 
@@ -38,6 +40,7 @@ Not written yet. Each of these contracts must include its rows.
 
 | Contract (phase F1) | Requirement |
 |---|---|
+| The first action type (F1) | The [conditions of `action_request`](jobs.md#action_request): table, row-level security and grants in one change |
 | `moderation.md` (T-32) | A limit **per actor** on punishments and mass actions (default: 10 bans or kicks in 10 minutes, configurable; OD-43). Over it, the actor's sensitive capabilities are suspended and the owner and the staff alert channel are told |
 | `moderation.md` (T-32) | An absolute maximum of targets for one mass action |
 | `moderation.md` (T-32) | Expiry never applies again a punishment staff undid by hand (reconcile with Discord); mentions are escaped in reasons and evidence; reading a member record is written to the audit log |

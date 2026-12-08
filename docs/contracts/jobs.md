@@ -5,7 +5,7 @@ output). Decisions: OD-6 (PostgreSQL, no Redis), OD-19, OD-25, OD-35 (recent two
 alerts). Discord facts checked 2026-12-08 with the `discord-dev` plugin
 (including its "one token, several processes" blueprint).
 
-Sections changed for the module system are **proposed** until their security review ([README](README.md)).
+Sections changed for the module system are **proposed** until the maintainers approve them ([README](README.md)).
 
 ## Rule
 
@@ -46,6 +46,12 @@ against a real database at T-27 and again on each major upgrade.
 
 F0 has no producer, so it creates neither the table nor the executor. The first action type brings, in one change, the
 table, its row-level security, its grants, the executor and `GET /actions/{id}`; nothing may insert before all of it.
+
+Conditions of that change:
+
+- **One migration, one transaction**: the table, `ENABLE` **and** `FORCE ROW LEVEL SECURITY`, its policies and grants.
+- A test shows that `web` reads no row of another producer and cannot write `producer` or `created_at`.
+- `bot` refuses to start when the table exists without `relrowsecurity` and `relforcerowsecurity`.
 
 | Column | Rule |
 |---|---|

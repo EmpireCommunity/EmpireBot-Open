@@ -5,7 +5,7 @@ Risk: High (permissions, bot output,
 personal data). Decisions: OD-1 (every feature group is a module), OD-5, OD-7, OD-13, OD-17 (message content only where
 needed), OD-19 (modules compose through packages), OD-35 (recent two-factor), OD-40 (servers outside the allow list). Discord facts checked 2026-12-08 with the `discord-dev` plugin.
 
-Sections changed for the module system are **proposed** until their security review ([README](README.md)).
+Sections changed for the module system are **proposed** until the maintainers approve them ([README](README.md)).
 
 ## Manifest
 
@@ -126,7 +126,8 @@ refusal is ephemeral. An interaction without a server is refused.
    also leaves such a server when it joins one and after each new gateway session. An empty list means no list; an
    entry that is not an id stops the start (exit 78), so that a mistake never makes the bot leave servers. A failure to
    leave is logged and the server keeps being refused.
-2. The member is not blocked from the bot. Only the core's member data commands and their components skip this step.
+2. The member is not blocked from the bot. Only the core's member data commands and their components skip this step
+   ([which ones](permissions.md#command-rules)).
 3. The module is enabled in this server. If not: an ephemeral "turned off" notice, and nothing runs.
 4. Permission check, recent two-factor for sensitive capabilities and, for actions on a member or role, hierarchy and
    role contents ([permissions.md](permissions.md)).
