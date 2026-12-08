@@ -12,6 +12,11 @@
     "!dist/tsconfig.tsbuildinfo"
   ],
   "dependencies": {
-    "@empirecommunity/bot-gateway": "workspace:*"
+    "@empirecommunity/bot-core": "workspace:*",
+    "@empirecommunity/bot-db": "workspace:*",
+    "@empirecommunity/bot-gateway": "workspace:*",
+    "@empirecommunity/bot-modules": "workspace:*",
+    "pg-boss": "12.41.0",
+    "zod": "4.6.7"
   }
 }

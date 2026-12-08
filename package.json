@@ -11,7 +11,8 @@
   "scripts": {
     "lint": "eslint . --max-warnings 0 && eslint --no-inline-config -c tools/boundaries/eslint.config.js apps packages && node tools/boundaries/check-manifests.js",
     "typecheck": "tsc -b && tsc -p tsconfig.check.json",
-    "test": "vitest run && node --test .github/scripts/release.test.mjs",
+    "test": "tsc -b && vitest run && node --test .github/scripts/release.test.mjs",
+    "test:integration": "tsc -b && vitest run --config vitest.integration.config.ts",
     "build": "tsc -b",
     "i18n:check": "tsc -b packages/i18n && node packages/i18n/dist/check-parity.js packages/i18n/locales",
     "start:bot": "node apps/bot/dist/main.js",

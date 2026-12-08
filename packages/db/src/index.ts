@@ -1,1 +1,20 @@
+import { fileURLToPath } from 'node:url';
+
+import { type MigrationSeries, SHARED_SERIES } from './plan.js';
+
 export const PACKAGE_NAME = '@empirecommunity/bot-db';
+
+/** The migrations this package ships. A downstream project adds its own series. */
+export const sharedMigrations: MigrationSeries = {
+  name: SHARED_SERIES,
+  directory: fileURLToPath(new URL('../migrations', import.meta.url)),
+};
+
+export { createPool, DatabaseRejectedError, errorCode, pingDatabase, waitForDatabase } from './connection.js';
+export type { Client, ConnectionSettings, Pool, WaitOptions } from './connection.js';
+export { grantJobsRights, JOBS_SCHEMA } from './jobs-rights.js';
+export { runMigrations, withOwnerSession } from './migrate.js';
+export type { OwnerSession } from './migrate.js';
+export { MigrationError, planMigrations, readSeries } from './plan.js';
+export type { AppliedMigration, Migration, MigrationSeries, SeriesFiles } from './plan.js';
+export { assertApplicationRole, BOT_ROLE, ElevatedRoleError, OWNER_ROLE } from './roles.js';

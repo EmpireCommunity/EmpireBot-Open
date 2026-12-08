@@ -14,7 +14,8 @@
   },
   "files": [
     "dist",
-    "!dist/tsconfig.tsbuildinfo"
+    "!dist/tsconfig.tsbuildinfo",
+    "migrations"
   ],
   "exports": {
     ".": {
@@ -25,5 +26,9 @@
   "publishConfig": {
     "registry": "https://registry.npmjs.org/",
     "access": "public"
+  },
+  "dependencies": {
+    "@types/pg": "8.23.1",
+    "pg": "8.23.1"
   }
 }

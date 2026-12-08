@@ -10,8 +10,10 @@
   "include": [
     "packages/*/src/**/*.test.ts",
     "apps/*/src/**/*.test.ts",
+    "packages/*/src/**/*.testkit.ts",
     "tools/**/*.js",
     "vitest.config.ts",
+    "vitest.integration.config.ts",
     "eslint.config.js"
   ],
   "exclude": []

@@ -28,6 +28,7 @@
     "${configDir}/src/**/*"
   ],
   "exclude": [
-    "${configDir}/src/**/*.test.ts"
+    "${configDir}/src/**/*.test.ts",
+    "${configDir}/src/**/*.testkit.ts"
   ]
 }

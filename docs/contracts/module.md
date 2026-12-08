@@ -43,6 +43,8 @@ defaults; command limits exceeded (per application: 100 slash, 15 user and 15 me
 downstream id without `x-`; a queue above the [retention limits](jobs.md#pg-boss-queues); in `bot`, a declared queue that
 `migrate` has not created.
 
+The id `core` is reserved for the manifest of the core itself, which declares its queues the same way; no module uses it.
+
 - **Intents** are the union of the **installed** modules plus `Guilds` and `GuildMembers` (core). They are fixed at
   Identify, so a per-server switch never changes them. `MessageContent` is requested only if an installed module needs
   it. `GuildPresences` is never requested. `GuildMembers` and `MessageContent` are privileged.

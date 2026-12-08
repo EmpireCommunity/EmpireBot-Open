@@ -20,10 +20,32 @@
     ".": {
       "types": "./dist/index.d.ts",
       "default": "./dist/index.js"
+    },
+    "./queues": {
+      "types": "./dist/queues/index.d.ts",
+      "default": "./dist/queues/index.js"
     }
   },
   "publishConfig": {
     "registry": "https://registry.npmjs.org/",
     "access": "public"
+  },
+  "dependencies": {
+    "@empirecommunity/bot-contracts": "workspace:*",
+    "@empirecommunity/bot-db": "workspace:*",
+    "pino": "10.4.0"
+  },
+  "peerDependencies": {
+    "pg-boss": "^12.41.0",
+    "zod": "^4.6.7"
+  },
+  "devDependencies": {
+    "pg-boss": "12.41.0",
+    "zod": "4.6.7"
+  },
+  "peerDependenciesMeta": {
+    "pg-boss": {
+      "optional": true
+    }
   }
 }

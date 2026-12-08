@@ -12,6 +12,9 @@
     "!dist/tsconfig.tsbuildinfo"
   ],
   "dependencies": {
-    "@empirecommunity/bot-web": "workspace:*"
+    "@empirecommunity/bot-core": "workspace:*",
+    "@empirecommunity/bot-db": "workspace:*",
+    "@empirecommunity/bot-web": "workspace:*",
+    "zod": "4.6.7"
   }
 }

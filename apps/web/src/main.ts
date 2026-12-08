@@ -1,3 +1,26 @@
-import { PACKAGE_NAME } from '@empirecommunity/bot-web';
+import {
+  createLogger,
+  loadWebConfig,
+  openApplicationDatabase,
+  runProcess,
+  shutdownSignal,
+  startHealthServer,
+} from '@empirecommunity/bot-core';
+import { pingDatabase } from '@empirecommunity/bot-db';
 
-console.log(`web: scaffold only, ${PACKAGE_NAME} loaded, nothing to run yet`);
+// The panel is not here yet: this process checks its configuration and database and answers the health check.
+await runProcess('web', async () => {
+  const config = loadWebConfig();
+  const logger = createLogger('web', config.logLevel);
+  const pool = await openApplicationDatabase('web', config.database, logger);
+  try {
+    const stopRequested = shutdownSignal();
+    const health = await startHealthServer(config.healthPort, { database: () => pingDatabase(pool) });
+    logger.info('process.ready');
+    await stopRequested;
+    logger.info('process.stopping');
+    await health.close();
+  } finally {
+    await pool.end();
+  }
+});

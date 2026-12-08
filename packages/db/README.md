@@ -2,6 +2,10 @@
 
 PostgreSQL queries, migrations and migration runner.
 
-Part of [EmpireBot-Open](https://github.com/EmpireCommunity/EmpireBot-Open), licensed GPL-3.0-only. Scaffold only: no
-runtime code yet. What this package may depend on is set in the
+Today it holds the connection pool of one database role, the migration runner and the first migration. Migrations are
+forward-only SQL files named `NNNN_name.sql`; an applied file is never edited, since a changed checksum stops the run.
+Only `migrate` applies them, as the owner role, under a lock that keeps two runs apart.
+
+Part of [EmpireBot-Open](https://github.com/EmpireCommunity/EmpireBot-Open), licensed GPL-3.0-only. What this package may
+depend on is set in the
 [packages contract](https://github.com/EmpireCommunity/EmpireBot-Open/blob/main/docs/contracts/packages.md).

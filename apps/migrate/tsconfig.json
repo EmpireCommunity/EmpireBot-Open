@@ -3,6 +3,12 @@
   "references": [
     {
       "path": "../../packages/db"
+    },
+    {
+      "path": "../../packages/core"
+    },
+    {
+      "path": "../../packages/modules"
     }
   ]
 }

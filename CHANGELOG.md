@@ -8,6 +8,15 @@ All notable changes to this project are documented here. The format follows
 
 ### Added
 
+- Runtime base: each process reads its own validated configuration (secrets from files, exit 78 naming the key), logs
+  with redaction, answers a health check on the loopback interface and stops cleanly. `bot` and `web` refuse a database
+  role that could change the structure.
+- First database migration (servers and their mirror, audit, change notices and the settings tables, with the rights of
+  each role) and a forward-only, checksummed and locked migration runner used by `migrate`.
+- Job queues on pg-boss: declared in module manifests, created by `migrate`, used by `bot` with limited rights, with
+  ids-only data, only an error code kept on failure and at most 7 days of retention.
+- Compose creates the database roles and schema rights on first start; CI runs integration tests against PostgreSQL 18
+  and starts and stops the stack with throwaway secrets and no outside network.
 - Scaffold: pnpm workspace with the shared packages and the `bot`, `web` and `migrate` entry points (no runtime code
   yet), TypeScript strict, ESLint with enforced package boundaries, a manifest check, Vitest, pt-BR and en catalogs
   with a key parity check and `.env.example`.
