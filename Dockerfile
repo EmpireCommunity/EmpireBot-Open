@@ -19,6 +19,6 @@ ENV NODE_ENV=production
 # Files stay owned by root, so the process cannot change its own code.
 COPY --from=build /app /app
 USER node
-# No HEALTHCHECK yet: the processes expose no health endpoint so far (docs/contracts/runtime.md, "Health").
-# Add it, on a port that is not published, together with that endpoint.
+# No HEALTHCHECK here: one image runs three processes with different checks, so compose.yaml declares them
+# (docs/contracts/runtime.md, "Health").
 CMD ["node", "apps/bot/dist/main.js"]

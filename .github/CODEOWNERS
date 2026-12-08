@@ -17,3 +17,4 @@ pnpm-workspace.yaml @Or4cu1o
 Dockerfile @Or4cu1o
 .dockerignore @Or4cu1o
 compose*.y*ml @Or4cu1o
+/docker/ @Or4cu1o

@@ -34,12 +34,36 @@ jobs:
       - run: pnpm test
       - run: pnpm build
       - run: pnpm i18n:check
-      # The repository must start on its own (docs/contracts/packages.md, section 8).
-      - run: pnpm migrate
-      - run: pnpm start:bot
-      - run: pnpm start:web
       - name: Pack and check tarball contents (nothing is published)
         run: node .github/scripts/release.mjs pack "$RUNNER_TEMP/tarballs"
+
+  integration:
+    name: Integration tests (PostgreSQL)
+    runs-on: ubuntu-24.04
+    timeout-minutes: 15
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+      - uses: actions/setup-node@8fccf151e3ba8038c300f83b40c8fd1e94f9c5ce # v7.2.0
+        with:
+          node-version: '24'
+          package-manager-cache: false
+      - run: corepack enable
+      - run: pnpm install --frozen-lockfile --ignore-scripts
+      - run: pnpm build
+      - run: .github/scripts/dummy-secrets.sh
+      # The postgres service of compose.yaml: same image digest and same init files as self-hosting. It stays on
+      # the internal network with no published port; the runner reaches it by its address on that network.
+      - run: docker compose up --detach --wait --wait-timeout 120 postgres
+      - name: Integration tests
+        run: |
+          TEST_DATABASE_HOST="$(docker inspect --format '{{range .NetworkSettings.Networks}}{{.IPAddress}}{{end}}' "$(docker compose ps --quiet postgres)")"
+          export TEST_DATABASE_HOST
+          export TEST_DATABASE_SECRETS_DIR="$GITHUB_WORKSPACE/secrets"
+          pnpm test:integration
+      - if: failure()
+        run: docker compose logs --no-color postgres
 
   workflows:
     name: Workflow rules
@@ -95,10 +119,9 @@ jobs:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
         with:
           persist-credentials: false
+      - run: .github/scripts/dummy-secrets.sh
       - run: docker compose config --quiet
-      - run: docker build --tag empirebot:ci .
-      - name: Start each process from the image
-        run: |
-          for app in migrate bot web; do
-            timeout 60 docker run --rm --network none --read-only --cap-drop ALL empirebot:ci node "apps/$app/dist/main.js"
-          done
+      - run: docker compose build
+      # Dummy secrets and every network internal: nothing started here can reach outside the runner.
+      - name: Migrate, then start and stop bot and web
+        run: .github/scripts/smoke.sh
