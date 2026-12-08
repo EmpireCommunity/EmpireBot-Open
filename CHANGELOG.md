@@ -17,6 +17,7 @@ All notable changes to this project are documented here. The format follows
 - Review hardening of the module boundaries: code is loaded by `import` only, a module manifest reaches no host code,
   module parts stay apart, apps load only their own part, and `pnpm lint` checks pnpm settings, the lockfile and
   pnpmfiles. The release age and the pnpm download hash are pinned, and `pnpm test` runs the release checks.
+  Apps and packages may not import `node:vm`, `node:worker_threads` or `node:child_process`.
 - Review hardening of CI and containers: an allow list of workflow permissions, every process started in CI and from
   the image, resource limits, dropped capabilities and bounded restarts in Compose, a stricter `.dockerignore`, more
   `CODEOWNERS` paths and a documented way to re-run a failed publication.

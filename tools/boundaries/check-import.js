@@ -2,8 +2,10 @@ import path from 'node:path';
 
 import { ALLOWED, MODULE_PART, OWN_SCOPE, PACKAGE_PREFIX } from './graph.js';
 
-// Builtins that load code by a path or name the rules below never see.
-const LOADER_BUILTINS = new Set(['module', 'node:module']);
+// Builtins that load or run code by a path, name or string the rules below never see.
+const LOADER_BUILTINS = new Set(
+  ['module', 'vm', 'worker_threads', 'child_process'].flatMap((name) => [name, `node:${name}`]),
+);
 
 /**
  * "bot" or "web" for a path inside a module that belongs to that part, "shared" for the manifest and the rest.
