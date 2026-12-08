@@ -37,13 +37,18 @@ export interface BotApp {
   /** Logs in, retrying what time can fix, until connected or stopped. */
   start(): Promise<void>;
   isConnected(): boolean;
-  /** Rejects with a ConfigError when only a change by the operator can help: the process must exit. */
+  /**
+   * Rejects when the process must end: with a ConfigError when only a change by the operator can help, and with an
+   * ordinary error when it should be started again, clean. After stop() the caller exits the process.
+   */
   readonly fatal: Promise<never>;
   stop(): Promise<void>;
 }
 
 const FIRST_RETRY_MS = 5000;
 const MAX_RETRY_MS = 5 * 60_000;
+const FIRST_MARK_RETRY_MS = 1000;
+const MAX_MARK_RETRY_MS = 30_000;
 const DRAIN_MS = 5000;
 
 const BAD_TOKEN = { key: 'DISCORD_BOT_TOKEN', reason: 'Discord refused it' };
@@ -89,19 +94,21 @@ export function createBotApp(options: BotAppOptions): BotApp {
   let stopping = false;
   const stopWaiting = new AbortController();
   const leaving = new Set<string>();
-  let failWith: (error: ConfigError) => void = () => undefined;
+  let failWith: (error: Error) => void = () => undefined;
   const fatal = new Promise<never>((_, reject) => {
     failWith = reject;
   });
   fatal.catch(() => undefined);
   let isFatal = false;
 
-  const fail = (problem: { key: string; reason: string }) => {
+  const fail = (error: Error) => {
     if (isFatal || stopping) return;
     isFatal = true;
     stopWaiting.abort();
-    failWith(new ConfigError('bot', [problem]));
+    failWith(error);
   };
+
+  const refuse = (problem: { key: string; reason: string }) => fail(new ConfigError('bot', [problem]));
 
   const leaveGuild = async (guildId: string) => {
     if (!client || leaving.has(guildId)) return;
@@ -126,11 +133,16 @@ export function createBotApp(options: BotAppOptions): BotApp {
     leaveGuild,
   });
 
+  // Until it is done, rows could pass for fresh: a failure is retried, not skipped.
   const markStale = async () => {
-    try {
-      await options.markMirrorStale();
-    } catch (error) {
-      logger.error('mirror.mark_stale_failed', errorSummary(error));
+    for (let wait = FIRST_MARK_RETRY_MS; !stopping && !isFatal; wait = Math.min(wait * 2, MAX_MARK_RETRY_MS)) {
+      try {
+        await options.markMirrorStale();
+        return;
+      } catch (error) {
+        logger.error('mirror.mark_stale_failed', errorSummary(error));
+        await pause(wait, stopWaiting.signal);
+      }
     }
   };
 
@@ -153,13 +165,13 @@ export function createBotApp(options: BotAppOptions): BotApp {
     next.on(Events.ShardDisconnect, ({ code }, shardId) => {
       logger.fatal('gateway.closed', { shardId, code });
       const problem = FATAL_CLOSE.get(code);
-      if (problem) fail(problem);
+      if (problem) refuse(problem);
     });
     next.on(Events.ShardError, (error, shardId) => logger.warn('gateway.error', { shardId, ...errorSummary(error) }));
     next.on(Events.Error, (error) => logger.error('client.error', errorSummary(error)));
     // A 401 on a request that carried the bot token. Interaction callbacks carry none.
     next.rest.on(RESTEvents.Response, (request, response) => {
-      if (response.status === 401 && request.data.auth !== false) fail(BAD_TOKEN);
+      if (response.status === 401 && request.data.auth !== false) refuse(BAD_TOKEN);
     });
   };
 
@@ -168,6 +180,16 @@ export function createBotApp(options: BotAppOptions): BotApp {
     client = createClient({ intents, allowedMentions: { ...NO_MENTIONS, parse: [] } });
     wire(client);
     await client.login(options.token.reveal());
+  };
+
+  // Once the shards exist, the library keeps a failed first connection trying by itself, even from a destroyed client
+  // (discord.js 14.28.1, @discordjs/ws 1.2.3). Another attempt here would add a second one, which would later identify
+  // and handle every interaction twice. Only the end of the process stops it.
+  const abandon = (error: unknown) => {
+    client?.removeAllListeners(Events.InteractionCreate);
+    const { code } = errorSummary(error);
+    logger.error('gateway.connect_failed', errorSummary(error));
+    fail(Object.assign(new Error('the gateway connection failed'), { code }));
   };
 
   return {
@@ -181,8 +203,9 @@ export function createBotApp(options: BotAppOptions): BotApp {
           return;
         } catch (error) {
           const { code } = errorSummary(error);
-          if (code === 'TokenInvalid') return fail(BAD_TOKEN);
+          if (code === 'TokenInvalid') return refuse(BAD_TOKEN);
           if (stopping || isFatal) return;
+          if (client && client.ws.shards.size > 0) return abandon(error);
           logger.warn('gateway.login_failed', { ...errorSummary(error), retrySeconds: wait / 1000 });
           await pause(wait, stopWaiting.signal);
         }

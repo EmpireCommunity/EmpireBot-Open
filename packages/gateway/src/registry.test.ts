@@ -100,6 +100,29 @@ describe('boot checks', () => {
       /is not a command/,
     ],
     [
+      'a fraction on an integer option',
+      () => boot(withCommand({ key: 'lab.open', public: true, options: [{ name: 'n', type: 'integer', minValue: 0.5 }] })),
+      /whole numbers/,
+    ],
+    [
+      'a name with an ASCII apostrophe',
+      () => boot(labManifest, bot, catalogsWith('pt-BR', (lab) => Object.assign(lab['commands'] as unknown as object, { name: "d'agua" }))),
+      /not a valid command name/,
+    ],
+    [
+      'two subcommands with the same name in one language',
+      () =>
+        boot(
+          labManifest,
+          bot,
+          catalogsWith('pt-BR', (lab) => {
+            const commands = lab['commands'] as unknown as Record<string, object>;
+            Object.assign(commands['lock'] as object, { name: 'echo' });
+          }),
+        ),
+      /same name/,
+    ],
+    [
       'a text missing in one language',
       () => boot(labManifest, bot, catalogsWith('pt-BR', (lab) => delete (lab['commands'] as never)['echo'])),
       /catalog pt-BR lacks lab\.commands\.echo\.description/,

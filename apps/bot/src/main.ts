@@ -1,6 +1,7 @@
 import {
   coreManifest,
   createLogger,
+  guardProcess,
   loadBotConfig,
   openApplicationDatabase,
   runProcess,
@@ -15,6 +16,7 @@ import { createTranslator, readCatalogs } from '@empirecommunity/bot-i18n';
 import { catalogTrees, installed } from './modules.js';
 import { interimPorts } from './ports.js';
 
+guardProcess('bot');
 await runProcess('bot', async () => {
   const config = loadBotConfig();
   const logger = createLogger('bot', config.logLevel);
@@ -52,3 +54,5 @@ await runProcess('bot', async () => {
     await pool.end();
   }
 });
+// Not left to the event loop: after a failed first connection the library goes on trying and would keep it alive.
+process.exit();

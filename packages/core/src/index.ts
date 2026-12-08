@@ -17,5 +17,12 @@ export type { HealthCheck, HealthServer } from './health.js';
 export { createLogger, errorSummary } from './logger.js';
 export type { LogFields, Logger } from './logger.js';
 export { coreManifest } from './manifest.js';
-export { connectionSettings, exitCodeFor, openApplicationDatabase, runProcess, shutdownSignal } from './runtime.js';
+export {
+  connectionSettings,
+  exitCodeFor,
+  guardProcess,
+  openApplicationDatabase,
+  runProcess,
+  shutdownSignal,
+} from './runtime.js';
 export { REDACTED, Secret } from './secret.js';

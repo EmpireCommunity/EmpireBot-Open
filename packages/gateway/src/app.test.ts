@@ -10,16 +10,27 @@ const ALLOWED = '100000000000000001';
 const STRANGER = '100000000000000009';
 
 /** The app with every client it creates kept, and `login` and the REST calls replaced. */
-function start(options: { login?: () => Promise<string>; allowedGuildIds?: string[] } = {}) {
+function start(
+  options: {
+    login?: (token?: string) => Promise<string>;
+    allowedGuildIds?: string[];
+    reachedShards?: boolean;
+    markMirrorStale?: () => Promise<void>;
+  } = {},
+) {
   const clients: Client[] = [];
   const given: ClientOptions[] = [];
   const login = vi.fn(options.login ?? (async () => 'ok'));
   const leave = vi.fn<(route: string) => Promise<void>>(async () => undefined);
-  const markMirrorStale = vi.fn(async () => undefined);
+  const markMirrorStale = vi.fn(options.markMirrorStale ?? (async () => undefined));
   const { logger, entries } = recordingLogger();
   const createClient: NonNullable<BotAppOptions['createClient']> = (clientOptions) => {
     const client = new Client(clientOptions);
-    client.login = login;
+    // The library makes its shards once Discord has said where to connect, before the first connection.
+    client.login = async (token) => {
+      if (options.reachedShards) setShards(client, Status.Connecting);
+      return login(token);
+    };
     Object.assign(client.rest, { delete: leave });
     clients.push(client);
     given.push(clientOptions);
@@ -117,6 +128,37 @@ describe('gateway lifecycle', () => {
     await connecting;
     await vi.advanceTimersByTimeAsync(60_000);
     expect(test.login).toHaveBeenCalledTimes(3);
+  });
+
+  // The library keeps a shard that failed its first connection trying by itself, destroyed client or not: a retry
+  // in the same process would add one more each time.
+  it('ends the process, to start clean, when the first gateway connection fails', async () => {
+    const test = start({ login: failing('ECONNRESET'), reachedShards: true });
+
+    await test.app.start();
+
+    const error = await test.app.fatal.catch((reason: unknown) => reason);
+    expect(error).toMatchObject({ code: 'ECONNRESET' });
+    expect(exitCodeFor(error)).toBe(1);
+    expect(test.clients).toHaveLength(1);
+  });
+
+  it('does not log in before the mirror is marked stale', async () => {
+    vi.useFakeTimers();
+    let failures = 2;
+    const markMirrorStale = async () => {
+      if (failures-- > 0) throw Object.assign(new Error(), { code: '57P01' });
+    };
+    const test = start({ markMirrorStale });
+
+    const connecting = test.app.start();
+    await vi.advanceTimersByTimeAsync(0);
+    expect(test.login).not.toHaveBeenCalled();
+    await vi.advanceTimersByTimeAsync(3000);
+    await connecting;
+
+    expect(test.markMirrorStale).toHaveBeenCalledTimes(3);
+    expect(test.login).toHaveBeenCalledOnce();
   });
 
   it.each([4004, 4010, 4011, 4012, 4013, 4014])('ends on close code %i, which never reconnects', async (code) => {

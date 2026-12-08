@@ -62,7 +62,7 @@ const OPTION_TYPES = {
 } as const;
 
 // Discord: lowercase where the script has a lowercase form, no spaces.
-const SLASH_NAME = /^[-_'\p{L}\p{N}\p{sc=Deva}\p{sc=Thai}]{1,32}$/u;
+const SLASH_NAME = /^[-_ʼ\p{L}\p{N}\p{sc=Deva}\p{sc=Thai}]{1,32}$/u;
 const MAX_PER_LEVEL = 25;
 const MAX_COMMAND_CHARACTERS = 8000;
 const MAX_PER_TYPE = {
@@ -210,13 +210,24 @@ function characters(node: Sized): number {
   return [...(node.options ?? []), ...(node.choices ?? [])].reduce((sum, child) => sum + characters(child), own);
 }
 
+type Named = Pick<OptionPayload, 'name' | 'name_localizations' | 'options'>;
+
+// Siblings must differ in every language a member can see them in.
+function checkNames(siblings: readonly Named[], where: string): void {
+  for (const names of [
+    siblings.map(({ name }) => name),
+    siblings.map((sibling) => sibling.name_localizations?.['pt-BR'] ?? sibling.name),
+  ]) {
+    if (new Set(names).size !== names.length) throw new Error(`two ${where} have the same name`);
+  }
+  for (const sibling of siblings) checkNames(sibling.options ?? [], `options of ${sibling.name}`);
+}
+
 function checkLimits(payloads: readonly CommandPayload[]): void {
   for (const [type, limit] of Object.entries(MAX_PER_TYPE)) {
     const ofType = payloads.filter((payload) => payload.type === Number(type));
     if (ofType.length > limit) throw new Error(`more than ${limit} commands of type ${type}`);
-    if (new Set(ofType.map(({ name }) => name)).size !== ofType.length) {
-      throw new Error(`two commands of type ${type} have the same name`);
-    }
+    checkNames(ofType, `commands of type ${type}`);
   }
   const tooLong = payloads.find((payload) => characters(payload) > MAX_COMMAND_CHARACTERS);
   if (tooLong) throw new Error(`command ${tooLong.name} exceeds ${MAX_COMMAND_CHARACTERS} characters`);

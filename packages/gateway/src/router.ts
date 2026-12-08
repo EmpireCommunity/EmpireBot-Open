@@ -125,7 +125,8 @@ async function sendChoices(exchange: Exchange, deps: RouterDependencies, choices
   const label = (choice: AutocompleteChoice) =>
     'label' in choice
       ? choice.label
-      : deps.translator.translate(exchange.locales.member, choice.labelKey, escapeParams(choice.params));
+      : deps.translator.translate(exchange.locales.member, choice.labelKey, choice.params);
+  // Choice names are plain text: nothing to escape.
   await interaction.respond(
     choices.slice(0, MAX_CHOICES).map((choice) => ({
       name: label(choice).slice(0, MAX_CHOICE),

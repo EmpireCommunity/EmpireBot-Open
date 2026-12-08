@@ -51,6 +51,31 @@ export function shutdownSignal(): Promise<void> {
   });
 }
 
+/**
+ * Ends the process on anything nobody caught, logging only the class and code of the error. Left to itself, Node prints
+ * the whole object, and a failed Discord request holds the interaction token in its URL.
+ */
+export function guardProcess(
+  processName: ProcessName,
+  {
+    destination,
+    source = process,
+    exit = (code: number) => process.exit(code),
+  }: {
+    readonly destination?: LogDestination;
+    readonly source?: NodeJS.EventEmitter;
+    readonly exit?: (code: number) => void;
+  } = {},
+): void {
+  const logger = createLogger(processName, 'info', destination);
+  const crash = (event: string) => (error: unknown) => {
+    logger.fatal(event, { error: errorSummary(error) });
+    exit(1);
+  };
+  source.on('unhandledRejection', crash('process.unhandled_rejection'));
+  source.on('uncaughtException', crash('process.uncaught_exception'));
+}
+
 /** 78 for what only a change of configuration can fix; 1 for everything else. */
 export function exitCodeFor(error: unknown): number {
   const isConfiguration =

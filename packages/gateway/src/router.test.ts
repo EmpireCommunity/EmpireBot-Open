@@ -284,6 +284,22 @@ describe('replies', () => {
     expect(data.content).toContain('\\[a](');
   });
 
+  // Every one of them, and the other forms that change how a line reads.
+  it.each([
+    ['two masked links', '[a](https://a.example) [b](https://b.example)', ['\\[a](', '\\[b](']],
+    ['a link behind a backslash', '\\[a](https://a.example)', ['\\\\\\[a](']],
+    ['a quote and a subtext line', '> q\n-# s', ['\\> q', '\\-# s']],
+  ])('escapes %s', async (_, text, expected) => {
+    const test = harness();
+    command(test, 'lab.echo').mockImplementation((context) =>
+      context.reply({ key: 'lab.said', params: { text: String(context.options['text']) }, public: true }),
+    );
+
+    await test.send(echo(text));
+
+    for (const part of expected) expect(test.texts()[0]).toContain(part);
+  });
+
   it('builds buttons with the id of the module, and refuses one it does not declare', async () => {
     const test = harness();
     const button = (action: string) => ({ action, shortId: 'a1', labelKey: 'lab.button' });
@@ -354,6 +370,45 @@ describe('replies', () => {
     expect(test.calls.map(({ body }) => body?.['type'])).toEqual([6]);
   });
 
+  // Everyone reads the message, so the language is the one of the server.
+  it.each<[string, string, number[]]>([
+    ['at once', 'press', [7]],
+    ['after the declared defer', 'tap', [6]],
+  ])('updates the message of a component %s, mentioning nobody', async (_, action, types) => {
+    const test = harness();
+    test.ports.resolveLocale.mockResolvedValue({ member: 'en', guild: 'pt-BR' });
+    vi.mocked(present(test.bot.components[action])).mockImplementation((context) =>
+      context.update({ key: 'errors.denied' }),
+    );
+
+    await test.send(button(`lab:v1:${action}:1`));
+
+    expect(test.calls.flatMap(({ body }) => (body?.['type'] === undefined ? [] : [body['type']]))).toEqual(types);
+    expect(test.texts()).toEqual([expect.stringMatching(/não tem permissão/)]);
+    expect(JSON.stringify(test.calls)).toContain('"allowed_mentions":{"parse":[]');
+  });
+
+  it('does not let a component update its message after replying', async () => {
+    const test = harness();
+    vi.mocked(present(test.bot.components['press'])).mockImplementation(async (context) => {
+      await context.reply({ key: 'lab.done' });
+      await context.update({ key: 'lab.done' });
+    });
+
+    await test.send(button('lab:v1:press:1'));
+
+    expect(test.texts()).toEqual(['done', expect.stringContaining('ref-1')]);
+  });
+
+  it('refuses a reply whose visibility is not the one that was deferred', async () => {
+    const test = harness();
+    command(test, 'lab.lock').mockImplementation((context) => context.reply({ key: 'lab.done' }));
+
+    await test.send(slash('lock'));
+
+    expect(test.texts()).toEqual([expect.stringContaining('ref-1')]);
+  });
+
   it('opens a modal as the first response', async () => {
     const test = harness();
     command(test, 'lab.form').mockImplementation((context) => context.showModal({ action: 'note', shortId: 'n1' }));
@@ -381,6 +436,17 @@ describe('autocomplete', () => {
     expect(choices(test)).toHaveLength(25);
     expect(choices(test)[0]?.name).toHaveLength(100);
     expect(test.ports.checkCooldown).not.toHaveBeenCalled();
+  });
+
+  it('sends a choice name as plain text, which Discord does not format', async () => {
+    const test = harness();
+    completer(test).mockImplementation((context) =>
+      context.respond([{ labelKey: 'lab.said', params: { text: 'my_item' }, value: 'a' }]),
+    );
+
+    await test.send(typing);
+
+    expect(choices(test)[0]?.name).toBe('said my_item');
   });
 
   it('answers a refusal with an empty list', async () => {

@@ -51,6 +51,10 @@ const optionSchema = z
     if (option.autocomplete && option.choices) refuse('choices and autocomplete exclude each other');
     if ((option.minLength ?? option.maxLength) !== undefined && !takesText) refuse('only a string has a length');
     if ((option.minValue ?? option.maxValue) !== undefined && !isNumeric) refuse('only a number has a range');
+    const bounds = [option.minValue, option.maxValue, ...(option.choices ?? [])];
+    if (option.type === 'integer' && bounds.some((value) => typeof value === 'number' && !Number.isInteger(value))) {
+      refuse('an integer takes whole numbers');
+    }
     const expected = takesText ? 'string' : 'number';
     if (option.choices?.some((choice) => typeof choice !== expected)) refuse(`choices must be of type ${expected}`);
   });

@@ -122,9 +122,15 @@ writes in the same transaction.
 ## Gateway connection
 
 - A refused token (401), or a close code that never reconnects (4004, 4010 to 4014), ends `bot` with **exit 78**, so
-  that the supervisor does not identify again and again. Any other failure to connect is retried inside the process
-  with a growing wait (5 s up to 5 min) while it stays up and unhealthy.
-- Before the login and after every new session (not a resume) `bot` marks the mirror of every server stale.
+  that the supervisor does not identify again and again.
+- While Discord cannot say where to connect (the REST request fails), `bot` retries inside the process with a growing
+  wait (5 s up to 5 min), staying up and unhealthy.
+- When the **first** gateway connection fails after that, `bot` ends with exit 1 and the supervisor starts it again with
+  its growing wait: the library keeps such a connection trying on its own, so a second attempt in the same process would
+  end with two sessions handling every interaction. Later disconnections are the library's to resume.
+- Before the login and after every new session (not a resume) `bot` marks the mirror of every server stale. A failure to
+  mark it is retried, and the first login waits for it.
+- Anything nobody caught ends the process, with only the class and code of the error in the log.
 
 ## Health
 

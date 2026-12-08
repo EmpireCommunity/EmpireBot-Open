@@ -1,9 +1,11 @@
+import { EventEmitter } from 'node:events';
+
 import { DatabaseRejectedError, ElevatedRoleError, waitForDatabase } from '@empirecommunity/bot-db';
 import { describe, expect, it, vi } from 'vitest';
 
 import { ConfigError } from './config/error.js';
 import { healthReport, startHealthServer } from './health.js';
-import { exitCodeFor, runProcess } from './runtime.js';
+import { exitCodeFor, guardProcess, runProcess } from './runtime.js';
 
 function failingPool(code: string, failures: number) {
   let calls = 0;
@@ -130,5 +132,22 @@ describe('health', () => {
     } finally {
       await server.close();
     }
+  });
+});
+
+describe('what nobody caught', () => {
+  // Node would print the whole object, and an error of Discord carries the interaction token in its URL.
+  it.each(['unhandledRejection', 'uncaughtException'])('ends the process on %s with only class and code', (event) => {
+    const source = new EventEmitter();
+    const lines: string[] = [];
+    const exit = vi.fn();
+    guardProcess('bot', { source, exit, destination: { write: (line: string) => void lines.push(line) } });
+    const url = 'https://discord.com/api/v10/interactions/1/synthetic-interaction-token/callback';
+
+    source.emit(event, Object.assign(new Error('refused'), { code: 10062, url, requestBody: { content: 'private' } }));
+
+    expect(exit).toHaveBeenCalledWith(1);
+    expect(lines.join('')).toContain('10062');
+    expect(lines.join('')).not.toMatch(/synthetic-interaction-token|private|refused/);
   });
 });

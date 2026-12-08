@@ -22,10 +22,15 @@ const STYLES = {
   danger: ButtonStyle.Danger,
 } as const;
 
+// The library's own masked link option escapes only the first link of a line, so every "[" is escaped here, after it
+// has doubled the backslashes already there. It leaves quotes and subtext alone, which start a line.
+const escape = (value: string | number) =>
+  escapeMarkdown(String(value), { heading: true, bulletedList: true, numberedList: true })
+    .replaceAll('[', '\\[')
+    .replace(/^(\s*)(>|-#)/gm, '$1\\$2');
+
 /** Parameters often come from members or outside sources, so all of them are escaped. */
 export function escapeParams(params: MessageParams = {}): Record<string, string> {
-  const escape = (value: string | number) =>
-    escapeMarkdown(String(value), { maskedLink: true, heading: true, bulletedList: true, numberedList: true });
   return Object.fromEntries(Object.entries(params).map(([name, value]) => [name, escape(value)]));
 }
 
