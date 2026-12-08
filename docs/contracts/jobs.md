@@ -87,7 +87,14 @@ switches, settings keys a module declares sensitive, and a change of the alert c
 - With no channel configured, or when posting fails, the `bot` sends the server owner a direct message and the setup
   diagnostics report it.
 - Alerts are part of the core, not a module: no switch turns them off. Ids and capability names only, no mentions.
-- A notice is deleted once handled, and at the latest after 7 days. Notices wait while the bot is offline.
+- Only the database trigger writes notices: no application role can insert one, so every alert reflects a change that
+  happened.
+- **Volume:** above a threshold of sensitive changes in one server (proposed: 10 in 10 minutes; host configuration,
+  never a panel or server setting), the `bot` posts **one summary per window** instead of one message per change: each
+  distinct capability, module and settings key once, with its count and the database role, and "see the audit log". The
+  same limit applies to the direct messages to the owner.
+- A notice is deleted once it is in a posted message, and at the latest after 7 days. Notices wait while the bot is
+  offline.
 
 ## Results
 
@@ -108,6 +115,7 @@ deleted 7 days after they end.
 - A producer cannot set `producer` or `created_at`, change a row's status, read another producer's rows or request a
   type it is not allowed. A switched-off producer's rows are rejected.
 - A change made directly with the `web` database role still produces a record and an alert.
+- Many changes in one window produce summaries, and a different sensitive change among them is still named.
 - An actor who lost the role between request and execution is rejected.
 - A target from another server is rejected.
 - Expired rows never run; the same idempotency key runs once; two executors never run one row.

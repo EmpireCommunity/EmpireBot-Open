@@ -79,7 +79,7 @@ Created by whoever operates the database (a Compose init script when self-hostin
 | Panel sessions and OAuth flows | delete, read of user and expiry (erase, purge) | read, write |
 | `action_request` | read, insert, update, delete | insert chosen columns, read own rows |
 | `audit_event` | insert (not `producer`, `at`), read | insert (not `producer`, `at`), read |
-| `change_notice` | insert, read, delete | insert only |
+| `change_notice` | read, delete (no insert) | none |
 | `guild_alert_channel` | read, write | read |
 | Blocks, outbox, privacy requests, tombstones | read, write | none |
 | Module tables with member data | per module | none, unless a panel page declares it |
@@ -88,14 +88,18 @@ Created by whoever operates the database (a Compose init script when self-hostin
 
 A trigger on `permission_grant`, `command_rule`, `guild_setting` and `guild_module` runs on every insert, update and
 delete. It writes an `audit_event` row (table, operation, server, key, old and new values; for settings, the module,
-revision and names of the changed keys) and a `change_notice`. An update that changes only the author column (an erase)
-writes neither. The record names the database role, not a person; the person is in the audit row the service writes in
-the same transaction.
+revision and names of the changed keys) and a `change_notice`. An update that changes nothing, or only the author column
+(an erase), writes neither. The record names the database role, not a person; the person is in the audit row the service
+writes in the same transaction.
 
 - The triggers belong to the owner role; the application roles cannot alter, disable or skip them, and none has
   `TRUNCATE`. They are part of the migration that creates each table.
-- The trigger function is **`SECURITY INVOKER`**, so `producer` is the database role that really made the change. It
-  uses schema-qualified names and a fixed `search_path` ending in `pg_temp`.
+- **Two trigger functions**, both with schema-qualified names and a fixed `search_path` ending in `pg_temp`.
+- The audit one is **`SECURITY INVOKER`**, so `producer` is the database role that really made the change.
+- The notice one is **`SECURITY DEFINER`**, so that no application role needs `INSERT` on `change_notice`. It records
+  `session_user` (the login role; `current_user` would be the owner) and refuses to run for any table other than the four
+  above. `REVOKE EXECUTE ... FROM PUBLIC`, with no grant to application roles: creating a trigger needs that right, so
+  none of them can attach the function to a table of its own.
 - The record is in the same transaction as the change: no record, no change.
 - When a whole server is deleted, its audit rows and notices are removed last.
 
@@ -118,8 +122,9 @@ and the database reachable; `web` only with the database reachable. Health outpu
   in a variable stops it.
 - Against a real PostgreSQL: each role is refused every operation outside the table above (`web` cannot read a module
   table or the jobs schema; neither role can update or delete audit rows directly or run DDL).
-- `web` cannot execute either `SECURITY DEFINER` function, write `producer`, disable a trigger, truncate, or read action
-  rows of another producer; a change made with raw SQL as `web` still creates the audit row naming `web`, also when a
+- `web` cannot execute any `SECURITY DEFINER` function, insert into `change_notice`, attach the notice function to a
+  table of its own (temporary included), write `producer`, disable a trigger, truncate, or read action rows of another
+  producer; a change made with raw SQL as `web` still creates the audit row naming `web`, also when a
   temporary table with the same name exists.
 - pg-boss runs, schedules and cleans with `empirebot_bot` rights only (to confirm at T-27).
 - A new table without an explicit grant is unreachable by both roles.

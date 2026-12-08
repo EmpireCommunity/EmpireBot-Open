@@ -72,7 +72,11 @@ server-wide ones from `@everyone` and the member's roles (`Administrator` means 
 
 **Dangerous permissions:** `Administrator`, `ManageGuild`, `ManageRoles`, `ManageChannels`, `ManageWebhooks`,
 `ManageGuildExpressions`, `KickMembers`, `BanMembers`, `ModerateMembers`, `ManageMessages`, `ManageNicknames`,
-`ManageThreads`, `ManageEvents`, `MentionEveryone`, `ViewAuditLog`, `MuteMembers`, `DeafenMembers`, `MoveMembers`.
+`ManageThreads`, `ManageEvents`, `MentionEveryone`, `ViewAuditLog`, `MuteMembers`, `DeafenMembers`, `MoveMembers`,
+`ViewCreatorMonetizationAnalytics`, `PinMessages`, `BypassSlowmode`.
+
+Rule: **every permission Discord marks as requiring two-factor is on this list** (the list holds more than those). It is
+checked again at each update of the Discord libraries, and a newly marked permission is added before the update merges.
 
 | How the role is given | Rule |
 |---|---|

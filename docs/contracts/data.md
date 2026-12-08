@@ -28,7 +28,7 @@ Access by role: [runtime.md](runtime.md).
 | `member_block` | user, reason, author, expiry | protects the server; while active; kept on erase and after leaving while active |
 | `permission_grant`, `command_rule` | role or channel, command or capability, effect, cooldown override | none |
 | `audit_event` | producer (database role), actor, action, target, outcome, reason, time | accountability; 1 year; pseudonymize on erase |
-| `change_notice` | table, key, server, time | alerts; deleted once handled, at most 7 days |
+| `change_notice` | table, key, server, database role, time | alerts; deleted once handled, at most 7 days |
 | `guild_alert_channel` | server, channel | none |
 | `action_request` | see [jobs.md](jobs.md) | execute and report; 7 days after the end |
 | `panel_session`, `oauth_flow` | hashes, user, times, two-factor flag | login; 7 days after expiry; delete |
