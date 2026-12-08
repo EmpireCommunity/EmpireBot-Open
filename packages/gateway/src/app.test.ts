@@ -191,7 +191,11 @@ describe('gateway lifecycle', () => {
     expect(test.markMirrorStale.mock.invocationCallOrder[0]).toBeLessThan(present(test.login.mock.invocationCallOrder[0]));
 
     test.current().emit(Events.ShardResume, 0, 1);
+    test.current().emit(Events.Raw, { t: 'RESUMED' }, 0);
     expect(test.markMirrorStale).toHaveBeenCalledTimes(1);
+    // At the start of the session: the library's own "shard ready" waits for the servers to arrive.
+    test.current().emit(Events.Raw, { t: 'READY' }, 0);
+    expect(test.markMirrorStale).toHaveBeenCalledTimes(2);
     test.current().emit(Events.ShardReady, 0, undefined);
     expect(test.markMirrorStale).toHaveBeenCalledTimes(2);
   });

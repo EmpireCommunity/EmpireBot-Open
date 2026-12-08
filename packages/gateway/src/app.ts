@@ -155,9 +155,12 @@ export function createBotApp(options: BotAppOptions): BotApp {
   const wire = (next: Client) => {
     next.on(Events.InteractionCreate, (interaction) => void router.handle(interaction));
     next.on(Events.GuildCreate, (guild) => void enforceAllowList([guild.id]));
+    // READY opens a new session; a resume does not send it. The library's "shard ready" comes only after the servers.
+    next.on(Events.Raw, (packet: { t?: string }) => {
+      if (packet.t === 'READY') void markStale();
+    });
     next.on(Events.ShardReady, (shardId) => {
       logger.info('gateway.ready', { shardId });
-      void markStale();
       void enforceAllowList([...next.guilds.cache.keys()]);
     });
     next.on(Events.ShardResume, (shardId) => logger.info('gateway.resumed', { shardId }));
