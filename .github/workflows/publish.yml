@@ -1,0 +1,122 @@
+name: Publish
+
+# Only a v* tag publishes. Contract: docs/contracts/packages.md, section 3.
+on:
+  push:
+    tags: ['v*']
+
+permissions:
+  contents: read
+
+concurrency:
+  group: publish
+  cancel-in-progress: false
+
+env:
+  # 'true' publishes nothing. Change it to 'false' only with the maintainer's OK, in a reviewed pull request.
+  DRY_RUN: 'true'
+
+jobs:
+  build:
+    name: Build and pack (no publish rights)
+    if: github.repository == 'EmpireCommunity/EmpireBot-Open'
+    runs-on: ubuntu-24.04
+    timeout-minutes: 20
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+          fetch-depth: 0
+      - uses: actions/setup-node@8fccf151e3ba8038c300f83b40c8fd1e94f9c5ce # v7.2.0
+        with:
+          node-version: '24'
+          package-manager-cache: false
+      - name: Guard the tag
+        run: node .github/scripts/release.mjs guard "$GITHUB_REF_NAME"
+      - run: corepack enable
+      - run: pnpm install --frozen-lockfile --ignore-scripts
+      - run: pnpm lint
+      - run: pnpm typecheck
+      - run: pnpm test
+      - run: pnpm build
+      - run: pnpm i18n:check
+      - name: Pack and check tarball contents
+        run: node .github/scripts/release.mjs pack "$RUNNER_TEMP/tarballs"
+      - uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
+        with:
+          name: tarballs
+          path: ${{ runner.temp }}/tarballs/*.tgz
+          if-no-files-found: error
+          retention-days: 1
+
+  publish:
+    name: Publish the packed tarballs
+    needs: build
+    # npm trusted publishing needs a GitHub-hosted runner.
+    runs-on: ubuntu-24.04
+    timeout-minutes: 10
+    environment: release
+    # The OIDC token is the only credential. No checkout and no install: no repository code runs here.
+    permissions:
+      id-token: write
+    steps:
+      - uses: actions/setup-node@8fccf151e3ba8038c300f83b40c8fd1e94f9c5ce # v7.2.0
+        with:
+          node-version: '24'
+          package-manager-cache: false
+      - uses: actions/download-artifact@9000827ccba6bdab643e8b6fd33ac0654aef8333 # v8.0.2
+        with:
+          name: tarballs
+          path: tarballs
+      - name: Check, compare with the registry and publish
+        env:
+          REGISTRY: https://registry.npmjs.org/
+        run: |
+          set -euo pipefail
+          shopt -s nullglob
+          # Trusted publishing needs npm 11.5.1 or later.
+          printf '11.5.1\n%s\n' "$(npm --version)" | sort -V -C || { echo "npm is older than 11.5.1"; exit 1; }
+          version="${GITHUB_REF_NAME#v}"
+          dist_tag=latest
+          if [[ "$version" == *-* ]]; then dist_tag=next; fi
+
+          files=(tarballs/*.tgz)
+          (( ${#files[@]} > 0 )) || { echo "no tarball to publish"; exit 1; }
+
+          # First pass: every tarball is checked before any of them is published.
+          pending=()
+          for file in "${files[@]}"; do
+            manifest="$(tar -xzOf "$file" package/package.json)"
+            jq -e --arg version "$version" --arg registry "$REGISTRY" '
+              (.name | startswith("@empirecommunity/"))
+              and .version == $version
+              and .publishConfig == {registry: $registry, access: "public"}
+              and ([(.scripts // {}) | keys[] | select(test("^(preinstall|install|postinstall)$"))] | length == 0)
+            ' <<<"$manifest" >/dev/null || { echo "refused: $file"; exit 1; }
+            name="$(jq -r .name <<<"$manifest")"
+            local_integrity="sha512-$(openssl dgst -sha512 -binary "$file" | base64 -w0)"
+            if published="$(npm view "$name@$version" dist.integrity --registry="$REGISTRY" 2>view.err)"; then
+              if [[ -z "$published" ]]; then
+                pending+=("$file")
+              elif [[ "$published" == "$local_integrity" ]]; then
+                echo "skip $name@$version: already published with the same content"
+              else
+                echo "refused: $name@$version is already published with different content"
+                exit 1
+              fi
+            elif grep -q 'E404' view.err; then
+              pending+=("$file")
+            else
+              cat view.err
+              exit 1
+            fi
+          done
+
+          flags=(--ignore-scripts --provenance --access public --registry="$REGISTRY" --tag "$dist_tag")
+          if [[ "$DRY_RUN" != 'false' ]]; then
+            echo "DRY RUN: nothing is published"
+            flags+=(--dry-run)
+          fi
+          for file in "${pending[@]}"; do
+            npm publish "./$file" "${flags[@]}"
+          done

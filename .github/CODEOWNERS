@@ -1,0 +1,14 @@
+# Contributions are untrusted code: the project owner reviews every change (docs/contracts/packages.md, section 3).
+* @Or4cu1o
+
+# Supply chain and database paths, listed so they stay covered if the line above ever changes.
+/.github/ @Or4cu1o
+migrations/ @Or4cu1o
+package.json @Or4cu1o
+pnpm-lock.yaml @Or4cu1o
+pnpm-workspace.yaml @Or4cu1o
+.npmrc @Or4cu1o
+.pnpmfile.* @Or4cu1o
+Dockerfile @Or4cu1o
+.dockerignore @Or4cu1o
+compose*.y*ml @Or4cu1o

@@ -1,0 +1,44 @@
+# Dependabot: built into GitHub, so no third-party app gets write access to the repository.
+# The cooldown delays version updates only; security updates are not delayed. Nothing is merged automatically.
+version: 2
+updates:
+  - package-ecosystem: npm # pnpm uses this value
+    directory: /
+    schedule:
+      interval: weekly
+    cooldown:
+      default-days: 7
+      semver-major-days: 14
+    ignore:
+      # Node types follow the Node major of the project.
+      - dependency-name: '@types/node'
+        update-types: ['version-update:semver-major']
+
+  - package-ecosystem: github-actions # keeps the commit SHA pin and its version comment
+    directory: /
+    schedule:
+      interval: weekly
+    cooldown:
+      default-days: 7
+
+  - package-ecosystem: docker
+    directory: /
+    schedule:
+      interval: weekly
+    cooldown:
+      default-days: 7
+    ignore:
+      # A new Node major is a project decision.
+      - dependency-name: node
+        update-types: ['version-update:semver-major']
+
+  - package-ecosystem: docker-compose
+    directory: /
+    schedule:
+      interval: weekly
+    cooldown:
+      default-days: 7
+    ignore:
+      # A new PostgreSQL major needs a data upgrade by whoever hosts it.
+      - dependency-name: postgres
+        update-types: ['version-update:semver-major']
