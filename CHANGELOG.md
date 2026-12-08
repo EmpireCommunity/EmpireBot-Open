@@ -8,6 +8,7 @@ All notable changes to this project are documented here. The format follows
 
 ### Added
 
+- Phase 0 contracts approved by the maintainers on 2026-12-08; statuses updated.
 - Docs aligned with the decisions: ADR-0001 and project structure for shared code published as packages, libraries and
   the full gateway intents list; data rules now cover case evidence, suggestions and quotes.
 - Contract of the shared packages, publication on npm and composition (`docs/contracts/packages.md`).

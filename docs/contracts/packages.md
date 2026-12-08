@@ -1,6 +1,6 @@
 # Contract: packages, publication and composition (T-21)
 
-Status: **proposed** until the maintainers approve; reviewed for security before code. Risk: High (supply chain).
+Status: **approved** by the maintainers on 2026-12-08; reviewed for security before code. Risk: High (supply chain).
 Decisions: OD-19 (shared code ships as packages), OD-30 (standing OK to publish from a protected tag), OD-32
 (**npmjs.com**, trusted publishing), OD-38 (release age), OD-39 (required review, tags), OD-40 (license, no local
 patching), OD-29 (plan and supply chain controls), OD-6 (stack), OD-7 (two languages).

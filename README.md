@@ -9,8 +9,8 @@ Licensed under GPL-3.0.
 ## Status
 
 **Planning. There is no code yet.** This repository currently holds the project rules, the feature catalog, the
-business rules, the first architecture decision and the proposed contracts. Nothing here can be installed or run. The development plan and
-roadmap are in [docs/plan.md](docs/plan.md).
+business rules, the first architecture decision and the phase 0 contracts, approved by the maintainers on 2026-12-08.
+Nothing here can be installed or run. The development plan and roadmap are in [docs/plan.md](docs/plan.md).
 
 ## What it will do
 

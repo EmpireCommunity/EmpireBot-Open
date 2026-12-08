@@ -1,9 +1,9 @@
 # Contracts
 
-Written before the code of every High-risk area. All are **proposed** until their threat model has no open Critical or
-Major finding and the maintainers approve. The phase 0 contracts, packages included, were reviewed for security before
-code. Threat models are not kept in this repository. `OD-n` and `D-n` refer to
-the maintainers' decision log.
+Written before the code of every High-risk area. A contract is **proposed** until its threat model has no open Critical
+or Major finding and the maintainers approve. The phase 0 contracts listed below, packages included, were reviewed for
+security before code and **approved by the maintainers on 2026-12-08**. Threat models are not kept in this repository.
+`OD-n` and `D-n` refer to the maintainers' decision log.
 
 | Contract | Subject | Task | Sensitive surfaces |
 |---|---|---|---|

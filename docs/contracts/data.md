@@ -1,6 +1,6 @@
 # Contract: data v1 and "my data" (T-22)
 
-Status: **proposed** until the maintainers approve; reviewed for security before code. Risk: High (personal data,
+Status: **approved** by the maintainers on 2026-12-08; reviewed for security before code. Risk: High (personal data,
 deletion). Decisions: OD-7, OD-23 with D22 (deletion covers backups) and D42 (retention), OD-24 (retention values), OD-35
 (two-factor record), OD-36 (change records), OD-37 (case history after erase or leaving), OD-43 (case retention
 and evidence), OD-44 (backup retention), F-123.

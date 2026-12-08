@@ -1,6 +1,6 @@
 # Contract: panel API and session (T-22)
 
-Status: **proposed** until the maintainers approve; reviewed for security before code.
+Status: **approved** by the maintainers on 2026-12-08; reviewed for security before code.
 Risk: High (authentication, sessions,
 staff powers).
 Decisions: OD-23 with D6 (edge access in front of the panel) and D36 (staff two-factor), OD-35, OD-40, feature F-121.

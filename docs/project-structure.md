@@ -1,6 +1,6 @@
 # Project structure
 
-Status: **proposed**, set out in the [contracts](contracts/README.md). Today the repository has only docs and project
+Status: follows the [contracts](contracts/README.md), approved by the maintainers on 2026-12-08. Today the repository has only docs and project
 files; the folders marked "planned" do not exist yet. Stack and reasons: [ADR-0001](adr/0001-architecture-and-stack.md).
 
 ## Layout

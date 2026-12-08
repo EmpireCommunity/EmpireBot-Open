@@ -1,6 +1,6 @@
 # Contract: jobs and Discord actions (T-22)
 
-Status: **proposed** until the maintainers approve; reviewed for security before code. Risk: High (staff powers, bot
+Status: **approved** by the maintainers on 2026-12-08; reviewed for security before code. Risk: High (staff powers, bot
 output). Decisions: OD-6 (PostgreSQL, no Redis), OD-19, OD-25, OD-35 (recent two-factor), OD-36 (change records and
 alerts). Discord facts checked 2026-12-08 with the `discord-dev` plugin
 (including its "one token, several processes" blueprint).
@@ -89,7 +89,7 @@ switches, settings keys a module declares sensitive, and a change of the alert c
 - Alerts are part of the core, not a module: no switch turns them off. Ids and capability names only, no mentions.
 - Only the database trigger writes notices: no application role can insert one, so every alert reflects a change that
   happened.
-- **Volume:** above a threshold of sensitive changes in one server (proposed: 10 in 10 minutes; host configuration,
+- **Volume:** above a threshold of sensitive changes in one server (default: 10 in 10 minutes; host configuration,
   never a panel or server setting), the `bot` posts **one summary per window** instead of one message per change: each
   distinct capability, module and settings key once, with its count and the database role, and "see the audit log". The
   same limit applies to the direct messages to the owner.

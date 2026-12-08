@@ -1,6 +1,6 @@
 # Contract: staff permission model (T-22)
 
-Status: **proposed** until the maintainers approve; reviewed for security before code.
+Status: **approved** by the maintainers on 2026-12-08; reviewed for security before code.
 Risk: High (authorization, staff powers).
 Decisions: OD-1, OD-5, OD-23 with D36 (staff need Discord two-factor), OD-25 (the bot never holds `Administrator`),
 OD-35 (recent two-factor for sensitive actions), OD-40 (roles checked from the bot's mirror).
