@@ -8,8 +8,20 @@ All notable changes to this project are documented here. The format follows
 
 ### Added
 
+- Phase 0 contracts approved by the maintainers on 2026-12-08; statuses updated.
+- Docs aligned with the decisions: ADR-0001 and project structure for shared code published as packages, libraries and
+  the full gateway intents list; data rules now cover case evidence, suggestions and quotes.
+- Contract of the shared packages, publication on npm and composition (`docs/contracts/packages.md`).
+- Phase 0 contracts (`docs/contracts/`): modules, staff permissions, data and "my data", jobs and Discord actions,
+  panel API and session, configuration, secrets and database roles.
+- Security review applied to those contracts: checks on what a granted role carries, recent two-factor for sensitive
+  actions, freshness of the role mirror for panel reads, database-recorded changes with staff alerts, row-level security
+  between processes, provenance requirements for consumers, and requirements for the moderation and roles contracts.
 - Plan and roadmap (`docs/plan.md`).
 - Required Claude Code plugin `discord-dev` (project settings, marketplace, rules in `AGENTS.md`).
 - Initial documentation: README, rules for humans and agents, security policy, contributing guide, feature catalog,
   business rules, architecture decision record and project structure.
+- Maintainer decisions applied: default anti-nuke limit; the case link never extends case retention and evidence is
+  removed on deletion; backup retention is host configuration, with deletion records kept longer than it; Amino removed
+  from the network alerts.
 - GPL-3.0 license.

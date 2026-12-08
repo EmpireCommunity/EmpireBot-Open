@@ -2,7 +2,8 @@
 
 Rules for any human or agent working in this repository. Status: planning, no application code. Product docs:
 [features](docs/features.md), [business rules](docs/business-rules.md), architecture decision
-[ADR-0001](docs/adr/0001-architecture-and-stack.md), [project structure](docs/project-structure.md).
+[ADR-0001](docs/adr/0001-architecture-and-stack.md), [project structure](docs/project-structure.md),
+[contracts](docs/contracts/README.md) and [plan](docs/plan.md).
 
 EmpireBot-Open is public (GPL-3.0) and generic: it must read as a standalone project that anyone can host. Do not put
 deployment details of any particular community in this repository (hostnames, IPs, internal paths, staff names).
@@ -58,7 +59,9 @@ High and tell the maintainer.
 ## Stack
 
 Decided in [ADR-0001](docs/adr/0001-architecture-and-stack.md): TypeScript (strict) on Node 24 LTS, discord.js 14,
-PostgreSQL, pnpm. Two processes: bot and web. Until the scaffold task starts: **no `package.json`, no lockfile, no
+PostgreSQL, pnpm. Two processes: bot and web. Shared code is published as packages that other projects depend on, so a
+breaking change follows the versioning rules of the [packages contract](docs/contracts/packages.md). Until the scaffold
+task starts: **no `package.json`, no lockfile, no
 application code, no CI, no Dockerfile.**
 
 When the scaffold exists:
@@ -90,7 +93,8 @@ When the scaffold exists:
 - Behavior of Discord's API, gateway intents, permissions, rate limits and component limits must be checked in the official
   documentation (or Context7 for discord.js) before assuming it from memory. Cite the page in the pull request when it
   decides a design.
-- Ask for the minimum gateway intents and permissions; privileged intents only for the modules that need them.
+- Ask for the minimum gateway intents and permissions; privileged intents only for the modules that need them. Only
+  `bot` holds the bot token.
 
 ## Claude Code plugins
 

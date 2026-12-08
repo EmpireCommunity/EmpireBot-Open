@@ -1,0 +1,106 @@
+# Contract: data v1 and "my data" (T-22)
+
+Status: **approved** by the maintainers on 2026-12-08; reviewed for security before code. Risk: High (personal data,
+deletion). Decisions: OD-7, OD-23 with D22 (deletion covers backups) and D42 (retention), OD-24 (retention values), OD-35
+(two-factor record), OD-36 (change records), OD-37 (case history after erase or leaving), OD-43 (case retention
+and evidence), OD-44 (backup retention), F-123.
+Access by role: [runtime.md](runtime.md).
+
+## Rules for every table
+
+- Carries `guild_id` when the data belongs to a server, and **every query filters by it**. One server's data is never
+  visible to another.
+- Discord ids are `bigint` in the database and strings in TypeScript.
+- Store only what a feature needs. No message content, e-mail or IP address in any F0 table; no member names except
+  those listed below.
+- A table that refers to a person declares it in a module data declaration (purpose, retention, deletion). A CI test
+  reads the schema and fails on an undeclared user column.
+
+## Tables of F0
+
+| Table | Main fields | Personal data: purpose, retention, on erase |
+|---|---|---|
+| `guild` | id, name, owner id, joined, left, purge after | owner id: authorization; deleted with the server |
+| `guild_module`, `guild_setting` | module, enabled, JSON with schema version and `revision` (server language under `core`), updated by | updated by: accountability; anonymize |
+| `guild_role`, `guild_channel`, `guild_sync` | names, positions, permissions, role overwrites of channels (member overwrites are not mirrored), flags, sync state, heartbeat, last time fresh | none. Channels flagged as obfuscated are kept as hidden, never by name |
+| `member`, `member_role` | user, locale, gender, joined, left, roles | authorization, language; 30 days after leaving (configurable); delete |
+| `staff_profile` | user, display name (only holders of a panel capability) | panel readability; removed with the capability; delete |
+| `staff_verification` | user, verified at (one row per person, not per server) | authorization of sensitive actions; deleted 30 days after verification; delete |
+| `member_block` | user, reason, author, expiry | protects the server; while active; kept on erase and after leaving while active |
+| `permission_grant`, `command_rule` | role or channel, command or capability, effect, cooldown override | none |
+| `audit_event` | producer (database role), actor, action, target, outcome, reason, time | accountability; 1 year; pseudonymize on erase |
+| `change_notice` | table, key, server, database role, time | alerts; deleted once handled, at most 7 days |
+| `guild_alert_channel` | server, channel | none |
+| `action_request` | see [jobs.md](jobs.md) | execute and report; 7 days after the end |
+| `panel_session`, `oauth_flow` | hashes, user, times, two-factor flag | login; 7 days after expiry; delete |
+| `outbox_event`, jobs | ids and event data | delivery; 7 days after completion |
+| `privacy_request` | user, kind, status, times | proof of handling; 1 year; kept |
+| `deletion_tombstone` | server, user, scope, time | reapply deletions after a restore; longer than the oldest restorable backup (host configuration, default 45 days) |
+
+Technical logs hold no personal data and are rotated; whether by age or by size is host configuration. Module tables
+arrive with their modules (cases and message log: their own contracts; message log default 7 days, configurable).
+
+## Data hooks
+
+```ts
+data: {
+  fields: [{ table, column, purpose, retention, onErase: 'delete' | 'anonymize' | 'keep', keepReason?, keepFor? }],
+  export(ctx, { guildId, userId }): ExportSection[],
+  erase(ctx, { guildId, userId }, tx): EraseReport,
+  purge(ctx, now, tx): PurgeReport,
+  eraseGuild(ctx, guildId, tx): void,
+}
+```
+
+All hooks are **idempotent**, take the clock as an argument and run for every installed module, enabled or not. Erase
+hooks build their filter with **one shared helper** that never builds one without `user_id`, nor without `guild_id` for a
+table that has it.
+
+## "My data"
+
+| Step | Rule |
+|---|---|
+| Who | only the member about their own data, in the server where it is stored; staff cannot request it for someone else |
+| Export | JSON with one section per module, delivered only to the requester (ephemeral, or DM if too slow or large). Other people's ids and text are left out. Rate limited per member and server |
+| Erase | confirmation by the same member with a short expiry, then one job running every `erase` hook |
+| Kept | the moderation case history keeps its link to the person (see below); ledger entries keep their numbers and lose the link; a bot block stays while active |
+| Mirror | preferences are deleted; the id and roles of someone still in the server are mirrored again, as authorization needs them |
+| Audit | rows are pseudonymized with a keyed hash |
+| Record | a `privacy_request` and a tombstone; partial failure keeps the request open and retries |
+
+**Case history (OD-37):** after an erase or after leaving, moderation cases keep the link to the person for **1 year**
+(default, configurable; legitimate interest, so that leaving or erasing does not reset the history), or until an active
+punishment ends if that is later. This **never extends the normal retention of a case**: a case
+that reaches the end of its own retention earlier is removed then (OD-43). Only the history is kept (number, type,
+reason, author, dates): attached evidence is removed at the erase unless a punishment is active. The erase and the leave purge set when the link ends;
+the purge removes it then. Coming back cancels the timer started by leaving, not one started by an erase. A host states
+this in its privacy policy.
+
+**Leaving a server:** data is purged after the grace period (default 30 days), except the case history and an active
+block. **Bot removed:** after the same period **all data of the server is deleted, `audit_event` and case history
+included**; coming back cancels it.
+
+**Backups:** their retention is host configuration, and the host states in its privacy policy within how long erased
+data is gone from every copy, counting every layer (for example a server image that contains a dump). A tombstone inside
+the database would be lost by restoring an older backup, so the operator exports tombstones apart from the backups, keeps
+them longer than that period, and the restore procedure reapplies them before the bot starts.
+
+## Sensitive surfaces (T-23)
+
+| Id | Surface |
+|---|---|
+| DT-1 | Export: whose data goes into the file and who receives it |
+| DT-2 | Erase and purge: irreversible deletion, scope and server isolation |
+| DT-3 | Evading a block or punishment through erase or leaving |
+| DT-4 | Backups, restore and tombstones |
+| DT-5 | Migrations that delete or rewrite personal data |
+
+## Test plan (risk paths)
+
+- Export holds the requester's data only, in that server only.
+- Erase twice gives the same result, runs for disabled modules and keeps exactly what the table above keeps.
+- Case link: kept at 1 year minus a day, removed after it, kept while a punishment is active; deleting a server leaves
+  no row of it, audit included.
+- Purge boundaries with an injected clock; nothing of another server is touched.
+- Restore an older backup, reapply tombstones: the erased data is gone again.
+- Schema test fails on a user column without a declaration. End to end: export, then erase.
