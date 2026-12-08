@@ -5,7 +5,7 @@ Risk: High (permissions, bot output,
 personal data). Decisions: OD-1 (every feature group is a module), OD-5, OD-7, OD-13, OD-17 (message content only where
 needed), OD-19 (modules compose through packages), OD-35 (recent two-factor), OD-40 (servers outside the allow list). Discord facts checked 2026-12-08 with the `discord-dev` plugin.
 
-Sections changed for the module system are **proposed**, not approved yet ([README](README.md)).
+Sections changed for the module system are **proposed** until their security review ([README](README.md)).
 
 ## Manifest
 

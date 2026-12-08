@@ -6,7 +6,7 @@ Decisions: OD-6 (PostgreSQL, no Redis, `bot` and `web`), OD-31 (roles, databases
 the database is created), OD-34 (one database per application), OD-36 (change records), D8 (separate development
 application).
 
-Sections changed for the module system are **proposed**, not approved yet ([README](README.md)).
+Sections changed for the module system are **proposed** until their security review ([README](README.md)).
 
 ## Configuration
 
@@ -82,7 +82,7 @@ Created by whoever operates the database (a Compose init script when self-hostin
 - Those two functions: `REVOKE EXECUTE ... FROM PUBLIC` (PostgreSQL grants it by default), then `EXECUTE` for `bot` only;
   fixed `search_path` ending in `pg_temp`; schema-qualified names; they validate their arguments
   ([below](#audit-functions)).
-- `action_request` has **row-level security**: `bot` sees every row; `web` selects and inserts only rows whose `producer`
+- `action_request` (not in F0: [jobs.md](jobs.md#action_request)) has **row-level security**, created with it: `bot` sees every row; `web` selects and inserts only rows whose `producer`
   is itself; a downstream executor also selects and updates the rows targeted at it. A downstream migration series adds
   the grants and policies of its own role.
 - A downstream process gets its own role with the same rules (`empirebot_<host>`).

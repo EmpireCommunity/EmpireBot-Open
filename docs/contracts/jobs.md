@@ -5,7 +5,7 @@ output). Decisions: OD-6 (PostgreSQL, no Redis), OD-19, OD-25, OD-35 (recent two
 alerts). Discord facts checked 2026-12-08 with the `discord-dev` plugin
 (including its "one token, several processes" blueprint).
 
-Sections changed for the module system are **proposed**, not approved yet ([README](README.md)).
+Sections changed for the module system are **proposed** until their security review ([README](README.md)).
 
 ## Rule
 

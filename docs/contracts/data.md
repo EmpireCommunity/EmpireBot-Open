@@ -6,7 +6,7 @@ deletion). Decisions: OD-7, OD-23 with D22 (deletion covers backups) and D42 (re
 and evidence), OD-44 (backup retention), F-123.
 Access by role: [runtime.md](runtime.md).
 
-Sections changed for the module system are **proposed**, not approved yet ([README](README.md)).
+Sections changed for the module system are **proposed** until their security review ([README](README.md)).
 
 ## Rules for every table
 
@@ -25,7 +25,7 @@ Sections changed for the module system are **proposed**, not approved yet ([READ
 | `guild` | id, name, owner id, joined, left, purge after | owner id: authorization; deleted with the server |
 | `guild_module`, `guild_setting` | module, enabled, JSON with schema version and `revision` (server language under `core`), updated by | updated by: accountability; anonymize |
 | `guild_role`, `guild_channel`, `guild_sync` | names, positions, permissions, role overwrites of channels (member overwrites are not mirrored), flags, sync state, heartbeat, last time fresh | none. Channels flagged as obfuscated are kept as hidden, never by name |
-| `member`, `member_role` | user, locale, gender, joined, left, roles | authorization, language; 30 days after leaving (configurable); delete |
+| `member`, `member_role` | user, locale, gender, joined, left, roles | authorization, language; 30 days after leaving (host configuration); delete |
 | `staff_profile` | user, display name (only holders of a panel capability) | panel readability; removed with the capability; delete |
 | `staff_verification` | user, verified at (one row per person, not per server) | authorization of sensitive actions; deleted 30 days after verification; delete |
 | `member_block` | user, reason, author, expiry | protects the server; while active; kept on erase and after leaving while active |
@@ -34,7 +34,7 @@ Sections changed for the module system are **proposed**, not approved yet ([READ
 | `audit_event` | producer (database role), actor, action, target, outcome, reason, time | accountability; 1 year; pseudonymize on erase |
 | `change_notice` | table, key, server, database role, time | alerts; deleted once handled, at most 7 days |
 | `guild_alert_channel` | server, channel | none |
-| `action_request` | see [jobs.md](jobs.md) | execute and report; 7 days after the end |
+| `action_request` | created with the first action type, not in F0 ([jobs.md](jobs.md#action_request)) | execute and report; 7 days after the end |
 | `panel_session`, `oauth_flow` | hashes, user, times, two-factor flag | login; 7 days after expiry; delete |
 | `outbox_event`, jobs | ids and event data (jobs: [ids only](jobs.md#pg-boss-queues)) | delivery; 7 days after completion |
 | `privacy_request` | user, server, kind, status (`awaiting_confirmation`, `pending`, `done`, `expired`), times | proof of handling; 1 year; kept |

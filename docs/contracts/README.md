@@ -19,7 +19,8 @@ A change to a contract is announced to those who build on it and states the migr
 
 ## Changes proposed for the module system (T-28)
 
-**Proposed**, not approved yet: they need a security review and the maintainers' approval before code.
+The maintainers accepted the product choices behind them on 2026-12-08 (OD-54). The text stays **proposed** until
+its security review; no code before that.
 
 | Change | Contracts | Builders affected and migration path |
 |---|---|---|

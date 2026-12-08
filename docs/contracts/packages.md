@@ -6,7 +6,7 @@ Decisions: OD-19 (shared code ships as packages), OD-30 (standing OK to publish 
 patching), OD-29 (plan and supply chain controls), OD-6 (stack), OD-7 (two languages), OD-53 (module subpaths made
 explicit; Changesets and package changelogs before the first publication).
 
-Sections changed for the module system are **proposed**, not approved yet ([README](README.md)).
+Sections changed for the module system are **proposed** until their security review ([README](README.md)).
 
 **Registry: npmjs.com**, scope `@empirecommunity`, public packages. Installing them needs no account and no token.
 
@@ -136,7 +136,8 @@ reserved. Plural categories come from `Intl.PluralRules` (no library) and the pa
 
 Lookup: the member's gender form, then the neutral one. A reply uses the invoking member's gender unless the module
 names another. The member's language is their own choice, else their Discord client language when it is one of ours,
-else the server's.
+else the server's. The gender a member can choose is feminine, masculine or none; none is the default and gets
+the neutral form.
 
 ## 8. Guard: this repository stays self-contained
 

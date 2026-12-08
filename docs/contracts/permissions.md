@@ -6,7 +6,7 @@ Decisions: OD-1, OD-5, OD-23 with D36 (staff need Discord two-factor), OD-25 (th
 OD-35 (recent two-factor for sensitive actions), OD-40 (roles checked from the bot's mirror).
 Features F-009, F-117, F-121. Discord hierarchy and interaction fields checked 2026-12-08 with the `discord-dev` plugin.
 
-Sections changed for the module system are **proposed**, not approved yet ([README](README.md)).
+Sections changed for the module system are **proposed** until their security review ([README](README.md)).
 
 ## Actor and capability
 
