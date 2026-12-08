@@ -6,5 +6,7 @@ packages:
 strictDepBuilds: true
 allowBuilds: {}
 
-# The release age stays at the pnpm default (24 h). Strict: never fall back to a younger version.
+# Release age of 24 h, written out so that no default or global setting changes it. Strict: never fall back to a
+# younger version.
+minimumReleaseAge: 1440
 minimumReleaseAgeStrict: true

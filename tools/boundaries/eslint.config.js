@@ -3,7 +3,8 @@ import tseslint from 'typescript-eslint';
 
 import boundaries from './plugin.js';
 
-export default [
+/** @type {import('eslint').Linter.Config[]} */
+const config = [
   { ignores: ['**/dist/**', '**/node_modules/**'] },
   {
     files: ['{apps,packages}/**/*.{js,mjs,cjs,ts,mts,cts,tsx,jsx}'],
@@ -12,3 +13,5 @@ export default [
     rules: { 'boundaries/imports': 'error', 'boundaries/described-disable': 'error' },
   },
 ];
+
+export default config;

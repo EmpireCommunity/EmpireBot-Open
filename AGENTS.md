@@ -70,9 +70,12 @@ Run these for what you changed: `pnpm lint`, `pnpm typecheck`, `pnpm test`, `pnp
   scripts of our own. The 24 h release age is not waived here.
 - TypeScript `strict` on, no `any` without a comment explaining why: the only way is
   `// eslint-disable-next-line @typescript-eslint/no-explicit-any -- reason`, and lint refuses a directive without one.
-- TypeScript stays on 6.x while typescript-eslint does not support 7.
+- TypeScript stays on 6.0.x while typescript-eslint does not support anything newer.
 - Package boundaries are enforced by `pnpm lint` and cannot be switched off by a comment. The graph is in
   `tools/boundaries/graph.js` and changes only together with the [packages contract](docs/contracts/packages.md).
+  In `apps/` and `packages/` code is loaded by `import` only: no `require`, `node:module` or `import.meta.resolve`.
+- `pnpm lint` also refuses overrides, patches, pnpmfiles, local or URL sources and any `pnpm-workspace.yaml` setting
+  outside the reviewed list in `tools/boundaries/check-pnpm.js`.
 - Database changes are migrations, never manual edits. Migrations are reviewed as High risk.
 - Source files stay under about 800 lines; tests live next to the code they cover.
 

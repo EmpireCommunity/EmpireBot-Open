@@ -3,6 +3,10 @@ import { ALLOWED, OWN_SCOPE, PACKAGE_PREFIX } from './graph.js';
 const DEPENDENCY_FIELDS = ['dependencies', 'devDependencies', 'peerDependencies', 'optionalDependencies'];
 const LIFECYCLE_SCRIPTS = ['preinstall', 'install', 'postinstall', 'prepare', 'prepublish', 'prepublishOnly'];
 const REGISTRY = 'https://registry.npmjs.org/';
+// corepack checks the hash of the pnpm it downloads only when the pin carries it.
+const PINNED_PNPM = /^pnpm@\d+\.\d+\.\d+\+sha512\.[0-9a-f]{128}$/;
+// Fields that rewrite what gets installed.
+const REWRITE_FIELDS = ['pnpm', 'resolutions', 'overrides', 'patchedDependencies', 'packageExtensions'];
 
 /**
  * @param {string} area "root", "apps" or "packages"
@@ -15,7 +19,7 @@ function checkDependency(area, folder, name, range) {
     // A registry range has neither ":" nor "/": this refuses git, file, link, URL and alias specifiers.
     return /[:/]/.test(range) ? `${name}: "${range}" is not a registry version` : null;
   }
-  if (!/^workspace:[*^~]$/.test(range)) return `${name}: our packages use the workspace protocol only`;
+  if (range !== 'workspace:*') return `${name}: our packages are referenced with "workspace:*" only`;
   const target = name.slice(PACKAGE_PREFIX.length);
   if (!name.startsWith(PACKAGE_PREFIX) || !ALLOWED.has(target)) return `${name}: not a package of this workspace`;
   if (area === 'packages' && !ALLOWED.get(folder)?.includes(target)) {
@@ -41,7 +45,9 @@ function checkPublishable(folder, manifest) {
 /** @param {string} area @param {string} folder @param {Record<string, any>} manifest */
 function checkShape(area, folder, manifest) {
   if (area === 'packages') return checkPublishable(folder, manifest);
-  return manifest.private === true ? [] : ['apps and the root are never published: set private'];
+  const problems = manifest.private === true ? [] : ['apps and the root are never published: set private'];
+  if (area !== 'root' || PINNED_PNPM.test(manifest.packageManager ?? '')) return problems;
+  return [...problems, 'packageManager must pin pnpm with its +sha512 hash'];
 }
 
 /**
@@ -57,5 +63,8 @@ export function checkManifest(area, folder, manifest) {
   const scriptProblems = LIFECYCLE_SCRIPTS.filter((script) => manifest.scripts?.[script] !== undefined).map(
     (script) => `lifecycle script "${script}" is not allowed`,
   );
-  return [...dependencyProblems, ...scriptProblems, ...checkShape(area, folder, manifest)];
+  const rewriteProblems = REWRITE_FIELDS.filter((field) => manifest[field] !== undefined).map(
+    (field) => `"${field}" is not allowed: it rewrites what gets installed`,
+  );
+  return [...dependencyProblems, ...scriptProblems, ...rewriteProblems, ...checkShape(area, folder, manifest)];
 }

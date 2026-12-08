@@ -12,7 +12,7 @@ EmpireBot-Open/
   .editorconfig  .gitattributes  .gitignore  .env.example
   package.json  pnpm-workspace.yaml  pnpm-lock.yaml
   tsconfig*.json  eslint.config.js  vitest.config.ts
-  tools/boundaries/            lint rule and manifest check for the dependency graph
+  tools/boundaries/            lint rule for the dependency graph; manifest, pnpm settings and lockfile checks
   .github/                     CI and publish workflows, release checks, CODEOWNERS, Dependabot
   Dockerfile  .dockerignore    one image for the three processes
   compose.yaml                 self-hosting on one machine

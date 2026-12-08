@@ -4,14 +4,14 @@
   "private": true,
   "license": "GPL-3.0-only",
   "type": "module",
-  "packageManager": "pnpm@11.29.0",
+  "packageManager": "pnpm@11.29.0+sha512.d913f9b37cd5fe6780052e809774edabb7bdcf69a6e6d9b8fd3b38bc052fa8a7d891b6c201a38fb504a07ffce2e5e8c262ef54fb8f57db62f22d353a30bc8a96",
   "engines": {
     "node": "^24.0.0"
   },
   "scripts": {
     "lint": "eslint . --max-warnings 0 && eslint --no-inline-config -c tools/boundaries/eslint.config.js apps packages && node tools/boundaries/check-manifests.js",
     "typecheck": "tsc -b && tsc -p tsconfig.check.json",
-    "test": "vitest run",
+    "test": "vitest run && node --test .github/scripts/release.test.mjs",
     "build": "tsc -b",
     "i18n:check": "tsc -b packages/i18n && node packages/i18n/dist/check-parity.js packages/i18n/locales",
     "start:bot": "node apps/bot/dist/main.js",
@@ -24,6 +24,7 @@
     "eslint": "10.16.0",
     "typescript": "6.0.3",
     "typescript-eslint": "8.74.0",
-    "vitest": "5.1.2"
+    "vitest": "5.1.2",
+    "yaml": "2.9.1"
   }
 }

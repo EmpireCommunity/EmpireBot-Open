@@ -17,8 +17,10 @@ export const ALLOWED = new Map([
   ['panel', ['contracts', 'i18n']],
 ]);
 
-/** Hosts that load modules may use only the manifest and their own part of a module. */
+/** The part of a module each host may load besides the manifest. Hosts not listed here get the manifest only. */
 export const MODULE_PART = new Map([
-  ['gateway', 'bot'],
-  ['web', 'web'],
+  ['packages/gateway', 'bot'],
+  ['packages/web', 'web'],
+  ['apps/bot', 'bot'],
+  ['apps/web', 'web'],
 ]);
