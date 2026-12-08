@@ -27,7 +27,7 @@ About 80 features, grouped as modules that each server enables or disables. Full
 | Economy | virtual coin, wallet, shop, raffles, auctions, gambling games (virtual coin only) |
 | Events | giveaways, polls, suggestions, starboard, event queue, seasonal events |
 | Messages | embed builder, custom commands, automatic replies, scheduled messages, reminders, birthdays |
-| Social networks | live and video alerts (Twitch, YouTube, Kick and others), invite tracking |
+| Social networks | live and video alerts (Twitch, YouTube and others), invite tracking |
 | Fun | minigames, trivia, chat games, creature game, memes |
 | Voice | temporary voice rooms |
 | AI | optional AI chat (you supply the API key) |

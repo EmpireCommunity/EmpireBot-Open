@@ -1,8 +1,8 @@
 # Contract: feature modules (T-22)
 
-Status: **proposed**, pending threat model (T-23). Risk: High (permissions, bot output, personal data).
-Decisions: OD-1 (every feature group is a module), OD-5, OD-7, OD-13, OD-17 (message content only where needed),
-OD-19 (modules compose through packages). Discord facts checked 2026-12-08 with the `discord-dev` plugin.
+Status: **proposed**, threat model applied (T-23, T-22b), waiting for its re-check. Risk: High (permissions, bot output,
+personal data). Decisions: OD-1 (every feature group is a module), OD-5, OD-7, OD-13, OD-17 (message content only where
+needed), OD-19 (modules compose through packages), OD-35 (recent two-factor), OD-40 (servers outside the allow list). Discord facts checked 2026-12-08 with the `discord-dev` plugin.
 
 ## Manifest
 
@@ -22,7 +22,10 @@ defineModule({
 })
 ```
 
-A command either names a `capability` or is declared `public: true`; omitting both is a boot error.
+A command either names a `capability` or is declared `public: true`; omitting both is a boot error. `sensitive: true` is
+mandatory for the cases listed in [permissions.md](permissions.md#actor-and-capability). A settings schema marks the keys
+whose change is announced to staff, and a panel route declares whether its response holds data about people
+([panel.md](panel.md#mirror-freshness)).
 
 ## Boot checks (any failure stops the process)
 
@@ -40,10 +43,12 @@ downstream id without `x-`.
 
 Same order for commands, context menus, components, modals and autocomplete. The first refusal ends it.
 
-1. The server is allowed (optional allow list in configuration).
+1. The server is allowed (optional allow list in configuration). With a list, the bot refuses every interaction of a
+   server outside it, **leaves the server, stores nothing** about it and logs only its id.
 2. The member is not blocked from the bot.
 3. The module is enabled in this server. If not: an ephemeral "turned off" notice, and nothing runs.
-4. Permission check and, for actions on a member or role, hierarchy ([permissions.md](permissions.md)).
+4. Permission check, recent two-factor for sensitive capabilities and, for actions on a member or role, hierarchy and
+   role contents ([permissions.md](permissions.md)).
 5. Cooldown.
 6. Input validation, then the handler.
 

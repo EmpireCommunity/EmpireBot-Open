@@ -1,12 +1,13 @@
 # Contracts
 
 Written before the code of every High-risk area. All are **proposed** until their threat model has no open Critical or
-Major finding and the maintainers approve. Threat models are not kept in this repository. `OD-n` and `D-n` refer to
+Major finding and the maintainers approve. Phase 0: the findings of the threat model are applied and wait for its
+re-check. Threat models are not kept in this repository. `OD-n` and `D-n` refer to
 the maintainers' decision log.
 
 | Contract | Subject | Task | Sensitive surfaces |
 |---|---|---|---|
-| [packages.md](packages.md) | packages, publication, composition, migrations, i18n (registry still open) | T-21 | PK-1 to PK-5 |
+| [packages.md](packages.md) | packages, publication on npm, composition, migrations, i18n | T-21 | PK-1 to PK-5 |
 | [module.md](module.md) | module manifest and interaction pipeline | T-22 | MD-1 to MD-4 |
 | [permissions.md](permissions.md) | staff capabilities, resolution and hierarchy | T-22 | PM-1 to PM-4 |
 | [data.md](data.md) | data v1, retention and "my data" | T-22 | DT-1 to DT-5 |
@@ -15,3 +16,16 @@ the maintainers' decision log.
 | [runtime.md](runtime.md) | configuration, secrets and database roles | T-22 | RT-1 to RT-3 |
 
 A change to a contract is announced to those who build on it and states the migration path.
+
+## Requirements already fixed for later contracts
+
+Not written yet. Each of these contracts must include its rows.
+
+| Contract (phase F1) | Requirement |
+|---|---|
+| `moderation.md` (T-32) | A limit **per actor** on punishments and mass actions (proposed default: 10 bans or kicks in 10 minutes, configurable). Over it, the actor's sensitive capabilities are suspended and the owner and the staff alert channel are told |
+| `moderation.md` (T-32) | An absolute maximum of targets for one mass action |
+| `moderation.md` (T-32) | Expiry never applies again a punishment staff undid by hand (reconcile with Discord); mentions are escaped in reasons and evidence; reading a member record is written to the audit log |
+| `roles.md` (T-35) | A role menu's `custom_id` or selected value is accepted only if the role is in the set configured in the database for that menu |
+| `roles.md` (T-35) | The verification role gives nothing beyond viewing and speaking |
+| `roles.md` (T-35) | Every way of giving a role (staff, self-assigned, reaction, verification, automatic) follows [role contents](permissions.md#role-contents), checked when the role is given |

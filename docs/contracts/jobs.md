@@ -1,7 +1,8 @@
 # Contract: jobs and Discord actions (T-22)
 
-Status: **proposed**, pending threat model (T-23). Risk: High (staff powers, bot output).
-Decisions: OD-6 (PostgreSQL, no Redis), OD-19, OD-25. Discord facts checked 2026-12-08 with the `discord-dev` plugin
+Status: **proposed**, threat model applied (T-23, T-22b), waiting for its re-check. Risk: High (staff powers, bot
+output). Decisions: OD-6 (PostgreSQL, no Redis), OD-19, OD-25, OD-35 (recent two-factor), OD-36 (change records and
+alerts). Discord facts checked 2026-12-08 with the `discord-dev` plugin
 (including its "one token, several processes" blueprint).
 
 ## Rule
@@ -28,21 +29,27 @@ bot token.)
 | `type`, `payload` | a type registered by a module, with a Zod schema; unknown type is rejected |
 | `guild_id`, `actor` | who asked: `{ kind, userId, sessionId? }` |
 | `idempotency_key` | unique per producer |
-| `created_at`, `expires_at` | default lifetime 60 s for requests a person is waiting on |
+| `created_at` | set by the database (`DEFAULT now()`); producers have no right to write it. The deadline is `created_at` plus the lifetime of the type (default 60 s for requests a person is waiting on) |
 | `status` | `pending`, `running`, `succeeded`, `failed`, `rejected`, `expired`, `unknown` |
 | `result`, `error_code`, `finished_at` | written by the executor; minimal data (ids, codes) |
 
 Each type declares: allowed producers, required capability, `retry: 'safe' | 'never'`, lifetime, and
 `keepPayload: false` when it carries text, which clears the payload at the end.
 
+**What a producer can touch** ([runtime.md](runtime.md)): it inserts only `id`, `target`, `type`, `payload`,
+`guild_id`, `actor` and `idempotency_key`, and **row-level security lets it read only its own rows**. A host that
+executes requests also reads and updates the rows targeted at it. No `SECURITY DEFINER` function inserts into this
+table (the producer would become the owner role). `NOTIFY` from any role only wakes the executor.
+
 ## Execution
 
 1. Producer inserts the row and sends `NOTIFY` in the same transaction. `NOTIFY` only wakes; the executor also polls.
 2. Executor claims with `FOR UPDATE SKIP LOCKED`.
-3. **Checks again at execution time**, trusting nothing in the row: not expired; producer allowed for the type; payload
-   valid; server allowed; module enabled; actor authorized, with hierarchy ([permissions.md](permissions.md)); bot has
-   the Discord permission; every channel, role and member belongs to that server; the producer is within its rate
-   limit. Each producer is allowed as few types as possible.
+3. **Checks again at execution time**, trusting nothing in the row: deadline not passed; producer allowed for the type
+   and not switched off; payload valid; server allowed; module enabled; actor authorized, with hierarchy, role contents
+   and recent two-factor verification ([permissions.md](permissions.md)); bot has the Discord permission; every channel,
+   role and member belongs to that server; the producer is within its rate limit. Each producer is allowed as few types
+   as possible. The `bot` configuration can **switch off one producer** at once: its rows end `rejected`.
 4. Calls Discord, writes the result and the audit entry (with the producer).
 
 | Situation | Behavior |
@@ -64,8 +71,23 @@ Each type declares: allowed producers, required capability, `retry: 'safe' | 'ne
 ## Scheduled work
 
 Expiry (bans, mutes, roles) is a row in a domain table plus a pg-boss job with a start time. On start the `bot`
-reconciles the two, so a lost job is rebuilt and an expiry survives restarts. Jobs are idempotent and claimed
+reconciles the two, so a lost job is rebuilt and an expiry survives restarts. It also reconciles with Discord: expiry
+or a rebuild **never re-applies** something staff already lifted by hand. Jobs are idempotent and claimed
 atomically. Command registration is a deploy step, never a job.
+
+## Change alerts
+
+The database records every change to grants, command rules, settings and module switches, whatever process wrote it,
+and leaves a notice in `change_notice` ([runtime.md](runtime.md#change-records)). The `bot` reads the notices and posts
+the **sensitive** ones in the server's **staff alert channel**: grants or command rules of a sensitive capability, module
+switches, settings keys a module declares sensitive, and a change of the alert channel itself.
+
+- The alert channel (`guild_alert_channel`) is written **only by `bot`**, by a command that needs
+  `core.permissions.manage`; the panel cannot change it. A change is announced in the previous channel too.
+- With no channel configured, or when posting fails, the `bot` sends the server owner a direct message and the setup
+  diagnostics report it.
+- Alerts are part of the core, not a module: no switch turns them off. Ids and capability names only, no mentions.
+- A notice is deleted once handled, and at the latest after 7 days. Notices wait while the bot is offline.
 
 ## Results
 
@@ -79,11 +101,13 @@ deleted 7 days after they end.
 | JB-1 | Trust placed in a row, in its producer and in the actor it names |
 | JB-2 | Replay, duplication and late execution of destructive actions |
 | JB-3 | Mass or mention-bearing output requested by another process |
-| JB-4 | Reading results of another server; text kept in payloads |
+| JB-4 | Reading results of another server or producer; text kept in payloads |
 
 ## Test plan (risk paths)
 
-- A producer cannot set `producer`, change a row's status or request a type it is not allowed.
+- A producer cannot set `producer` or `created_at`, change a row's status, read another producer's rows or request a
+  type it is not allowed. A switched-off producer's rows are rejected.
+- A change made directly with the `web` database role still produces a record and an alert.
 - An actor who lost the role between request and execution is rejected.
 - A target from another server is rejected.
 - Expired rows never run; the same idempotency key runs once; two executors never run one row.

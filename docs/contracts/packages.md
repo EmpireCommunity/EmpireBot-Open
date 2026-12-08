@@ -1,15 +1,15 @@
 # Contract: packages, publication and composition (T-21)
 
-Status: **proposed**, pending threat model (T-23) and maintainer OK. Risk: High (supply chain).
-Decisions: OD-19 (shared code ships as packages), OD-28 and OD-30 (registry; standing OK to publish from a protected
-tag), OD-29 (plan and supply chain controls), OD-6 (stack), OD-7 (two languages).
+Status: **proposed**, threat model applied (T-23, T-22b), waiting for its re-check. Risk: High (supply chain).
+Decisions: OD-19 (shared code ships as packages), OD-30 (standing OK to publish from a protected tag), OD-32
+(**npmjs.com**, trusted publishing), OD-38 (release age), OD-39 (required review, tags), OD-40 (license, no local
+patching), OD-29 (plan and supply chain controls), OD-6 (stack), OD-7 (two languages).
 
-**One open point: the registry ([O-1](#open-point-o-1-the-registry)).** Everything else here holds for either choice,
-and "the registry" means whichever is chosen.
+**Registry: npmjs.com**, scope `@empirecommunity`, public packages. Installing them needs no account and no token.
 
 ## 1. Packages
 
-Scope `@empirecommunity`. All GPL-3.0, ES modules, built output only.
+Scope `@empirecommunity`. All `GPL-3.0-only`, ES modules, built output only.
 
 | Package | Holds | May depend on (own packages) |
 |---|---|---|
@@ -37,8 +37,8 @@ Scope `@empirecommunity`. All GPL-3.0, ES modules, built output only.
 
 ## 3. Publication
 
-One workflow, `publish.yml`, triggered **only** by a `v*` tag. A tag ruleset restricts creating, moving and deleting
-`v*` tags to administrators. No approval per release (OD-30).
+One workflow, `publish.yml`, triggered **only** by a `v*` tag. A tag ruleset lets **only the project owner** create,
+move or delete `v*` tags. No approval per release (OD-30).
 
 | Step | Rule |
 |---|---|
@@ -46,31 +46,41 @@ One workflow, `publish.yml`, triggered **only** by a `v*` tag. A tag ruleset res
 | Build job (read-only) | frozen lockfile, dependency scripts blocked, lint, typecheck, tests, `pnpm pack`; no cache restored |
 | Content check | each tarball matches a `files` allow list (`dist`, migrations, locales, LICENSE, README, CHANGELOG); no install scripts |
 | Publish job | environment `release` limited to `v*` tags; installs and runs no repository code; publishes the packed tarballs |
-| Credential | short-lived and issued to this run; no long-lived registry token stored anywhere |
-| Provenance | build provenance for every tarball, verifiable by a consumer |
-| Target | `publishConfig.registry` fixed in every package |
+| Credential | npm trusted publishing (OIDC), bound to this repository, `publish.yml` and the environment `release`; no registry token stored anywhere |
+| Provenance | npm provenance for every tarball, verifiable by a consumer |
+| Target | `publishConfig.registry` fixed to `https://registry.npmjs.org/`, `access: public` in every package |
 | Partial failure | a re-run skips versions already published with the same content and fails on a different one |
 
 CI fails if any other workflow asks for `packages: write` or `id-token: write`. Pull requests run `pack` and the content
 check as a dry run.
 
-**Contributions are untrusted code:** code owner review required (`CODEOWNERS`), no auto-merge, fork CI runs on
-`pull_request` with a read-only token and no secrets, never `pull_request_target` with the pull request checked out,
-all actions pinned by commit SHA.
+**First publication of a package:** npm only accepts a trusted publisher for an existing package, so the owner publishes
+a placeholder once by hand with two-factor, configures the trusted publisher, revokes any token used and sets the package
+to "require two-factor authentication and disallow tokens". The placeholder has no provenance and is never consumed.
+
+**Contributions are untrusted code:** an approved code owner review is required before merging (only the project owner
+can bypass it); `CODEOWNERS` covers at least `.github/`, migrations, every `package.json`, the lockfile and
+`pnpm-workspace.yaml`; no auto-merge; workflow runs of **every outside collaborator** wait for approval; fork CI runs on
+`pull_request` with a read-only token and no secrets, never `pull_request_target` with the pull request checked out; all
+actions pinned by commit SHA, base images by digest; secret scan on every pull request.
 
 ## 4. Consuming the packages
 
 | Topic | Rule |
 |---|---|
 | pnpm | exact version in `packageManager`, at least 11.5.3 (older versions expand variables from a committed `.npmrc`) |
-| Registry mapping | at most one committed `.npmrc` line mapping the scope; no token and no `${VAR}` in any committed file |
-| Token, if the registry needs one | user-level or CI configuration only; in image builds only through a BuildKit secret mount, never `ARG`, `ENV` or a layer |
+| Registry | the default public registry; no token, registry override or `${VAR}` for this scope in any committed file or image |
 | Versions | exact, all at the same version, one `catalog:` entry each; lockfile committed, `--frozen-lockfile` |
 | Scripts | `strictDepBuilds` on; `allowBuilds` lists reviewed packages; none of ours needs a build script |
-| Release age | pnpm holds new versions for 24 h by default; list these packages in `minimumReleaseAgeExclude` |
-| Provenance | CI fetches each tarball, matches its hash to the lockfile and verifies provenance from `publish.yml` |
+| Release age | pnpm holds new versions for 24 h by default. A consumer that waives it does so **only** with `minimumReleaseAgeExclude: ['@empirecommunity/*']`, and only together with the two rows below |
+| Provenance | CI verifies every package of this scope and fails unless the provenance is valid and states **repository** `EmpireCommunity/EmpireBot-Open`, **workflow** `.github/workflows/publish.yml` and **ref** `refs/tags/v<that version>`, for the tarball whose hash is in the lockfile. Missing provenance fails |
 | Updates | a pull request reviewed as High **with the package diff**; never automatic |
 | No patching | no `patchedDependencies`, `overrides` or aliases for these packages; fix them upstream |
+
+How the check runs: in a throwaway directory, install the exact versions with npm and scripts off, run
+`npm audit signatures --json --include-attestations` (it verifies the signatures), then compare the repository, workflow,
+ref and digest inside each verified statement. A valid signature alone is not enough. The statement's field names and the
+whole flow are confirmed on a real release before the check is trusted (T-26).
 
 **Local development:** build here, then `pnpm link <package dir>` in the consuming project. pnpm writes the link into
 `package.json` and `pnpm-workspace.yaml`: never commit it. CI fails on `link:` or `file:` for this scope in manifests
@@ -115,7 +125,7 @@ tarball holds a file outside the allow list; the secret scan finds anything. It 
 | PK-1 | Community pull requests into code that other projects run with their secrets |
 | PK-2 | Publish workflow, its credential, tag creation and provenance |
 | PK-3 | Dependency resolution: registry mapping, versions, scripts, release age, links, patches |
-| PK-4 | A registry token in development, CI and image builds (only if O-1 needs one) |
+| PK-4 | Retired: with the public registry no consumer holds a registry token |
 | PK-5 | Migrations delivered by a package and run with schema rights |
 
 ## 10. Test plan (risk paths)
@@ -123,21 +133,10 @@ tarball holds a file outside the allow list; the secret scan finds anything. It 
 - Publish dry run: guards reject a wrong tag, a tag off `main`, a version mismatch and an extra file in a tarball.
 - Migration runner: empty database, upgrade, `requires` interleaving, changed checksum refused, two runners at once.
 - Boot refuses a duplicate module id or namespace and a downstream id without `x-`.
-- Consumer CI fails on a committed link, a patched package and a failed provenance check.
+- Consumer CI fails on a committed link, a patched package, missing provenance and provenance naming another
+  repository, workflow or ref.
 
-## Open point O-1: the registry
+## Not verified yet
 
-Recorded decision: GitHub Packages (OD-28, OD-30). New facts (checked 2026-12-08) reopen it. **Recommendation: npmjs.com
-with trusted publishing. Waiting for the maintainer; the publish workflow is not written before the answer.**
-
-| Criterion | GitHub Packages | npmjs.com, trusted publishing |
-|---|---|---|
-| Installing a public package | needs a personal access token (classic) with `read:packages`; no anonymous install | anonymous |
-| Publish credential | the workflow's job token | OIDC, bound to repository, workflow and environment |
-| Reusing a deleted version | not documented as impossible | never |
-| Provenance | build attestation checked with `gh attestation verify` | npm provenance, checked with `npm audit signatures` |
-| Consumer setup | scope line and a token kept outside the repository | none |
-| First publish | by the workflow | one manual publish before the trusted publisher can be set |
-
-Not verified yet, before T-25: who owns the `@empirecommunity` scope on the chosen registry; the provenance flow end to
-end on a throwaway release.
+Before T-25: the `empirecommunity` organization on npmjs.com exists and belongs to the project (T-24); trusted
+publishing and the provenance check end to end on a throwaway release.
