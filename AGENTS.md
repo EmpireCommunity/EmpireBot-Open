@@ -1,6 +1,7 @@
 # AGENTS.md
 
-Rules for any human or agent working in this repository. Status: planning, no application code. Product docs:
+Rules for any human or agent working in this repository. Status: scaffold in place (the workspace builds, tests and starts empty), no
+features yet. Product docs:
 [features](docs/features.md), [business rules](docs/business-rules.md), architecture decision
 [ADR-0001](docs/adr/0001-architecture-and-stack.md), [project structure](docs/project-structure.md),
 [contracts](docs/contracts/README.md) and [plan](docs/plan.md).
@@ -60,14 +61,18 @@ High and tell the maintainer.
 
 Decided in [ADR-0001](docs/adr/0001-architecture-and-stack.md): TypeScript (strict) on Node 24 LTS, discord.js 14,
 PostgreSQL, pnpm. Two processes: bot and web. Shared code is published as packages that other projects depend on, so a
-breaking change follows the versioning rules of the [packages contract](docs/contracts/packages.md). Until the scaffold
-task starts: **no `package.json`, no lockfile, no
-application code, no CI, no Dockerfile.**
+breaking change follows the versioning rules of the [packages contract](docs/contracts/packages.md).
 
-When the scaffold exists:
+Run these for what you changed: `pnpm lint`, `pnpm typecheck`, `pnpm test`, `pnpm build`, `pnpm i18n:check`.
 
-- pnpm only; commit `pnpm-lock.yaml`; install with the frozen lockfile in CI.
-- TypeScript `strict` on, no `any` without a comment explaining why.
+- pnpm only, in the version pinned in `packageManager`; commit `pnpm-lock.yaml`; install with the frozen lockfile in CI.
+- Dependency build scripts stay blocked: a package goes into `allowBuilds` only after review. No install or lifecycle
+  scripts of our own. The 24 h release age is not waived here.
+- TypeScript `strict` on, no `any` without a comment explaining why: the only way is
+  `// eslint-disable-next-line @typescript-eslint/no-explicit-any -- reason`, and lint refuses a directive without one.
+- TypeScript stays on 6.x while typescript-eslint does not support 7.
+- Package boundaries are enforced by `pnpm lint` and cannot be switched off by a comment. The graph is in
+  `tools/boundaries/graph.js` and changes only together with the [packages contract](docs/contracts/packages.md).
 - Database changes are migrations, never manual edits. Migrations are reviewed as High risk.
 - Source files stay under about 800 lines; tests live next to the code they cover.
 
@@ -85,7 +90,7 @@ When the scaffold exists:
 
 - Every user-facing string lives in the message catalogs of `packages/i18n`, never inline in code.
 - There are two catalogs, **pt-BR and en, with exactly the same keys**. A string added to one is added to the other in the
-  same pull request; CI will check key parity once CI exists.
+  same pull request; `pnpm i18n:check` checks key parity.
 - The language is per server, with a per-member override. Commands, docs for members and web panel texts follow it.
 
 ## Discord platform rules

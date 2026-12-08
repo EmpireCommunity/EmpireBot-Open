@@ -1,0 +1,10 @@
+packages:
+  - 'apps/*'
+  - 'packages/*'
+
+# Dependency build scripts stay blocked; list a package in allowBuilds only after reviewing it.
+strictDepBuilds: true
+allowBuilds: {}
+
+# The release age stays at the pnpm default (24 h). Strict: never fall back to a younger version.
+minimumReleaseAgeStrict: true

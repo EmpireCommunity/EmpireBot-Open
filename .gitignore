@@ -13,3 +13,10 @@ coverage/
 dist/
 *.log
 .DS_Store
+
+# Local secret files used by self-hosting setups
+/secrets/
+
+# Build output
+*.tsbuildinfo
+*.tgz

@@ -1,0 +1,41 @@
+{
+  "files": [],
+  "references": [
+    {
+      "path": "packages/contracts"
+    },
+    {
+      "path": "packages/i18n"
+    },
+    {
+      "path": "packages/db"
+    },
+    {
+      "path": "packages/core"
+    },
+    {
+      "path": "packages/domain"
+    },
+    {
+      "path": "packages/modules"
+    },
+    {
+      "path": "packages/gateway"
+    },
+    {
+      "path": "packages/web"
+    },
+    {
+      "path": "packages/panel"
+    },
+    {
+      "path": "apps/bot"
+    },
+    {
+      "path": "apps/web"
+    },
+    {
+      "path": "apps/migrate"
+    }
+  ]
+}
