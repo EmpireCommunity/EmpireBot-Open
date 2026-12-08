@@ -1,0 +1,29 @@
+{
+  "name": "empirebot-open",
+  "version": "0.0.0",
+  "private": true,
+  "license": "GPL-3.0-only",
+  "type": "module",
+  "packageManager": "pnpm@11.29.0",
+  "engines": {
+    "node": "^24.0.0"
+  },
+  "scripts": {
+    "lint": "eslint . --max-warnings 0 && eslint --no-inline-config -c tools/boundaries/eslint.config.js apps packages && node tools/boundaries/check-manifests.js",
+    "typecheck": "tsc -b && tsc -p tsconfig.check.json",
+    "test": "vitest run",
+    "build": "tsc -b",
+    "i18n:check": "tsc -b packages/i18n && node packages/i18n/dist/check-parity.js packages/i18n/locales",
+    "start:bot": "node apps/bot/dist/main.js",
+    "start:web": "node apps/web/dist/main.js",
+    "migrate": "node apps/migrate/dist/main.js"
+  },
+  "devDependencies": {
+    "@eslint/js": "10.0.1",
+    "@types/node": "24.19.4",
+    "eslint": "10.16.0",
+    "typescript": "6.0.3",
+    "typescript-eslint": "8.74.0",
+    "vitest": "5.1.2"
+  }
+}

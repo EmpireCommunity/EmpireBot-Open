@@ -8,6 +8,9 @@ All notable changes to this project are documented here. The format follows
 
 ### Added
 
+- Scaffold: pnpm workspace with the shared packages and the `bot`, `web` and `migrate` entry points (no runtime code
+  yet), TypeScript strict, ESLint with enforced package boundaries, a manifest check, Vitest, pt-BR and en catalogs
+  with a key parity check and `.env.example`.
 - Contracts: application database roles cannot create temporary tables; job queues are declared by modules and created
   by `migrate`, never by the bot, with an exact set of rights, limited retention and ids-only job data.
 - Phase 0 contracts approved by the maintainers on 2026-12-08; statuses updated.

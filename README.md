@@ -8,9 +8,22 @@ Licensed under GPL-3.0.
 
 ## Status
 
-**Planning. There is no code yet.** This repository currently holds the project rules, the feature catalog, the
-business rules, the first architecture decision and the phase 0 contracts, approved by the maintainers on 2026-12-08.
-Nothing here can be installed or run. The development plan and roadmap are in [docs/plan.md](docs/plan.md).
+**Early development: there are no features yet.** The workspace builds, tests and starts empty: each process logs one
+line and exits, without connecting to Discord or to a database. The phase 0 contracts were approved by the maintainers
+on 2026-12-08. The development plan and roadmap are in [docs/plan.md](docs/plan.md).
+
+## Quick start (development)
+
+You need Node.js 24 LTS and [pnpm](https://pnpm.io/installation); pnpm switches to the version pinned in
+`package.json`. No Discord application, token or database is needed yet.
+
+```sh
+pnpm install --frozen-lockfile
+pnpm build
+pnpm start:bot      # also: pnpm start:web, pnpm migrate
+```
+
+Checks: `pnpm lint`, `pnpm typecheck`, `pnpm test`, `pnpm i18n:check`.
 
 ## What it will do
 

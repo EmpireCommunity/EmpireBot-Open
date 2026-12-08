@@ -1,0 +1,29 @@
+{
+  "name": "@empirecommunity/bot-contracts",
+  "version": "0.0.0",
+  "description": "Schemas and types shared by the EmpireBot packages.",
+  "license": "GPL-3.0-only",
+  "type": "module",
+  "repository": {
+    "type": "git",
+    "url": "git+https://github.com/EmpireCommunity/EmpireBot-Open.git",
+    "directory": "packages/contracts"
+  },
+  "engines": {
+    "node": "^24.0.0"
+  },
+  "files": [
+    "dist",
+    "!dist/tsconfig.tsbuildinfo"
+  ],
+  "exports": {
+    ".": {
+      "types": "./dist/index.d.ts",
+      "default": "./dist/index.js"
+    }
+  },
+  "publishConfig": {
+    "registry": "https://registry.npmjs.org/",
+    "access": "public"
+  }
+}
