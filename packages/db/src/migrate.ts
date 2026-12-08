@@ -78,7 +78,8 @@ async function apply(client: Client, migration: Migration): Promise<void> {
     ]);
     await client.query('COMMIT');
   } catch (error) {
-    await client.query('ROLLBACK');
+    // A lost connection refuses the rollback too, and the server rolls back by itself. What failed first is reported.
+    await client.query('ROLLBACK').catch(() => undefined);
     throw new MigrationError('sql_failed', { series, number, sqlState: errorCode(error) });
   }
 }
