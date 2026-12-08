@@ -14,6 +14,14 @@ All notable changes to this project are documented here. The format follows
 - CI on pull requests and `main` (lint, typecheck, tests, build, key parity, tarball contents, workflow rules, secret
   scan, image build), a publish workflow triggered by a `v*` tag that is still in dry run and publishes nothing,
   `CODEOWNERS`, Dependabot, a Dockerfile and a Compose file with `postgres`, `migrate`, `bot` and `web`.
+- Review hardening of the module boundaries: code is loaded by `import` only, a module manifest reaches no host code,
+  module parts stay apart, apps load only their own part, and `pnpm lint` checks pnpm settings, the lockfile and
+  pnpmfiles. The release age and the pnpm download hash are pinned, and `pnpm test` runs the release checks.
+- Review hardening of CI and containers: an allow list of workflow permissions, every process started in CI and from
+  the image, resource limits, dropped capabilities and bounded restarts in Compose, a stricter `.dockerignore`, more
+  `CODEOWNERS` paths and a documented way to re-run a failed publication.
+- Notes on the scaffold: TypeScript stays on 6.0.x for now, module subpaths are explicit in the packages contract,
+  Changesets and package changelogs come before the first publication, and plural message keys are still to be settled.
 - Contracts: application database roles cannot create temporary tables; job queues are declared by modules and created
   by `migrate`, never by the bot, with an exact set of rights, limited retention and ids-only job data.
 - Phase 0 contracts approved by the maintainers on 2026-12-08; statuses updated.
