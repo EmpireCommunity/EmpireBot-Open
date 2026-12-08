@@ -37,8 +37,8 @@ Access by role: [runtime.md](runtime.md).
 | `privacy_request` | user, kind, status, times | proof of handling; 1 year; kept |
 | `deletion_tombstone` | server, user, scope, time | reapply deletions after a restore; longer than the oldest restorable backup (host configuration, default 45 days) |
 
-Technical logs are rotated after 14 days and hold no personal data. Module tables arrive with their modules (cases and
-message log: their own contracts; message log default 7 days, configurable).
+Technical logs hold no personal data and are rotated; whether by age or by size is host configuration. Module tables
+arrive with their modules (cases and message log: their own contracts; message log default 7 days, configurable).
 
 ## Data hooks
 
