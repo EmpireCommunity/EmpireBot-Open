@@ -29,6 +29,13 @@ mandatory for the cases listed in [permissions.md](permissions.md#actor-and-capa
 whose change is announced to staff, and a panel route declares whether its response holds data about people
 ([panel.md](panel.md#mirror-freshness)).
 
+## Folder layout (enforced by lint)
+
+In `packages/modules/src/<id>/`, `index.ts` is the manifest, `bot.ts` or `bot/` and `web.ts` or `web/` are the parts, and
+every other file is shared. Parts import shared files; the manifest and shared files import no part; the parts do not
+import each other. No source file sits directly in `packages/modules/src/`. A test of a part is named after it
+(`bot.test.ts`) or lives in its folder.
+
 ## Boot checks (any failure stops the process)
 
 Duplicate module id, command, capability, queue, namespace or `custom_id` prefix; missing data declaration; invalid

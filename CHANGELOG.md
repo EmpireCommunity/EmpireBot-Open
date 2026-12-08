@@ -41,3 +41,7 @@ All notable changes to this project are documented here. The format follows
   removed on deletion; backup retention is host configuration, with deletion records kept longer than it; Amino removed
   from the network alerts.
 - GPL-3.0 license.
+
+### Changed
+
+- Contracts now state the rules that lint enforces: which module part each app loads and the folder layout of a module.
