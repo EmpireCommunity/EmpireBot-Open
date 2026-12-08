@@ -113,6 +113,16 @@ describe('interaction pipeline', () => {
     });
   });
 
+  it('refuses an interaction whose member cannot be read, without asking authorize', async () => {
+    const test = harness();
+
+    await test.send({ ...echo(), member: undefined, user: member(USER).user });
+
+    expect(test.handled()).toBe(0);
+    expect(test.ports.authorize).not.toHaveBeenCalled();
+    expect(test.texts()).toEqual([expect.stringContaining('ref-1')]);
+  });
+
   it('does not answer a blocked member at all', async () => {
     const test = harness();
     test.ports.isBlocked.mockResolvedValue(true);
