@@ -8,11 +8,15 @@
 #   done
 #   # then write the values from the Discord Developer Portal:
 #   #   secrets/discord_bot_token   secrets/discord_client_secret
-#   chmod 444 secrets/*   # readable by the unprivileged user in the containers; the folder stays private (700)
+#   chmod 444 secrets/*   # readable by the unprivileged users in the containers; the folder stays private (700)
 #
 # Each service gets only its own secrets (docs/contracts/runtime.md, "Secrets per process").
-# The database roles (empirebot_migrator, empirebot_bot, empirebot_web) are not created yet: the init script
-# arrives together with the first migrations.
+#
+# On the first start, with an empty volume, postgres creates the roles and schema rights from docker/postgres/
+# (docs/contracts/runtime.md, "Database roles"). Those files must be readable by other users (mode 644 and 755,
+# as a normal clone gives). If that step fails, or the volume is older than these files, no application role
+# exists: run it again once the database is up, which is also how a changed db_*_password file is applied:
+#   docker compose exec -T postgres /docker-entrypoint-initdb.d/10-empirebot.sh
 name: empirebot
 
 x-app: &app
@@ -32,6 +36,9 @@ x-database: &database
   DATABASE_PORT: '5432'
   DATABASE_NAME: empirebot
   DATABASE_PASSWORD_FILE: /run/secrets/database_password
+  # A secret given as a plain variable stops the process.
+  SECRETS_FILES_ONLY: 'true'
+  LOG_LEVEL: ${LOG_LEVEL:-info}
 
 services:
   postgres:
@@ -41,9 +48,12 @@ services:
       POSTGRES_DB: empirebot
       POSTGRES_PASSWORD_FILE: /run/secrets/postgres_password
       POSTGRES_INITDB_ARGS: --auth-host=scram-sha-256
-    secrets: [postgres_password]
+    # The role passwords are read here only to create the roles.
+    secrets: [postgres_password, db_migrator_password, db_bot_password, db_web_password]
     volumes:
       - postgres-data:/var/lib/postgresql
+      - ./docker/postgres/roles.sh:/docker-entrypoint-initdb.d/10-empirebot.sh:ro
+      - ./docker/postgres/database.sql:/usr/local/share/empirebot/database.sql:ro
     # Internal network only, and no published port.
     networks: [database]
     security_opt: ['no-new-privileges:true']
@@ -87,6 +97,7 @@ services:
       DATABASE_USER: empirebot_bot
       DISCORD_BOT_TOKEN_FILE: /run/secrets/discord_bot_token
       PSEUDONYM_KEY_FILE: /run/secrets/pseudonym_key
+      HEALTH_PORT: '8081'
     secrets:
       - source: db_bot_password
         target: database_password
@@ -96,6 +107,18 @@ services:
     depends_on:
       migrate:
         condition: service_completed_successfully
+    # Healthy only with the gateway connected and the database reachable (docs/contracts/runtime.md, "Health").
+    healthcheck:
+      test:
+        - CMD
+        - node
+        - -e
+        - "fetch('http://127.0.0.1:8081/health').then((r) => process.exit(r.ok ? 0 : 1), () => process.exit(1))"
+      interval: 10s
+      timeout: 5s
+      retries: 3
+      start_period: 60s # the process itself waits up to 60 s for the database
+    stop_grace_period: 30s
 
   web:
     <<: *app
@@ -106,6 +129,7 @@ services:
       DATABASE_USER: empirebot_web
       DISCORD_CLIENT_SECRET_FILE: /run/secrets/discord_client_secret
       SESSION_KEY_FILE: /run/secrets/session_key
+      HEALTH_PORT: '8082'
     secrets:
       - source: db_web_password
         target: database_password
@@ -116,6 +140,17 @@ services:
     depends_on:
       migrate:
         condition: service_completed_successfully
+    healthcheck:
+      test:
+        - CMD
+        - node
+        - -e
+        - "fetch('http://127.0.0.1:8082/health').then((r) => process.exit(r.ok ? 0 : 1), () => process.exit(1))"
+      interval: 10s
+      timeout: 5s
+      retries: 3
+      start_period: 60s # the process itself waits up to 60 s for the database
+    stop_grace_period: 30s
 
 networks:
   database:
