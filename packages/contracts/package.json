@@ -28,8 +28,5 @@
   },
   "peerDependencies": {
     "zod": "^4.6.7"
-  },
-  "devDependencies": {
-    "zod": "4.6.7"
   }
 }
