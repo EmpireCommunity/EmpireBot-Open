@@ -121,6 +121,9 @@ switches, settings keys a module declares sensitive, and a change of the alert c
 - Alerts are part of the core, not a module: no switch turns them off. Ids and capability names only, no mentions.
 - Only the database trigger writes notices: no application role can insert one, so every alert reflects a change that
   happened.
+- One alert comes from the role mirror and not from a notice: deleting a role or channel left a command with
+  [no existing allowed one](permissions.md#command-rules). Command key and ids only, same volume limit. It is best
+  effort; the setup diagnostics keep reporting the command.
 - **Volume:** above a threshold of sensitive changes in one server (default: 10 in 10 minutes; host configuration,
   never a panel or server setting), the `bot` posts **one summary per window** instead of one message per change: each
   distinct capability, module and settings key once, with its count and the database role, and "see the audit log". The

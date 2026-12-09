@@ -117,6 +117,11 @@ capability.
 - A channel rule matches the channel, the parent channel of a thread and the category above them. A thread with an
   unknown parent is refused when the command has any channel rule, so that opening a thread never avoids a rule.
 - A row may carry only a cooldown override, with no effect.
+- **Deleting a role or a channel never widens access.** The `allow` rules that name it are **kept**: they match no one, so
+  a command whose allowed roles (or channels) are all gone refuses everyone the rules apply to (resolution steps 3 and 4)
+  until staff change them. A deleted role loses its other rules; rules of a deleted channel are all kept.
+- A stored rule whose role or channel no longer exists can be kept or removed, never added; removing it needs
+  `core.permissions.manage` (there is no role position to compare).
 - The core's [member data](data.md#my-data) and preference commands accept **no** rule, deny or cooldown override: a
   server cannot keep a member from them.
 - Every exemption (this one, the block and the module switch) is decided by a fixed list of the core's own command keys
@@ -132,7 +137,7 @@ category); else the manifest. `0` is no cooldown. Components and autocomplete ha
 
 One service writes them, for Discord and the panel alike. Each server has one **permission revision**
 ([data.md](data.md)): in one transaction the service locks it, refuses a stale value, applies the difference, increments
-it and writes the audit rows. Removing the grants of a deleted role increments it too.
+it and writes the audit rows. Deleting a role increments it too.
 
 ## Hierarchy (actions on a member or a role)
 
@@ -209,7 +214,8 @@ The bot keeps `guild`, `guild_role`, `guild_channel`, `member`, `member_role` an
 - A server is marked left only when the bot was removed, **never when Discord reports it as unavailable**. The database
   sets the dates ([runtime.md](runtime.md#server-departure-dates)). After a new session, a known
   server the bot is no longer in is marked the same way.
-- A deleted role takes its grants and command rules with it, also when the deletion is found by a synchronization.
+- A deleted role takes its grants and its command rules **except `allow`** ([command rules](#command-rules)), also when
+  the deletion is found by a synchronization.
 - `heartbeat_at` is written at least every 20 s while the gateway is connected.
 
 ## Panel two-factor and freshness
@@ -247,6 +253,7 @@ command rules, settings and module switches are also recorded by the database it
   channel overwrite are refused.
 - Two-factor: no record, a record older than 30 days and the owner without a record are denied; clock injected.
 - Interaction roles win over an older mirror; values from `custom_id` or options never become roles.
+- Deleting the only allowed role of a command, by event and by synchronization, leaves the command refused.
 - Command rules: an `allow` list refuses everyone else and gives no capability; a thread inherits its channel's rules and
   one with an unknown parent is refused; member data commands accept no rule.
 - A module command that looks like a core member data command gets no exemption.

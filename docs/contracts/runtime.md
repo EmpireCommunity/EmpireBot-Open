@@ -25,7 +25,7 @@ Sections changed for the module system are **proposed** until the maintainers ap
 - `APP_PROFILE` is `production` (default) or `development`.
 - `REQUIRE_STAFF_TWO_FACTOR` is `true` by default. `false` is accepted **only** with `APP_PROFILE=development` and
   without `SECRETS_FILES_ONLY=true`; anywhere else it stops the start (exit 78). When accepted, every start logs a warning.
-- `MEMBER_GRACE_DAYS` (default 30) is read by `migrate`.
+- `MEMBER_GRACE_DAYS` (default 30, from 1 to 3650) is read by `migrate`.
 - Per-server settings live in the database, never in the environment.
 - Development and production use different Discord applications, databases and secrets.
 
@@ -121,7 +121,7 @@ The guard above is worth nothing if its caller sets the dates, so **the database
   stores `now()` and `purge_after = left_at + grace`; while the server stays left both keep their values; when `left_at`
   returns to null, `purge_after` is cleared. A date sent by the caller is ignored.
 - `bot` has `INSERT` and `UPDATE` on `guild` by column, **never on `purge_after`**.
-- The grace is in `retention_setting`, one row owned by the owner role, at least 1 day. `migrate` writes it from
+- The grace is in `retention_setting`, one row owned by the owner role, from 1 to 3650 days. `migrate` writes it from
   `MEMBER_GRACE_DAYS`; `bot` only reads it. A change applies to departures after it.
 
 ## Change records

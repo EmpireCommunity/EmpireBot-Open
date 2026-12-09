@@ -104,7 +104,9 @@ declarations to the core ([data.md](data.md#data-hooks)).
 Errors: 401 no session; 403 `forbidden`, `csrf`, `reauth_required` (send the user to login again) or
 `two_factor_required`; 404 unknown **or not visible** server or object; 409 `revision` conflict; 422 invalid; 429 rate;
 503 mirror too old. Messages carry no internal detail. Every id in a path or body is checked to belong to the server in
-the path. Writes go through the same services as Discord commands and are audited.
+the path; the one exception is a [stored command rule](permissions.md#command-rules) whose role or channel no longer
+exists, which `PUT /permissions` may send back unchanged. Writes go through the same services as Discord commands and are
+audited.
 
 ## Sensitive surfaces (T-23)
 

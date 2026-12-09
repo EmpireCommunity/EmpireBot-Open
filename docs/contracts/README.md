@@ -31,6 +31,7 @@ the same day. It stays **proposed** until the maintainers approve it; the code i
 | Audit functions, member data details, host settings | data, runtime | new migration and configuration keys with defaults |
 | `action_request`, its executor and route wait for the first action type | jobs, panel | the panel leaves out `GET /actions/{id}` |
 | Plural and gender keys; coverage thresholds | packages | `i18n` check and CI |
+| Deleting a role or channel keeps its `allow` rules | permissions, panel, jobs | mirror delete query; no schema change |
 | Server departure dates set by the database | runtime, permissions, data | new migration; `bot` loses the write on `purge_after` |
 | Two-factor can be turned off only in development | runtime, permissions | `APP_PROFILE`; a development setup sets it |
 
