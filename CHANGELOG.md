@@ -6,8 +6,19 @@ All notable changes to this project are documented here. The format follows
 
 ## [Unreleased]
 
+### Changed
+
+- Contracts: `AuthorizationRequest` is a union, so a request with neither or both of `capability` and `public` does not
+  compile (actors `panel` and `system` added); `InteractionRoles` is now `InteractionContext`. A public component must
+  name its `command`, or the boot fails.
+- Job and schedule data, and their keys, refuse network addresses by the rule the logger applies.
+
 ### Added
 
+- Message catalogs take plural and gender variants (`_female`, `_male`, then the plural category of the language), and
+  the key parity check enforces them. Numbers in message parameters are no longer turned into text.
+- CI runs unit and integration tests with coverage and fails below 80% of lines or branches in the critical areas, or
+  below the global floor.
 - Gateway: discord.js 14.28.1 with only the intents the installed modules declare; one interaction pipeline (allow list
   of servers, block, module switch, permission, cooldown, input) before any handler; `custom_id` treated as untrusted;
   nothing mentions anyone; errors reach the member as a generic text with a reference. A refused token or intents end

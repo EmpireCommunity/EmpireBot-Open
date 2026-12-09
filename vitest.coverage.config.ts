@@ -1,8 +1,36 @@
+import { globSync } from 'node:fs';
 import { fileURLToPath } from 'node:url';
 
 import { defineConfig } from 'vitest/config';
 
 const source = (path: string) => fileURLToPath(new URL(path, import.meta.url));
+
+// Critical areas (docs/contracts/packages.md, section 8b): at least 80% of lines and of branches, each area taken
+// together. A change that adds one (block, cooldown, authorization, member data) lists it here.
+const CRITICAL = [
+  // Interaction router.
+  ['gateway/src/router.ts', 'gateway/src/targets.ts', 'gateway/src/input.ts', 'gateway/src/roles.ts'],
+  // Role mirror.
+  ['db/src/mirror.ts'],
+  // Configuration and secrets.
+  ['core/src/config/*.ts', 'core/src/secret.ts'],
+  // Job data checks.
+  ['core/src/address.ts', 'core/src/queues/payload.ts', 'core/src/queues/declarations.ts', 'core/src/queues/jobs.ts'],
+  // Migrations.
+  ['db/src/migrate.ts', 'db/src/plan.ts', 'db/src/roles.ts', 'db/src/jobs-rights.ts', 'core/src/queues/migrate.ts'],
+];
+
+// Vitest passes a threshold whose pattern matches no file: a renamed file would lose its protection in silence.
+function areaGlob(patterns: readonly string[]): string {
+  const paths = patterns.map((pattern) => `packages/${pattern}`);
+  const gone = paths.filter((path) => globSync(path, { cwd: source('.') }).length === 0);
+  if (gone.length > 0) throw new Error(`critical area without a file: ${gone.join(', ')}`);
+  // One path inside braces would be read literally.
+  return paths.length === 1 ? String(paths[0]) : `{${paths.join(',')}}`;
+}
+
+// The global floor is the measured value: raise it when coverage grows, never lower it.
+const FLOOR = { lines: 97.5, branches: 89.7, functions: 93.4, statements: 94.2 };
 
 // Unit and integration tests together, so it needs the throwaway PostgreSQL of vitest.integration.config.ts.
 export default defineConfig({
@@ -25,6 +53,7 @@ export default defineConfig({
       include: ['packages/{contracts,core,db,gateway,i18n}/src/**/*.ts'],
       exclude: ['**/*.test.ts', '**/*.testkit.ts'],
       reporter: ['text'],
+      thresholds: { ...FLOOR, ...Object.fromEntries(CRITICAL.map((area) => [areaGlob(area), { lines: 80, branches: 80 }])) },
     },
   },
 });

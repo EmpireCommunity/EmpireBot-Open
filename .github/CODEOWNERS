@@ -8,6 +8,7 @@
 /eslint.config.js @Or4cu1o
 /tsconfig*.json @Or4cu1o
 /vitest.config.ts @Or4cu1o
+/vitest.coverage.config.ts @Or4cu1o
 migrations/ @Or4cu1o
 package.json @Or4cu1o
 pnpm-lock.yaml @Or4cu1o
