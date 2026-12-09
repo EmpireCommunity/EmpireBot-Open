@@ -141,15 +141,20 @@ it and writes the audit rows. Deleting a role increments it too.
 
 ## Hierarchy (actions on a member or a role)
 
-A `target` with `roleId` is a role change (and, with `userId`, of that member): role and role-content rules apply. A
-`target` with only `userId` is an action on that member: the first three rows apply, and nobody is their own target.
+A `target` with `roleId` is a role change (and, with `userId`, of that member). A `target` with only `userId` is an
+action on that member, and nobody is their own target. A **self choice** is a `public` request of a `member` whose
+target is `{ roleId, userId }` with their own id; **any other `public` request with a target is denied**.
 
 | Rule | Applies to |
 |---|---|
-| Target is not the actor, the server owner or the bot | punishments |
-| Actor's highest role is strictly above the target's (owner excepted) | punishments, role changes |
-| Bot's highest role is strictly above the target member or the role | Discord refuses otherwise |
-| A granted role is below both the actor and the bot | role grants |
+| Target is not the actor, the server owner or the bot | actions on a member |
+| Actor's highest role is strictly above the target member's (owner excepted) | actions on a member; role changes on a member by staff |
+| The role is below the actor's highest role (owner excepted) | role changes by staff |
+| Bot's highest role is strictly above the target member's | actions on a member, **not** role changes (Discord does not ask it) |
+| The role is below the bot's highest role, and is neither `@everyone` nor managed by an integration | every role change |
+
+A self choice skips the two actor rows. `authorize` does not know which roles are offered: whoever offers one checks that
+it is in its configured set. Until the roles contract says otherwise, removing a role is checked like giving it.
 
 The bot also needs the Discord permission itself; a missing one is explained to the actor. Each refusal says why
 without revealing other people's data. Bulk actions check every target and report those skipped.
@@ -172,8 +177,11 @@ checked again at each update of the Discord libraries, and a newly marked permis
 |---|---|
 | On a staff member's order (command, panel, temporary role) | every permission of the role is contained in the actor's effective permissions (owner excepted); a dangerous permission that a channel overwrite gives the role counts as part of the role |
 | Chosen by the member (command, button, menu, reaction) | no dangerous permission, server-wide or by channel overwrite; every server-wide permission of the role is already among the member's |
-| Verification | no dangerous permission; beyond what the member already has, only viewing and speaking (`ViewChannel`, `ReadMessageHistory`, `SendMessages`, `Connect`, `Speak`) |
+| Verification | no dangerous permission, server-wide or by channel overwrite; beyond what the member already has, only viewing and speaking (`ViewChannel`, `ReadMessageHistory`, `SendMessages`, `Connect`, `Speak`) |
 | By another bot rule (on join, level, shop) | no dangerous permission, server-wide or by channel overwrite |
+
+`authorize` applies "chosen by the member" to every self choice. The verification row is implemented and is reached only
+when the roles contract extends the request, with a value the service sets and never one from input.
 
 Configuring a role for any of the last three rows also needs the configuring staff member to pass the first row. A
 channel overwrite that only gives access to a channel is allowed (opt-in channels). Discord hides the overwrites of
@@ -261,3 +269,6 @@ command rules, settings and module switches are also recorded by the database it
 - Two writers with the same permission revision: one is refused.
 - Stale or missing mirror denies panel writes and personal-data reads.
 - End to end: the same command allowed and denied by role and by channel.
+- A `public` request on another member, or on a role without the actor's own id, is denied.
+- Self choice: a role above the bot, managed, `@everyone` or with a permission the member lacks is refused.
+- Staff role change: a member at or above the actor is refused; a member above the bot is not, when the role is below it.
