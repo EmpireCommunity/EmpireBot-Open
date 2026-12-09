@@ -11,6 +11,7 @@ export type {
   PanelActor,
   SystemActor,
 } from './authorization.js';
+export type { AuthorizationFacts, AuthorizationQuery, DeniedAttempt, FactRole, FactRule } from './facts.js';
 export type {
   AutocompleteChoice,
   AutocompleteContext,

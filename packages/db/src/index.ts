@@ -10,6 +10,8 @@ export const sharedMigrations: MigrationSeries = {
   directory: fileURLToPath(new URL('../migrations', import.meta.url)),
 };
 
+export { insertDeniedAttempt } from './audit.js';
+export { loadAuthorizationFacts } from './authorization.js';
 export { createPool, DatabaseRejectedError, errorCode, pingDatabase, waitForDatabase } from './connection.js';
 export type { Client, ConnectionSettings, Pool, WaitOptions } from './connection.js';
 export { grantJobsRights, JOBS_SCHEMA } from './jobs-rights.js';

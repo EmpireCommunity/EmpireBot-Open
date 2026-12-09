@@ -31,6 +31,7 @@ const TABLES = [
   'staff_verification',
   'schema_migration',
   'retention_setting',
+  'permission_revision',
 ];
 
 // docs/contracts/runtime.md, "Database roles": S select, I insert, U update, D delete.
@@ -55,6 +56,7 @@ const RIGHTS: Record<string, { bot: string; web: string }> = {
   staff_verification: { bot: 'SD', web: 'SIUD' },
   schema_migration: { bot: '', web: '' },
   retention_setting: { bot: 'S', web: '' },
+  permission_revision: { bot: 'SIUD', web: 'SIU' },
 };
 
 // Where the grants on some columns say more than those on the table.

@@ -8,6 +8,8 @@ const source = (path: string) => fileURLToPath(new URL(path, import.meta.url));
 // Critical areas (docs/contracts/packages.md, section 8b): at least 80% of lines and of branches, each area taken
 // together. A change that adds one (block, cooldown, authorization, member data) lists it here.
 const CRITICAL = [
+  // Authorization and its queries, the two-factor check and the record of refusals.
+  ['core/src/authorization/*.ts', 'db/src/authorization.ts', 'db/src/audit.ts'],
   // Interaction router.
   ['gateway/src/router.ts', 'gateway/src/targets.ts', 'gateway/src/input.ts', 'gateway/src/roles.ts'],
   // Role mirror: member data and server departures.
@@ -36,7 +38,7 @@ function areaGlob(patterns: readonly string[]): string {
 }
 
 // The global floor is the measured value: raise it when coverage grows, never lower it.
-const FLOOR = { lines: 97.7, branches: 89.9, functions: 94, statements: 94.7 };
+const FLOOR = { lines: 98, branches: 91.1, functions: 94.8, statements: 95.3 };
 
 // Unit and integration tests together, so it needs the throwaway PostgreSQL of vitest.integration.config.ts.
 export default defineConfig({
@@ -50,7 +52,7 @@ export default defineConfig({
     ],
   },
   test: {
-    include: ['packages/{contracts,core,db,gateway,i18n}/src/**/*.test.ts', 'tools/mirror/*.test.ts'],
+    include: ['packages/{contracts,core,db,gateway,i18n}/src/**/*.test.ts', 'tools/{authorization,mirror}/*.test.ts'],
     fileParallelism: false,
     testTimeout: 60_000,
     hookTimeout: 60_000,

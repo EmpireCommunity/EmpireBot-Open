@@ -61,14 +61,28 @@ const ROLE_ROWS = [
   ['command_rule', 'subject_id', "AND subject_type = 'role' AND effect IS DISTINCT FROM 'allow'"],
 ] as const;
 
-// Removes what names the roles that match: "= $2" for one, "<> ALL($2)" for those not listed.
+// Taken before the grants and rules, the order every writer of them follows, so that two of them cannot deadlock.
+async function lockRevision(client: Client, guildId: string): Promise<void> {
+  await client.query('INSERT INTO empirebot.permission_revision (guild_id) VALUES ($1) ON CONFLICT DO NOTHING', [
+    guildId,
+  ]);
+  await client.query('SELECT 1 FROM empirebot.permission_revision WHERE guild_id = $1 FOR UPDATE', [guildId]);
+}
+
+// Removes what names the roles that match: "= $2" for one, "<> ALL($2)" for those not listed. A role that is gone
+// changes the permission revision, so that a writer that read it before is refused.
 async function removeRoles(client: Client, guildId: string, match: string, roles: unknown): Promise<void> {
+  await lockRevision(client, guildId);
+  let removed = 0;
   for (const [table, column, condition] of ROLE_ROWS) {
-    await client.query(`DELETE FROM empirebot.${table} WHERE guild_id = $1 AND ${column} ${match} ${condition}`, [
-      guildId,
-      roles,
-    ]);
+    const { rowCount } = await client.query(
+      `DELETE FROM empirebot.${table} WHERE guild_id = $1 AND ${column} ${match} ${condition}`,
+      [guildId, roles],
+    );
+    removed += rowCount ?? 0;
   }
+  if (removed === 0) return;
+  await client.query('UPDATE empirebot.permission_revision SET revision = revision + 1 WHERE guild_id = $1', [guildId]);
 }
 
 // Whoever is not in the list left; the list replaces every mirrored role.

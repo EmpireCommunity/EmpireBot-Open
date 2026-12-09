@@ -232,3 +232,33 @@ describe('allow list of servers', () => {
     expect(error.message).not.toContain(value);
   });
 });
+
+describe('two-factor verification of staff', () => {
+  it.each([
+    ['the bot', loadBotConfig, bot],
+    ['the panel', loadWebConfig, web],
+  ] as const)('is required of %s unless development says otherwise', (_, load, env) => {
+    expect(load(env)).toMatchObject({ appProfile: 'production', requireStaffTwoFactor: true });
+    expect(load({ ...env, APP_PROFILE: 'development' })).toMatchObject({ requireStaffTwoFactor: true });
+    expect(load({ ...env, APP_PROFILE: 'development', REQUIRE_STAFF_TWO_FACTOR: 'false' })).toMatchObject({
+      appProfile: 'development',
+      requireStaffTwoFactor: false,
+    });
+  });
+
+  it.each<[string, Record<string, string>, string]>([
+    ['without a profile', { REQUIRE_STAFF_TWO_FACTOR: 'false' }, 'REQUIRE_STAFF_TWO_FACTOR'],
+    ['in production', { APP_PROFILE: 'production', REQUIRE_STAFF_TWO_FACTOR: 'false' }, 'REQUIRE_STAFF_TWO_FACTOR'],
+    [
+      'where secrets come from files only',
+      { APP_PROFILE: 'development', REQUIRE_STAFF_TWO_FACTOR: 'false', SECRETS_FILES_ONLY: 'true' },
+      'REQUIRE_STAFF_TWO_FACTOR',
+    ],
+    ['with a value that is neither', { REQUIRE_STAFF_TWO_FACTOR: 'no' }, 'REQUIRE_STAFF_TWO_FACTOR'],
+    ['with a profile that is neither', { APP_PROFILE: 'dev' }, 'APP_PROFILE'],
+  ])('cannot be turned off %s', (_, extra, key) => {
+    const error = failure(() => loadBotConfig({ ...bot, ...extra }));
+
+    expect(keys(error)).toContain(key);
+  });
+});

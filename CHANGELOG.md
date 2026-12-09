@@ -15,6 +15,15 @@ All notable changes to this project are documented here. The format follows
 
 ### Added
 
+- Permission check (`createAuthorizer` in `bot-core`), used by `bot` for every interaction: capabilities granted to
+  roles, command rules by role, channel, thread and category, hierarchy between actor, target and bot, what a role
+  carries when it is given, and a two-factor verification of the last 30 days for sensitive capabilities. It reads the
+  role mirror and denies when it cannot be trusted. Refused sensitive attempts are audited, limited per actor and
+  capability. Until the panel login exists, every sensitive capability is denied, the server owner's included.
+- `APP_PROFILE` and `REQUIRE_STAFF_TWO_FACTOR` for `bot` and `web`: two-factor can be turned off only in development,
+  and each such start logs a warning.
+- Migration 0003: one permission revision per server, changed when a deleted role takes rows with it, and command rules
+  that only override a cooldown.
 - Role mirror: `bot` keeps its servers, roles, channels and members in the database, with the writes of one server in the
   order of its events and a heartbeat every 15 s. A server counts as synchronized only after the complete member list; an
   unavailable server is not a departure; a server left while the bot was away is marked after the next session; a deleted
@@ -36,7 +45,7 @@ All notable changes to this project are documented here. The format follows
   `deploy --global` while the sample module is installed; tests pin the permission request of every protected target and,
   against the real library, the exit on a refused first connection.
 - Optional `ALLOWED_GUILD_IDS`: the bot refuses and leaves every other server.
-- A sample module with one public command and one button. Until the permission system exists, only public commands run.
+- A sample module with one public command and one button.
 - Numeric Discord error codes are kept in logs and job failures.
 - Failed processes are restarted with a growing wait, to stay within the Discord session start limit.
 - Runtime base: each process reads its own validated configuration (secrets from files, exit 78 naming the key), logs

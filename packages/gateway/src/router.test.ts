@@ -5,6 +5,8 @@ import { GATE_TIMEOUT_MS } from './router.js';
 import {
   autocomplete,
   button,
+  cacheChannel,
+  CHANNEL,
   GUILD,
   harness,
   member,
@@ -317,6 +319,31 @@ describe('the target the router fills', () => {
     // The library's own view of this member has lost the role: reading it would be wrong.
     expect(test.client.guilds.cache.get(GUILD)?.members.cache.get(USER)?.roles.cache.has(ROLE)).toBe(false);
     expect(rolesGiven(test)).toEqual({ actorRoleIds: [ROLE] });
+  });
+});
+
+describe('the thread the router reports', () => {
+  const THREAD = '100000000000000003';
+  const inThread = { ...echo(), channel: { id: THREAD, type: 11 } };
+  const given = (test: Harness) => test.ports.authorize.mock.calls[0]?.[0];
+
+  it('carries the parent of a thread', async () => {
+    const test = harness();
+    cacheChannel(test.client, { id: THREAD, type: 11, parent_id: CHANNEL });
+
+    await test.send(inThread);
+
+    expect(given(test)).toMatchObject({ channelId: THREAD });
+    expect(given(test)?.interaction).toEqual({ actorRoleIds: [ROLE], threadParentId: CHANNEL });
+  });
+
+  // Without the channel nobody can say it is not a thread: channel rules then refuse.
+  it('counts a channel the library does not hold as a thread with an unknown parent', async () => {
+    const test = harness();
+
+    await test.send(inThread);
+
+    expect(given(test)?.interaction).toEqual({ actorRoleIds: [ROLE], threadParentId: null });
   });
 });
 

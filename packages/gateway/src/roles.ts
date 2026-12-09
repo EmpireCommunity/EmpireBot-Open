@@ -11,3 +11,15 @@ export function roleIdsOf(member: unknown): readonly string[] | null {
   if (!Array.isArray(ids) || !ids.every((id) => typeof id === 'string')) return null;
   return [...(ids as string[])];
 }
+
+/**
+ * What channel rules need of a thread: absent for any other channel, and null when the parent is not known. The library
+ * hands over the channel only when it has it cached: without it the request counts as a thread with an unknown parent,
+ * so that a rule is never skipped.
+ */
+export function threadParentOf(channel: { isThread(): boolean; parentId?: string | null } | null): {
+  threadParentId?: string | null;
+} {
+  if (channel === null) return { threadParentId: null };
+  return channel.isThread() ? { threadParentId: channel.parentId ?? null } : {};
+}

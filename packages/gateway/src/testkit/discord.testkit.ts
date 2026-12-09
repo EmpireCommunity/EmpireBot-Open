@@ -13,6 +13,10 @@ import { createRouter } from '../router.js';
  * reaches the network.
  */
 
+// For the tests under tools/, which cannot import a package by its name.
+export { Secret } from '@empirecommunity/bot-core';
+export { Events, Status } from 'discord.js';
+
 export const GUILD = '100000000000000001';
 export const CHANNEL = '100000000000000002';
 export const USER = '200000000000000001';
@@ -190,8 +194,26 @@ export interface Call {
   readonly body: Record<string, unknown> | undefined;
 }
 
+/** As a bot holds it after the server arrived. The server itself stays out of the cache. */
+export function cacheChannel(client: Client, data: { id: string; type: number; parent_id?: string | null }): void {
+  const guilds = client.guilds as unknown as { _add(guild: object, cache: boolean): object };
+  const channels = client.channels as unknown as { _add(channel: object, guild: object): unknown };
+  const guild = guilds._add({ id: GUILD, unavailable: false, roles: [] }, false);
+  channels._add({ guild_id: GUILD, ...data }, guild);
+}
+
+/** The text of every response, in order. */
+export const textsOf = (calls: readonly Call[]): string[] =>
+  calls.flatMap(({ body }) => {
+    const data = (body?.['data'] ?? body) as { content?: string } | undefined;
+    return data?.content === undefined ? [] : [data.content];
+  });
+
+export const labTranslator = () => createTranslator(labCatalogs());
+
 export function fakeDiscord() {
   const client = new Client({ intents: [] });
+  cacheChannel(client, { id: CHANNEL, type: 0 });
   const calls: Call[] = [];
   const record =
     (method: Call['method']) =>
@@ -279,11 +301,6 @@ export function harness(options: { allowedGuilds?: string[] } = {}) {
   );
   /** How many different handlers ran. */
   const handled = () => handlers.filter((handler) => vi.mocked(handler).mock.calls.length > 0).length;
-  /** The text of every response, in order. */
-  const texts = () =>
-    discord.calls.flatMap(({ body }) => {
-      const data = (body?.['data'] ?? body) as { content?: string } | undefined;
-      return data?.content === undefined ? [] : [data.content];
-    });
+  const texts = () => textsOf(discord.calls);
   return { ...discord, bot, ports, entries, leaveGuild, router, send, handled, texts };
 }

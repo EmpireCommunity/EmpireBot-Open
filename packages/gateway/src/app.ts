@@ -40,6 +40,8 @@ export interface BotApp {
   /** Logs in, retrying what time can fix, until connected or stopped. */
   start(): Promise<void>;
   isConnected(): boolean;
+  /** The bot's own user id, undefined until Discord said it. */
+  botUserId(): string | undefined;
   /**
    * Rejects when the process must end: with a ConfigError when only a change by the operator can help, and with an
    * ordinary error when it should be started again, clean. After stop() the caller exits the process.
@@ -217,6 +219,7 @@ export function createBotApp(options: BotAppOptions): BotApp {
       }
     },
     isConnected,
+    botUserId: () => client?.user?.id,
     async stop() {
       stopping = true;
       stopWaiting.abort();

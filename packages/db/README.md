@@ -2,9 +2,10 @@
 
 PostgreSQL queries, migrations and migration runner.
 
-Today it holds the connection pool of one database role, the migration runner and the first migration. Migrations are
-forward-only SQL files named `NNNN_name.sql`; an applied file is never edited, since a changed checksum stops the run.
-Only `migrate` applies them, as the owner role, under a lock that keeps two runs apart.
+Today it holds the connection pool of one database role, the migration runner, the shared migrations and the queries of
+the role mirror and of the permission check. Migrations are forward-only SQL files named `NNNN_name.sql`; an applied
+file is never edited, since a changed checksum stops the run. Only `migrate` applies them, as the owner role, under a
+lock that keeps two runs apart.
 
 Part of [EmpireBot-Open](https://github.com/EmpireCommunity/EmpireBot-Open), licensed GPL-3.0-only. What this package may
 depend on is set in the

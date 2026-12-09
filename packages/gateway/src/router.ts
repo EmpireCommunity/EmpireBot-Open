@@ -9,7 +9,7 @@ import type { GatewayPorts } from './ports.js';
 import type { Registry } from './registry.js';
 import { createRenderer, escapeParams } from './render.js';
 import { createResponder, type Responder } from './responder.js';
-import { roleIdsOf } from './roles.js';
+import { roleIdsOf, threadParentOf } from './roles.js';
 import { findTarget, type HandledInteraction, isHandled, type Target, unknownFields } from './targets.js';
 
 /**
@@ -93,7 +93,7 @@ async function runGates(exchange: Exchange, deps: RouterDependencies, guildId: s
     }
     const actorRoleIds = roleIdsOf(interaction.member);
     if (!actorRoleIds) throw new Error('the interaction carries no member');
-    const roles = { actorRoleIds, ...target.targetMember };
+    const roles = { actorRoleIds, ...target.targetMember, ...threadParentOf(interaction.channel) };
     const actor = { kind: 'member', userId } as const;
     const channelId = interaction.channelId;
     const decision = await within(

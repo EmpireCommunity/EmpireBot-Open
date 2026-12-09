@@ -7,6 +7,7 @@ import { type Environment, isSet, readSecret, refuseSecrets } from './secrets.js
 export const LOG_LEVELS = ['fatal', 'error', 'warn', 'info', 'debug'] as const;
 export type LogLevel = (typeof LOG_LEVELS)[number];
 export type ProcessName = 'bot' | 'web' | 'migrate';
+export type AppProfile = 'production' | 'development';
 
 export interface DatabaseSettings {
   readonly host: string;
@@ -21,7 +22,14 @@ interface CommonConfig {
   readonly database: DatabaseSettings;
 }
 
-export interface BotConfig extends CommonConfig {
+/** What the processes that check permissions for people read. */
+export interface StaffSecurity {
+  readonly appProfile: AppProfile;
+  /** False only in development: every start then says so (docs/contracts/runtime.md). */
+  readonly requireStaffTwoFactor: boolean;
+}
+
+export interface BotConfig extends CommonConfig, StaffSecurity {
   readonly healthPort: number;
   readonly discordBotToken: Secret;
   readonly pseudonymKey: Secret;
@@ -29,7 +37,7 @@ export interface BotConfig extends CommonConfig {
   readonly allowedGuildIds: readonly string[];
 }
 
-export interface WebConfig extends CommonConfig {
+export interface WebConfig extends CommonConfig, StaffSecurity {
   readonly healthPort: number;
   readonly discordClientSecret: Secret;
   readonly sessionKey: Secret;
@@ -125,6 +133,27 @@ function readGraceDays(env: Environment) {
   return { days, problems };
 }
 
+// Absent means production and required: a development setting that reaches a server by mistake stops the start.
+function readStaffSecurity(env: Environment, filesOnly: boolean) {
+  const value = (key: string, fallback: string) => (isSet(env, key) ? (env[key] ?? '') : fallback);
+  const appProfile = value('APP_PROFILE', 'production');
+  const required = value('REQUIRE_STAFF_TWO_FACTOR', 'true');
+  const problems: ConfigProblem[] = [];
+  if (appProfile !== 'production' && appProfile !== 'development') {
+    problems.push({ key: 'APP_PROFILE', reason: 'must be production or development' });
+  }
+  const key = 'REQUIRE_STAFF_TWO_FACTOR';
+  if (required !== 'true' && required !== 'false') problems.push({ key, reason: 'must be true or false' });
+  if (required === 'false' && (appProfile !== 'development' || filesOnly)) {
+    problems.push({ key, reason: 'may be false only with APP_PROFILE=development and without SECRETS_FILES_ONLY' });
+  }
+  const security: StaffSecurity = {
+    appProfile: appProfile === 'development' ? 'development' : 'production',
+    requireStaffTwoFactor: required !== 'false',
+  };
+  return { security, problems };
+}
+
 function load(processName: ProcessName, env: Environment) {
   const { settings, problems } = readSettings(env, processName === 'web' ? DEFAULT_HEALTH_PORT.web : DEFAULT_HEALTH_PORT.bot);
   const own: readonly string[] = ['DATABASE_PASSWORD', ...OWN_SECRETS[processName]];
@@ -135,7 +164,11 @@ function load(processName: ProcessName, env: Environment) {
   const read = readSecrets(env, own, settings.SECRETS_FILES_ONLY === 'true');
   const allowed = processName === 'bot' ? readAllowedGuilds(env) : { ids: [], problems: [] };
   const grace = processName === 'migrate' ? readGraceDays(env) : { days: DEFAULT_GRACE_DAYS, problems: [] };
-  const allProblems = [...problems, ...allowed.problems, ...grace.problems, ...refused, ...read.problems];
+  const staff =
+    processName === 'migrate'
+      ? { security: { appProfile: 'production', requireStaffTwoFactor: true } as const, problems: [] }
+      : readStaffSecurity(env, settings.SECRETS_FILES_ONLY === 'true');
+  const allProblems = [problems, allowed.problems, grace.problems, staff.problems, refused, read.problems].flat();
   if (allProblems.length > 0) throw new ConfigError(processName, allProblems);
   forgetPlainSecrets(env, own);
   const secret = (key: string): Secret => {
@@ -153,15 +186,17 @@ function load(processName: ProcessName, env: Environment) {
       password: secret('DATABASE_PASSWORD'),
     },
   };
-  return { common, settings, secret, allowedGuildIds: allowed.ids, memberGraceDays: grace.days };
+  const { security } = staff;
+  return { common, settings, secret, security, allowedGuildIds: allowed.ids, memberGraceDays: grace.days };
 }
 
 // The only place of the project that reads the environment (docs/contracts/runtime.md, "Configuration").
 
 export function loadBotConfig(env: Environment = process.env): BotConfig {
-  const { common, settings, secret, allowedGuildIds } = load('bot', env);
+  const { common, settings, secret, security, allowedGuildIds } = load('bot', env);
   return {
     ...common,
+    ...security,
     healthPort: settings.HEALTH_PORT,
     discordBotToken: secret('DISCORD_BOT_TOKEN'),
     pseudonymKey: secret('PSEUDONYM_KEY'),
@@ -170,9 +205,10 @@ export function loadBotConfig(env: Environment = process.env): BotConfig {
 }
 
 export function loadWebConfig(env: Environment = process.env): WebConfig {
-  const { common, settings, secret } = load('web', env);
+  const { common, settings, secret, security } = load('web', env);
   return {
     ...common,
+    ...security,
     healthPort: settings.HEALTH_PORT,
     discordClientSecret: secret('DISCORD_CLIENT_SECRET'),
     sessionKey: secret('SESSION_KEY'),
