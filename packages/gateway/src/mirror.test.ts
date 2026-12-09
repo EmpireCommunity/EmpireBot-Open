@@ -1,6 +1,7 @@
 import type { MirrorStore } from '@empirecommunity/bot-contracts';
 import { afterEach, describe, expect, it, vi } from 'vitest';
 
+import { REQUEST_GAP_MS } from './member-sync.js';
 import { createMirror, type Mirror } from './mirror.js';
 import { present, recordingLogger } from './testkit/discord.testkit.js';
 
@@ -110,6 +111,7 @@ describe('role mirror', () => {
   });
 
   it('synchronizes again the servers of the other shards after a new session', async () => {
+    vi.useFakeTimers();
     const test = start();
     await test.send('GUILD_CREATE', guild(GUILD), 0);
     await test.send('GUILD_CREATE', guild(OTHER), 1);
@@ -118,6 +120,7 @@ describe('role mirror', () => {
     await test.send('READY', { guilds: [{ id: GUILD }], shard: [0, 2] }, 0);
 
     expect(test.calls).toEqual(['markAllStale', 'markLeftExcept', 'saveGuild']);
+    await vi.advanceTimersByTimeAsync(REQUEST_GAP_MS);
     expect(present(test.requestMembers.mock.lastCall).slice(0, 2)).toEqual([1, OTHER]);
   });
 

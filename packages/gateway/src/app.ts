@@ -17,6 +17,7 @@ import { pause } from './pause.js';
 import type { GatewayPorts } from './ports.js';
 import { createRegistry, type InstalledModule } from './registry.js';
 import { NO_MENTIONS } from './responder.js';
+import { type DeliveredChannel, deliveredChannelOf } from './roles.js';
 import { createRouter } from './router.js';
 
 /** The gateway connection of the bot process: login, health, the allow list and what ends the process. */
@@ -53,6 +54,8 @@ export interface BotApp {
 const FIRST_RETRY_MS = 5000;
 const MAX_RETRY_MS = 5 * 60_000;
 const DRAIN_MS = 5000;
+/** Channels of payloads kept until the library emits their interaction; far more than can be on the way. */
+const MAX_DELIVERED = 1000;
 /** The contract asks for one at least every 20 s. */
 export const HEARTBEAT_MS = 15_000;
 /** A shard in one of these has a connection: Discord sends the servers before the library calls it ready. */
@@ -147,12 +150,28 @@ export function createBotApp(options: BotAppOptions): BotApp {
     }
   };
 
+  // The raw packet comes before the event the library builds from it, and both name the interaction.
+  const delivered = new Map<string, DeliveredChannel>();
+  const keepChannel = (data: unknown) => {
+    const found = deliveredChannelOf(data);
+    if (!found) return;
+    delivered.set(found.id, found.channel);
+    const [oldest] = delivered.keys();
+    if (delivered.size > MAX_DELIVERED && oldest !== undefined) delivered.delete(oldest);
+  };
+
   const wire = (next: Client) => {
-    next.on(Events.InteractionCreate, (interaction) => void router.handle(interaction));
+    next.on(Events.InteractionCreate, (interaction) => {
+      const channel = delivered.get(interaction.id);
+      delivered.delete(interaction.id);
+      void router.handle(interaction, channel);
+    });
     next.on(Events.GuildCreate, (guild) => void enforceAllowList([guild.id]));
     // READY opens a new session; a resume does not send it. The library's "shard ready" comes only after the servers.
     next.on(Events.Raw, (packet: { t?: string; d?: unknown }, shardId: number) => {
-      if (!stopping && packet.t) mirror.dispatch(packet.t, packet.d, shardId);
+      if (stopping || !packet.t) return;
+      if (packet.t === 'INTERACTION_CREATE') return keepChannel(packet.d);
+      mirror.dispatch(packet.t, packet.d, shardId);
     });
     next.on(Events.ShardReady, (shardId) => {
       logger.info('gateway.ready', { shardId });

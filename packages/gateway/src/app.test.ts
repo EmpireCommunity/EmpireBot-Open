@@ -5,7 +5,18 @@ import { Client, type ClientOptions, Events, GatewayIntentBits, RESTEvents, Rout
 import { afterEach, describe, expect, it, vi } from 'vitest';
 
 import { type BotAppOptions, createBotApp } from './app.js';
-import { labBot, labCatalogs, labManifest, openPorts, present, recordingLogger } from './testkit/discord.testkit.js';
+import { REQUEST_GAP_MS } from './member-sync.js';
+import {
+  CHANNEL,
+  fakeDiscord,
+  labBot,
+  labCatalogs,
+  labManifest,
+  openPorts,
+  present,
+  recordingLogger,
+  slash,
+} from './testkit/discord.testkit.js';
 
 const ALLOWED = '100000000000000001';
 const STRANGER = '100000000000000009';
@@ -27,6 +38,7 @@ function start(
   const markAllStale = vi.fn(options.markAllStale ?? (async () => undefined));
   const markLeftExcept = vi.fn<MirrorStore['markLeftExcept']>(async () => undefined);
   const { logger, entries } = recordingLogger();
+  const ports = openPorts();
   const createClient: NonNullable<BotAppOptions['createClient']> = (clientOptions) => {
     const client = new Client(clientOptions);
     // The library makes its shards once Discord has said where to connect, before the first connection.
@@ -42,7 +54,7 @@ function start(
   const app = createBotApp({
     modules: [{ manifest: labManifest, bot: labBot() }],
     translator: createTranslator(labCatalogs()),
-    ports: openPorts(),
+    ports,
     logger,
     token: new Secret('synthetic-token'),
     allowedGuildIds: options.allowedGuildIds ?? [],
@@ -56,7 +68,7 @@ function start(
     createClient,
   });
   const current = () => present(clients.at(-1));
-  return { app, current, clients, given, login, leave, markAllStale, markLeftExcept, entries };
+  return { app, current, clients, given, login, leave, markAllStale, markLeftExcept, entries, ports };
 }
 
 const failing = (code: string) => async (): Promise<string> => {
@@ -127,6 +139,23 @@ describe('gateway lifecycle', () => {
 
     expect(test.login).toHaveBeenCalledWith('synthetic-token');
     expect(JSON.stringify(test.entries)).not.toContain('synthetic-token');
+  });
+
+  it('hands the router the thread parent the payload carried, for a channel the library does not hold', async () => {
+    const test = start();
+    await test.app.start();
+    const thread = { id: '100000000000000003', type: 12 };
+    const interaction = fakeDiscord().build({ ...slash('echo', [{ type: 3, name: 'text', value: 'x' }]), channel: thread });
+    // Its answer goes nowhere: the interaction belongs to another client.
+    Object.assign(interaction.client.rest, { post: async () => undefined });
+    const raw = { t: 'INTERACTION_CREATE', d: { id: interaction.id, channel: { ...thread, parent_id: CHANNEL } } };
+
+    test.current().emit(Events.Raw, raw, 0);
+    test.current().emit(Events.InteractionCreate, interaction);
+
+    await vi.waitFor(() => expect(test.ports.authorize).toHaveBeenCalled());
+    expect(test.ports.authorize.mock.calls[0]?.[0].interaction).toMatchObject({ threadParentId: CHANNEL });
+    await test.app.stop();
   });
 
   it.each<[string, string[], number]>([
@@ -246,6 +275,7 @@ describe('gateway lifecycle', () => {
     const test = start();
     await test.app.start();
     const send = vi.fn();
+    vi.useFakeTimers();
     test.current().ws.shards.set(0, { status: Status.Connecting, send } as never);
     const guild = { id: ALLOWED, name: 'a', owner_id: ALLOWED, channels: [], roles: [EVERYONE] };
 
@@ -254,6 +284,7 @@ describe('gateway lifecycle', () => {
 
     test.current().ws.shards.set(0, { status: Status.WaitingForGuilds, send } as never);
     test.current().emit(Events.Raw, { t: 'GUILD_CREATE', d: { ...guild, id: STRANGER } }, 0);
+    vi.advanceTimersByTime(REQUEST_GAP_MS);
     expect(send).toHaveBeenCalledWith({
       op: 8,
       d: { guild_id: STRANGER, query: '', limit: 0, nonce: expect.stringMatching(/^[0-9a-f]{24}$/) },

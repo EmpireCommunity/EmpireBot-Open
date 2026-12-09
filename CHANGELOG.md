@@ -24,6 +24,9 @@ All notable changes to this project are documented here. The format follows
   and each such start logs a warning.
 - Migration 0003: one permission revision per server, changed when a deleted role takes rows with it, and command rules
   that only override a cooldown.
+- Channel rules in a thread the library does not hold use the parent the interaction itself carried.
+- Member lists are requested at most one every 600 ms, a list that cannot be saved is asked again after a growing wait,
+  and the mirror writes at most 5 servers at once, so that permission checks keep database connections.
 - Role mirror: `bot` keeps its servers, roles, channels and members in the database, with the writes of one server in the
   order of its events and a heartbeat every 15 s. A server counts as synchronized only after the complete member list; an
   unavailable server is not a departure; a server left while the bot was away is marked after the next session; a deleted

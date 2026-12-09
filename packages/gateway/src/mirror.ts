@@ -2,6 +2,7 @@ import type { MirrorChannel, MirrorGuild, MirrorRole, MirrorStore } from '@empir
 import { errorSummary, type Logger } from '@empirecommunity/bot-core';
 import type { z } from 'zod';
 
+import { createLimit } from './limit.js';
 import { createMemberSync, type MemberSync } from './member-sync.js';
 import { payloads } from './mirror-payloads.js';
 import { pause } from './pause.js';
@@ -51,8 +52,12 @@ interface Server {
   tail: Promise<void>;
 }
 
+/** Half of the pool of `bot`: the permission check of an interaction must not wait behind a restart. */
+export const MAX_WRITES = 5;
+
 interface Context {
   readonly deps: MirrorDependencies;
+  readonly limit: ReturnType<typeof createLimit>;
   readonly servers: Map<string, Server>;
   barrier: Promise<void>;
   /** Sessions whose preparation is not done: until then rows of the previous one may still read as fresh. */
@@ -76,7 +81,7 @@ function enqueue(context: Context, server: Server, write: (store: MirrorStore) =
   const { barrier, deps } = context;
   server.tail = server.tail
     .then(() => barrier)
-    .then(() => write(deps.store))
+    .then(() => context.limit(() => write(deps.store)))
     .catch((error: unknown) => {
       server.dirty = true;
       deps.logger.error('mirror.write_failed', { guildId: server.guildId, ...errorSummary(error) });
@@ -277,6 +282,7 @@ function createSync(context: Context): MemberSync {
         // Never fresh over a write that failed or a server that is gone.
         if (server.dirty || server.broken || server.presence !== 'present') return;
         await store.saveMemberList(guildId, members);
+        context.sync.saved(guildId);
         deps.logger.info('mirror.synced', { guildId, members: members.length });
       });
     },
@@ -303,7 +309,8 @@ async function beat(context: Context): Promise<void> {
 
 export function createMirror(deps: MirrorDependencies): Mirror {
   const servers = new Map<string, Server>();
-  const context = { deps, servers, barrier: Promise.resolve(), preparing: 0 } as Context;
+  const limit = createLimit(MAX_WRITES);
+  const context = { deps, limit, servers, barrier: Promise.resolve(), preparing: 0 } as Context;
   context.sync = createSync(context);
   const idle = async () => {
     await context.barrier;

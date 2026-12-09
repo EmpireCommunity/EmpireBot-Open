@@ -9,7 +9,7 @@ import type { GatewayPorts } from './ports.js';
 import type { Registry } from './registry.js';
 import { createRenderer, escapeParams } from './render.js';
 import { createResponder, type Responder } from './responder.js';
-import { roleIdsOf, threadParentOf } from './roles.js';
+import { type DeliveredChannel, roleIdsOf, threadParentOf } from './roles.js';
 import { findTarget, type HandledInteraction, isHandled, type Target, unknownFields } from './targets.js';
 
 /**
@@ -33,8 +33,8 @@ export interface RouterDependencies {
 }
 
 export interface Router {
-  /** Never rejects. */
-  handle(interaction: Interaction): Promise<void>;
+  /** Never rejects. `delivered` is the channel as the payload carried it, when the caller has it. */
+  handle(interaction: Interaction, delivered?: DeliveredChannel): Promise<void>;
   /** Resolves when nothing is being handled. */
   idle(): Promise<void>;
 }
@@ -43,6 +43,7 @@ type Locales = { readonly member: Locale; readonly guild: Locale };
 
 interface Exchange {
   readonly interaction: HandledInteraction;
+  readonly delivered: DeliveredChannel | undefined;
   locales: Locales;
   responder: Responder | null;
   /** What the logs say it was about, once that is known. */
@@ -93,7 +94,7 @@ async function runGates(exchange: Exchange, deps: RouterDependencies, guildId: s
     }
     const actorRoleIds = roleIdsOf(interaction.member);
     if (!actorRoleIds) throw new Error('the interaction carries no member');
-    const roles = { actorRoleIds, ...target.targetMember, ...threadParentOf(interaction.channel) };
+    const roles = { actorRoleIds, ...target.targetMember, ...threadParentOf(interaction.channel, exchange.delivered) };
     const actor = { kind: 'member', userId } as const;
     const channelId = interaction.channelId;
     const decision = await within(
@@ -206,10 +207,11 @@ async function fail(exchange: Exchange, deps: RouterDependencies, error: unknown
 export function createRouter(deps: RouterDependencies): Router {
   const running = new Set<Promise<void>>();
 
-  const serve = async (interaction: HandledInteraction) => {
+  const serve = async (interaction: HandledInteraction, delivered: DeliveredChannel | undefined) => {
     const member = toLocale(interaction.locale);
     const guild = toLocale(interaction.guildLocale);
-    const exchange: Exchange = { interaction, locales: { member, guild }, responder: null, about: {} };
+    const locales = { member, guild };
+    const exchange: Exchange = { interaction, delivered, locales, responder: null, about: {} };
     try {
       await pipeline(exchange, deps);
     } catch (error) {
@@ -218,9 +220,9 @@ export function createRouter(deps: RouterDependencies): Router {
   };
 
   return {
-    async handle(interaction) {
+    async handle(interaction, delivered) {
       if (!isHandled(interaction)) return;
-      const work = serve(interaction);
+      const work = serve(interaction, delivered);
       running.add(work);
       try {
         await work;

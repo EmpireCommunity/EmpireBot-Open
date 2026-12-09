@@ -1,6 +1,6 @@
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 
-import { CHUNK_TIMEOUT_MS, createMemberSync, REQUEST_INTERVAL_MS } from './member-sync.js';
+import { CHUNK_TIMEOUT_MS, createMemberSync, REQUEST_GAP_MS, REQUEST_INTERVAL_MS } from './member-sync.js';
 
 beforeEach(() => vi.useFakeTimers());
 afterEach(() => vi.useRealTimers());
@@ -31,8 +31,34 @@ describe('member lists', () => {
 
     test.answer('a');
 
+    // Not at once: a connection takes only so many sends a minute.
+    vi.advanceTimersByTime(REQUEST_GAP_MS - 1);
+    expect(test.asked()).toEqual(['a']);
+    vi.advanceTimersByTime(1);
     expect(test.asked()).toEqual(['a', 'b']);
     expect(test.complete).toHaveBeenCalledOnce();
+  });
+
+  it('waits longer each time while the list of a server cannot be saved', () => {
+    const test = start();
+    const askedAfter = (milliseconds: number) => {
+      const before = test.asked().length;
+      test.sync.schedule('a');
+      vi.advanceTimersByTime(milliseconds - 1);
+      expect(test.asked()).toHaveLength(before);
+      vi.advanceTimersByTime(1);
+      expect(test.asked()).toHaveLength(before + 1);
+    };
+    test.sync.schedule('a');
+    test.answer('a');
+    askedAfter(REQUEST_INTERVAL_MS);
+    test.answer('a');
+    askedAfter(2 * REQUEST_INTERVAL_MS);
+    test.answer('a');
+
+    test.sync.saved('a');
+
+    askedAfter(REQUEST_INTERVAL_MS);
   });
 
   it('gives up a list that stops arriving, and asks again after a growing wait', () => {

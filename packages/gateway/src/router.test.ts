@@ -345,6 +345,19 @@ describe('the thread the router reports', () => {
 
     expect(given(test)?.interaction).toEqual({ actorRoleIds: [ROLE], threadParentId: null });
   });
+
+  // A private thread the bot is not in is never cached, but its payload still names the parent.
+  it.each([
+    ['a thread', { type: 12, parentId: CHANNEL }, { threadParentId: CHANNEL }],
+    ['a thread without a parent', { type: 12, parentId: null }, { threadParentId: null }],
+    ['another channel', { type: 0, parentId: '9' }, {}],
+  ])('takes from the payload what the library does not hold: %s', async (_, delivered, expected) => {
+    const test = harness();
+
+    await test.router.handle(test.build(inThread), delivered);
+
+    expect(given(test)?.interaction).toEqual({ actorRoleIds: [ROLE], ...expected });
+  });
 });
 
 describe('replies', () => {

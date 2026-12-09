@@ -4,7 +4,7 @@
 -- One row, written by migrate from MEMBER_GRACE_DAYS.
 CREATE TABLE empirebot.retention_setting (
   only_row boolean PRIMARY KEY DEFAULT true CHECK (only_row),
-  member_grace_days integer NOT NULL CHECK (member_grace_days >= 1)
+  member_grace_days integer NOT NULL CHECK (member_grace_days BETWEEN 1 AND 3650)
 );
 
 INSERT INTO empirebot.retention_setting (member_grace_days) VALUES (30);
