@@ -61,7 +61,7 @@ export interface MirrorStore {
   saveGuild(guild: MirrorGuild): Promise<void>;
   updateGuild(guildId: string, details: MirrorGuildDetails): Promise<void>;
   saveRole(guildId: string, role: MirrorRole): Promise<void>;
-  /** With its member roles, grants and command rules. */
+  /** With its member roles, grants and command rules, except the allow rules. */
   deleteRole(guildId: string, roleId: string): Promise<void>;
   saveChannel(guildId: string, channel: MirrorChannel): Promise<void>;
   deleteChannel(guildId: string, channelId: string): Promise<void>;

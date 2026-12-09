@@ -183,41 +183,53 @@ describe('full synchronization', () => {
 });
 
 describe('a deleted role', () => {
-  const grant = async (guildId: string, roleId: string) => {
+  const configure = async (guildId: string, roleId: string) => {
     await select(
       `INSERT INTO empirebot.permission_grant (guild_id, role_id, capability, effect)
-       VALUES ($1, $2, 'core.admin', 'allow')`,
+       VALUES ($1, $2, 'core.setup', 'allow'), ($1, $2, 'core.audit.read', 'deny')`,
       guildId,
       roleId,
     );
     await select(
       `INSERT INTO empirebot.command_rule (guild_id, command_key, subject_type, subject_id, effect)
-       VALUES ($1, 'core.ping', 'role', $2, 'allow')`,
+       VALUES ($1, 'sample.allowed', 'role', $2, 'allow'), ($1, 'sample.denied', 'role', $2, 'deny')`,
       guildId,
       roleId,
     );
   };
-  const left = (guildId: string) =>
-    select(
-      `SELECT role_id::text AS id FROM empirebot.permission_grant WHERE guild_id = $1
-       UNION ALL SELECT subject_id::text FROM empirebot.command_rule WHERE guild_id = $1 ORDER BY 1`,
-      guildId,
-    );
+  const left = async (guildId: string) =>
+    (
+      await select(
+        `SELECT role_id::text || ' grant ' || effect AS row FROM empirebot.permission_grant WHERE guild_id = $1
+         UNION ALL SELECT subject_id::text || ' rule ' || effect FROM empirebot.command_rule WHERE guild_id = $1
+         ORDER BY 1`,
+        guildId,
+      )
+    ).map(({ row }) => row);
 
-  it.each(['by its event', 'found by a synchronization'])('takes its grants and rules with it, %s', async (how) => {
-    const test = start();
-    const id = newId();
-    await test.send('GUILD_CREATE', guild(id, { roles: [role('51'), role('52')] }));
-    await grant(id, '51');
-    await grant(id, '52');
-    await test.chunk(id, [member('1', ['51', '52'])]);
+  it.each(['by its event', 'found by a synchronization'])(
+    'takes its grants and deny rules with it and keeps its allow rules, %s',
+    async (how) => {
+      const test = start();
+      const id = newId();
+      await test.send('GUILD_CREATE', guild(id, { roles: [role('51'), role('52')] }));
+      await configure(id, '51');
+      await configure(id, '52');
+      await test.chunk(id, [member('1', ['51', '52'])]);
 
-    if (how === 'by its event') await test.send('GUILD_ROLE_DELETE', { guild_id: id, role_id: '51' });
-    else await start().send('GUILD_CREATE', guild(id, { roles: [role('52')] }));
+      if (how === 'by its event') await test.send('GUILD_ROLE_DELETE', { guild_id: id, role_id: '51' });
+      else await start().send('GUILD_CREATE', guild(id, { roles: [role('52')] }));
 
-    expect(await left(id)).toEqual([{ id: '52' }, { id: '52' }]);
-    expect(await members(id)).toEqual([{ user: '1', left: false, roles: ['52'] }]);
-  });
+      expect(await left(id)).toEqual([
+        '51 rule allow',
+        '52 grant allow',
+        '52 grant deny',
+        '52 rule allow',
+        '52 rule deny',
+      ]);
+      expect(await members(id)).toEqual([{ user: '1', left: false, roles: ['52'] }]);
+    },
+  );
 });
 
 describe('servers the bot is in', () => {

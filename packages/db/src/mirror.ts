@@ -52,12 +52,13 @@ async function upsertChannels(client: Client, guildId: string, channels: readonl
   );
 }
 
-// Everything that names a role. Grants and command rules are recorded tables: they write their own audit rows.
+// What goes with a deleted role. Its allow rules stay: they then match nobody, so deleting a role never widens a command
+// (docs/contracts/permissions.md, "Command rules"). Grants and command rules record their own audit rows.
 const ROLE_ROWS = [
   ['guild_role', 'role_id', ''],
   ['member_role', 'role_id', ''],
   ['permission_grant', 'role_id', ''],
-  ['command_rule', 'subject_id', "AND subject_type = 'role'"],
+  ['command_rule', 'subject_id', "AND subject_type = 'role' AND effect IS DISTINCT FROM 'allow'"],
 ] as const;
 
 // Removes what names the roles that match: "= $2" for one, "<> ALL($2)" for those not listed.
