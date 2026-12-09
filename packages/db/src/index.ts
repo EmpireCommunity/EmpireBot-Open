@@ -15,7 +15,8 @@ export type { Client, ConnectionSettings, Pool, WaitOptions } from './connection
 export { grantJobsRights, JOBS_SCHEMA } from './jobs-rights.js';
 export { runMigrations, withOwnerSession } from './migrate.js';
 export type { OwnerSession } from './migrate.js';
-export { markMirrorStale } from './mirror.js';
+export { createMirrorStore, markMirrorStale } from './mirror.js';
 export { MigrationError, planMigrations, readSeries } from './plan.js';
 export type { AppliedMigration, Migration, MigrationSeries, SeriesFiles } from './plan.js';
+export { setMemberGraceDays } from './retention.js';
 export { assertApplicationRole, BOT_ROLE, ElevatedRoleError, OWNER_ROLE } from './roles.js';

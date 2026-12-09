@@ -1,3 +1,4 @@
+import type { MirrorStore } from '@empirecommunity/bot-contracts';
 import { exitCodeFor, Secret } from '@empirecommunity/bot-core';
 import { createTranslator } from '@empirecommunity/bot-i18n';
 import { Client, type ClientOptions, Events, GatewayIntentBits, RESTEvents, Routes, Status } from 'discord.js';
@@ -8,6 +9,7 @@ import { labBot, labCatalogs, labManifest, openPorts, present, recordingLogger }
 
 const ALLOWED = '100000000000000001';
 const STRANGER = '100000000000000009';
+const EVERYONE = { id: ALLOWED, name: '@everyone', position: 0, permissions: '0', managed: false };
 
 /** The app with every client it creates kept, and `login` and the REST calls replaced. */
 function start(
@@ -15,14 +17,15 @@ function start(
     login?: (token?: string) => Promise<string>;
     allowedGuildIds?: string[];
     reachedShards?: boolean;
-    markMirrorStale?: () => Promise<void>;
+    markAllStale?: () => Promise<void>;
   } = {},
 ) {
   const clients: Client[] = [];
   const given: ClientOptions[] = [];
   const login = vi.fn(options.login ?? (async () => 'ok'));
   const leave = vi.fn<(route: string) => Promise<void>>(async () => undefined);
-  const markMirrorStale = vi.fn(options.markMirrorStale ?? (async () => undefined));
+  const markAllStale = vi.fn(options.markAllStale ?? (async () => undefined));
+  const markLeftExcept = vi.fn<MirrorStore['markLeftExcept']>(async () => undefined);
   const { logger, entries } = recordingLogger();
   const createClient: NonNullable<BotAppOptions['createClient']> = (clientOptions) => {
     const client = new Client(clientOptions);
@@ -43,11 +46,17 @@ function start(
     logger,
     token: new Secret('synthetic-token'),
     allowedGuildIds: options.allowedGuildIds ?? [],
-    markMirrorStale,
+    mirror: {
+      markAllStale,
+      markLeftExcept,
+      saveGuild: async () => undefined,
+      markStale: async () => undefined,
+      heartbeat: async () => undefined,
+    } as Partial<MirrorStore> as MirrorStore,
     createClient,
   });
   const current = () => present(clients.at(-1));
-  return { app, current, clients, given, login, leave, markMirrorStale, entries };
+  return { app, current, clients, given, login, leave, markAllStale, markLeftExcept, entries };
 }
 
 const failing = (code: string) => async (): Promise<string> => {
@@ -178,10 +187,10 @@ describe('gateway lifecycle', () => {
   it('does not log in before the mirror is marked stale', async () => {
     vi.useFakeTimers();
     let failures = 2;
-    const markMirrorStale = async () => {
+    const markAllStale = async () => {
       if (failures-- > 0) throw Object.assign(new Error(), { code: '57P01' });
     };
-    const test = start({ markMirrorStale });
+    const test = start({ markAllStale });
 
     const connecting = test.app.start();
     await vi.advanceTimersByTimeAsync(0);
@@ -189,7 +198,7 @@ describe('gateway lifecycle', () => {
     await vi.advanceTimersByTimeAsync(3000);
     await connecting;
 
-    expect(test.markMirrorStale).toHaveBeenCalledTimes(3);
+    expect(test.markAllStale).toHaveBeenCalledTimes(3);
     expect(test.login).toHaveBeenCalledOnce();
   });
 
@@ -219,17 +228,37 @@ describe('gateway lifecycle', () => {
   it('marks the mirror stale before the login and after a new session, not after a resume', async () => {
     const test = start();
     await test.app.start();
-    expect(test.markMirrorStale).toHaveBeenCalledTimes(1);
-    expect(test.markMirrorStale.mock.invocationCallOrder[0]).toBeLessThan(present(test.login.mock.invocationCallOrder[0]));
+    expect(test.markAllStale).toHaveBeenCalledTimes(1);
+    expect(test.markAllStale.mock.invocationCallOrder[0]).toBeLessThan(present(test.login.mock.invocationCallOrder[0]));
 
     test.current().emit(Events.ShardResume, 0, 1);
     test.current().emit(Events.Raw, { t: 'RESUMED' }, 0);
-    expect(test.markMirrorStale).toHaveBeenCalledTimes(1);
     // At the start of the session: the library's own "shard ready" waits for the servers to arrive.
-    test.current().emit(Events.Raw, { t: 'READY' }, 0);
-    expect(test.markMirrorStale).toHaveBeenCalledTimes(2);
+    test.current().emit(Events.Raw, { t: 'READY', d: { guilds: [{ id: ALLOWED }], shard: [0, 2] } }, 0);
     test.current().emit(Events.ShardReady, 0, undefined);
-    expect(test.markMirrorStale).toHaveBeenCalledTimes(2);
+
+    await vi.waitFor(() => expect(test.markLeftExcept).toHaveBeenCalledWith([ALLOWED], { id: 0, count: 2 }));
+    expect(test.markAllStale).toHaveBeenCalledTimes(2);
+  });
+
+  // The library drops the promise of a send, which rejects without a connection: the process would end.
+  it('asks for members only on a shard that has a connection', async () => {
+    const test = start();
+    await test.app.start();
+    const send = vi.fn();
+    test.current().ws.shards.set(0, { status: Status.Connecting, send } as never);
+    const guild = { id: ALLOWED, name: 'a', owner_id: ALLOWED, channels: [], roles: [EVERYONE] };
+
+    test.current().emit(Events.Raw, { t: 'GUILD_CREATE', d: guild }, 0);
+    expect(send).not.toHaveBeenCalled();
+
+    test.current().ws.shards.set(0, { status: Status.WaitingForGuilds, send } as never);
+    test.current().emit(Events.Raw, { t: 'GUILD_CREATE', d: { ...guild, id: STRANGER } }, 0);
+    expect(send).toHaveBeenCalledWith({
+      op: 8,
+      d: { guild_id: STRANGER, query: '', limit: 0, nonce: expect.stringMatching(/^[0-9a-f]{24}$/) },
+    });
+    await test.app.stop();
   });
 
   it('leaves the servers outside the allow list, and logs a failure to leave', async () => {

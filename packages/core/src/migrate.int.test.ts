@@ -1,4 +1,4 @@
-import { copyFileSync, mkdtempSync, rmSync, writeFileSync } from 'node:fs';
+import { copyFileSync, mkdtempSync, readdirSync, rmSync, writeFileSync } from 'node:fs';
 import { tmpdir } from 'node:os';
 import path from 'node:path';
 
@@ -19,11 +19,17 @@ beforeEach(async () => {
 afterEach(() => database.drop());
 
 /** The shipped migrations in a folder the test may change. */
+const SHIPPED = [
+  { series: 'shared', number: 1 },
+  { series: 'shared', number: 2 },
+];
+
 function copyOfShared() {
   const directory = mkdtempSync(path.join(tmpdir(), 'series-test-'));
   folders.push(directory);
-  const file = path.join(directory, '0001_base.sql');
-  copyFileSync(path.join(sharedMigrations.directory, '0001_base.sql'), file);
+  for (const file of readdirSync(sharedMigrations.directory)) {
+    copyFileSync(path.join(sharedMigrations.directory, file), path.join(directory, file));
+  }
   return { directory, series: [{ name: 'shared', directory }] };
 }
 
@@ -44,18 +50,19 @@ describe('migrate against PostgreSQL', () => {
         WHERE n.nspname IN ('empirebot', 'empirebot_jobs') ORDER BY 1`,
     );
     expect(rows.map((row) => row.owner)).toEqual(['empirebot:empirebot_owner', 'empirebot_jobs:empirebot_owner']);
-    expect(await history()).toEqual([{ series: 'shared', number: 1 }]);
+    expect(await history()).toEqual(SHIPPED);
   });
 
   it('applies each file once when two runs start together', async () => {
     const { directory, series } = copyOfShared();
-    writeFileSync(path.join(directory, '0002_slow.sql'), 'SELECT pg_sleep(1); CREATE TABLE empirebot.once (id int);');
+    writeFileSync(path.join(directory, '0003_slow.sql'), 'SELECT pg_sleep(1); CREATE TABLE empirebot.once (id int);');
 
     await Promise.all([runMigrate(database, { series }), runMigrate(database, { series })]);
 
     expect(await history()).toEqual([
       { series: 'shared', number: 1 },
       { series: 'shared', number: 2 },
+      { series: 'shared', number: 3 },
     ]);
   });
 
@@ -63,7 +70,7 @@ describe('migrate against PostgreSQL', () => {
     const { directory, series } = copyOfShared();
     await runMigrate(database, { series });
     writeFileSync(path.join(directory, '0001_base.sql'), '-- edited\n', { flag: 'a' });
-    writeFileSync(path.join(directory, '0002_next.sql'), 'CREATE TABLE empirebot.next (id int);');
+    writeFileSync(path.join(directory, '0003_next.sql'), 'CREATE TABLE empirebot.next (id int);');
 
     await expect(runMigrate(database, { series })).rejects.toMatchObject({ code: 'checksum_mismatch' });
 
@@ -72,15 +79,15 @@ describe('migrate against PostgreSQL', () => {
 
   it('leaves nothing of a file that fails, and keeps the files before it', async () => {
     const { directory, series } = copyOfShared();
-    writeFileSync(path.join(directory, '0002_broken.sql'), 'CREATE TABLE empirebot.half (id int); SELECT 1 / 0;');
+    writeFileSync(path.join(directory, '0003_broken.sql'), 'CREATE TABLE empirebot.half (id int); SELECT 1 / 0;');
 
     await expect(runMigrate(database, { series })).rejects.toMatchObject({
       code: 'sql_failed',
-      context: { series: 'shared', number: 2, sqlState: '22012' },
+      context: { series: 'shared', number: 3, sqlState: '22012' },
     });
 
     expect(await tableExists('empirebot.half')).toBe(false);
-    expect(await history()).toEqual([{ series: 'shared', number: 1 }]);
+    expect(await history()).toEqual(SHIPPED);
   });
 
   it('cannot be run by an application role', async () => {

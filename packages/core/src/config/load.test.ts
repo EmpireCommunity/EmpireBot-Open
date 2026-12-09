@@ -51,7 +51,7 @@ describe('configuration', () => {
     expect(loaded.discordBotToken.reveal()).toBe('synthetic-token');
     expect(loaded).not.toHaveProperty('sessionKey');
     expect(loadWebConfig(web).healthPort).toBe(8082);
-    expect(Object.keys(loadMigrateConfig(database)).sort()).toEqual(['database', 'logLevel']);
+    expect(Object.keys(loadMigrateConfig(database)).sort()).toEqual(['database', 'logLevel', 'memberGraceDays']);
   });
 
   it('reads a secret from its file, without the line ends at the end and with nothing else removed', () => {
@@ -122,6 +122,21 @@ describe('configuration', () => {
       'DISCORD_BOT_TOKEN_FILE',
       'PSEUDONYM_KEY_FILE',
     ]);
+  });
+
+  it.each([
+    [undefined, 30],
+    ['', 30],
+    ['1', 1],
+    ['3650', 3650],
+  ])('reads the grace of departures: %s', (value, days) => {
+    expect(loadMigrateConfig({ ...database, MEMBER_GRACE_DAYS: value }).memberGraceDays).toBe(days);
+  });
+
+  it.each(['0', '-1', '1.5', '30d', '3651', '1e3'])('refuses a grace of %s days', (value) => {
+    const refused = failure(() => loadMigrateConfig({ ...database, MEMBER_GRACE_DAYS: value }));
+
+    expect(keys(refused)).toEqual(['MEMBER_GRACE_DAYS']);
   });
 
   it('treats an empty variable as not set', () => {

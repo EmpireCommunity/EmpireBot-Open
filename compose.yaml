@@ -84,6 +84,8 @@ services:
     environment:
       <<: *database
       DATABASE_USER: empirebot_migrator
+      # Days between a departure and the purge of its data.
+      MEMBER_GRACE_DAYS: ${MEMBER_GRACE_DAYS:-30}
     secrets:
       - source: db_migrator_password
         target: database_password

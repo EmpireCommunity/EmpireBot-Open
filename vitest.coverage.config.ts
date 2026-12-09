@@ -10,8 +10,14 @@ const source = (path: string) => fileURLToPath(new URL(path, import.meta.url));
 const CRITICAL = [
   // Interaction router.
   ['gateway/src/router.ts', 'gateway/src/targets.ts', 'gateway/src/input.ts', 'gateway/src/roles.ts'],
-  // Role mirror.
-  ['db/src/mirror.ts'],
+  // Role mirror: member data and server departures.
+  [
+    'db/src/mirror.ts',
+    'db/src/retention.ts',
+    'gateway/src/mirror.ts',
+    'gateway/src/mirror-payloads.ts',
+    'gateway/src/member-sync.ts',
+  ],
   // Configuration and secrets.
   ['core/src/config/*.ts', 'core/src/secret.ts'],
   // Job data checks.
@@ -30,7 +36,7 @@ function areaGlob(patterns: readonly string[]): string {
 }
 
 // The global floor is the measured value: raise it when coverage grows, never lower it.
-const FLOOR = { lines: 97.5, branches: 89.7, functions: 93.4, statements: 94.2 };
+const FLOOR = { lines: 97.7, branches: 89.9, functions: 94, statements: 94.7 };
 
 // Unit and integration tests together, so it needs the throwaway PostgreSQL of vitest.integration.config.ts.
 export default defineConfig({
@@ -44,7 +50,7 @@ export default defineConfig({
     ],
   },
   test: {
-    include: ['packages/{contracts,core,db,gateway,i18n}/src/**/*.test.ts'],
+    include: ['packages/{contracts,core,db,gateway,i18n}/src/**/*.test.ts', 'tools/mirror/*.test.ts'],
     fileParallelism: false,
     testTimeout: 60_000,
     hookTimeout: 60_000,

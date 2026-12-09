@@ -52,7 +52,10 @@ server.listen(0, '127.0.0.1', () => {
     },
     token: new Secret('synthetic-token'),
     allowedGuildIds: [],
-    markMirrorStale: async () => undefined,
+    // The connection fails before any event: only the mark before the login is written.
+    mirror: /** @type {import('../../packages/contracts/src/mirror.js').MirrorStore} */ (
+      /** @type {unknown} */ ({ markAllStale: async () => undefined })
+    ),
     createClient: (options) => new Client({ ...options, rest: { api: `http://127.0.0.1:${port}/api` } }),
   });
   app.fatal.catch((error) => report({ exitCode: exitCodeFor(error), message: error.message }));

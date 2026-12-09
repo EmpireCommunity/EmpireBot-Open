@@ -9,7 +9,7 @@ import {
   startHealthServer,
 } from '@empirecommunity/bot-core';
 import { createJobs } from '@empirecommunity/bot-core/queues';
-import { markMirrorStale, pingDatabase } from '@empirecommunity/bot-db';
+import { createMirrorStore, pingDatabase } from '@empirecommunity/bot-db';
 import { createBotApp } from '@empirecommunity/bot-gateway';
 import { createTranslator, readCatalogs } from '@empirecommunity/bot-i18n';
 
@@ -31,7 +31,7 @@ await runProcess('bot', async () => {
       logger,
       token: config.discordBotToken,
       allowedGuildIds: config.allowedGuildIds,
-      markMirrorStale: () => markMirrorStale(pool),
+      mirror: createMirrorStore(pool),
     });
     await jobs.start();
     const stopRequested = shutdownSignal();

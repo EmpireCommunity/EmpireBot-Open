@@ -49,6 +49,16 @@ export { buildCustomId, CUSTOM_ID_VERSION, MAX_CUSTOM_ID_LENGTH, parseCustomId }
 export type { CustomIdParts } from './custom-id.js';
 export { INTENT_NAMES } from './intents.js';
 export type { IntentName } from './intents.js';
+export type {
+  MirrorChannel,
+  MirrorGuild,
+  MirrorGuildDetails,
+  MirrorMember,
+  MirrorOverwrite,
+  MirrorRole,
+  MirrorShard,
+  MirrorStore,
+} from './mirror.js';
 export {
   MAX_JOB_RETENTION_SECONDS,
   moduleManifestSchema,

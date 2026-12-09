@@ -1,5 +1,6 @@
 import { setTimeout as sleep } from 'node:timers/promises';
 
+import type { MirrorStore } from '@empirecommunity/bot-contracts';
 import {
   ConfigError,
   coreManifest,
@@ -8,9 +9,11 @@ import {
   type Secret,
 } from '@empirecommunity/bot-core';
 import type { Translator } from '@empirecommunity/bot-i18n';
-import { Client, type ClientOptions, Events, RESTEvents, Routes, Status } from 'discord.js';
+import { Client, type ClientOptions, Events, GatewayOpcodes, RESTEvents, Routes, Status } from 'discord.js';
 
 import { intentsOf } from './intents.js';
+import { createMirror } from './mirror.js';
+import { pause } from './pause.js';
 import type { GatewayPorts } from './ports.js';
 import { createRegistry, type InstalledModule } from './registry.js';
 import { NO_MENTIONS } from './responder.js';
@@ -27,8 +30,8 @@ export interface BotAppOptions {
   readonly token: Secret;
   /** Empty means every server. */
   readonly allowedGuildIds: readonly string[];
-  /** No server is fresh until synchronized again: before the login and after every new Identify. */
-  markMirrorStale(): Promise<void>;
+  /** Where the mirror of the servers is written. */
+  readonly mirror: MirrorStore;
   /** Replaced by tests, which never reach Discord. */
   readonly createClient?: (options: ClientOptions) => Client;
 }
@@ -47,9 +50,11 @@ export interface BotApp {
 
 const FIRST_RETRY_MS = 5000;
 const MAX_RETRY_MS = 5 * 60_000;
-const FIRST_MARK_RETRY_MS = 1000;
-const MAX_MARK_RETRY_MS = 30_000;
 const DRAIN_MS = 5000;
+/** The contract asks for one at least every 20 s. */
+export const HEARTBEAT_MS = 15_000;
+/** A shard in one of these has a connection: Discord sends the servers before the library calls it ready. */
+const SENDING: ReadonlySet<Status> = new Set([Status.Ready, Status.WaitingForGuilds]);
 
 const BAD_TOKEN = { key: 'DISCORD_BOT_TOKEN', reason: 'Discord refused it' };
 const BAD_INTENTS = {
@@ -67,20 +72,6 @@ const FATAL_CLOSE = new Map([
   [4013, BAD_INTENTS],
   [4014, BAD_INTENTS],
 ]);
-
-// Ends after the wait, or as soon as the signal aborts.
-function pause(milliseconds: number, signal: AbortSignal): Promise<void> {
-  return new Promise((resolve) => {
-    if (signal.aborted) return resolve();
-    const done = () => {
-      clearTimeout(timer);
-      signal.removeEventListener('abort', done);
-      resolve();
-    };
-    const timer = setTimeout(done, milliseconds);
-    signal.addEventListener('abort', done);
-  });
-}
 
 export function createBotApp(options: BotAppOptions): BotApp {
   const { logger, translator, allowedGuildIds } = options;
@@ -133,18 +124,20 @@ export function createBotApp(options: BotAppOptions): BotApp {
     leaveGuild,
   });
 
-  // Until it is done, rows could pass for fresh: a failure is retried, not skipped.
-  const markStale = async () => {
-    for (let wait = FIRST_MARK_RETRY_MS; !stopping && !isFatal; wait = Math.min(wait * 2, MAX_MARK_RETRY_MS)) {
-      try {
-        await options.markMirrorStale();
-        return;
-      } catch (error) {
-        logger.error('mirror.mark_stale_failed', errorSummary(error));
-        await pause(wait, stopWaiting.signal);
-      }
-    }
-  };
+  const mirror = createMirror({
+    store: options.mirror,
+    logger,
+    isAllowedGuild,
+    signal: stopWaiting.signal,
+    requestMembers(shardId, guildId, nonce) {
+      const shard = client?.ws.shards.get(shardId);
+      // The library drops the promise of a send: without a connection it would end the process.
+      if (!shard || !SENDING.has(shard.status)) throw new Error('no shard to ask');
+      // docs.discord.com/developers/events/gateway-events#request-guild-members: an empty query and no limit is all.
+      shard.send({ op: GatewayOpcodes.RequestGuildMembers, d: { guild_id: guildId, query: '', limit: 0, nonce } });
+    },
+  });
+  let heartbeat: NodeJS.Timeout | undefined;
 
   const enforceAllowList = async (guildIds: Iterable<string>) => {
     for (const guildId of guildIds) {
@@ -156,8 +149,8 @@ export function createBotApp(options: BotAppOptions): BotApp {
     next.on(Events.InteractionCreate, (interaction) => void router.handle(interaction));
     next.on(Events.GuildCreate, (guild) => void enforceAllowList([guild.id]));
     // READY opens a new session; a resume does not send it. The library's "shard ready" comes only after the servers.
-    next.on(Events.Raw, (packet: { t?: string }) => {
-      if (packet.t === 'READY') void markStale();
+    next.on(Events.Raw, (packet: { t?: string; d?: unknown }, shardId: number) => {
+      if (!stopping && packet.t) mirror.dispatch(packet.t, packet.d, shardId);
     });
     next.on(Events.ShardReady, (shardId) => {
       logger.info('gateway.ready', { shardId });
@@ -195,11 +188,20 @@ export function createBotApp(options: BotAppOptions): BotApp {
     fail(Object.assign(new Error('the gateway connection failed'), { code }));
   };
 
+  const isConnected = () => {
+    if (stopping || !client || client.ws.shards.size === 0) return false;
+    // The status of the manager stays "ready" while a shard reconnects: each shard is asked.
+    return client.ws.shards.every((shard) => shard.status === Status.Ready);
+  };
+
   return {
     fatal,
     async start() {
       logger.info('guild.allow_list', { mode: allowed.size === 0 ? 'open' : 'list', allowed: allowed.size });
-      await markStale();
+      await mirror.markAllStale();
+      heartbeat = setInterval(() => {
+        if (isConnected()) void mirror.heartbeat();
+      }, HEARTBEAT_MS).unref();
       for (let wait = FIRST_RETRY_MS; !stopping && !isFatal; wait = Math.min(wait * 2, MAX_RETRY_MS)) {
         try {
           await attempt();
@@ -214,16 +216,13 @@ export function createBotApp(options: BotAppOptions): BotApp {
         }
       }
     },
-    isConnected() {
-      if (stopping || !client || client.ws.shards.size === 0) return false;
-      // The status of the manager stays "ready" while a shard reconnects: each shard is asked.
-      return client.ws.shards.every((shard) => shard.status === Status.Ready);
-    },
+    isConnected,
     async stop() {
       stopping = true;
       stopWaiting.abort();
+      clearInterval(heartbeat);
       client?.removeAllListeners(Events.InteractionCreate);
-      await Promise.race([router.idle(), sleep(DRAIN_MS, undefined, { ref: false })]);
+      await Promise.race([Promise.all([router.idle(), mirror.stop()]), sleep(DRAIN_MS, undefined, { ref: false })]);
       await client?.destroy();
     },
   };

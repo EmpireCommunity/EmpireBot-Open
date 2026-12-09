@@ -28,6 +28,7 @@
     "access": "public"
   },
   "dependencies": {
+    "@empirecommunity/bot-contracts": "workspace:*",
     "@types/pg": "8.23.1",
     "pg": "8.23.1"
   }

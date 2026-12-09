@@ -19,6 +19,7 @@ await runProcess('migrate', async () => {
     connection: connectionSettings('migrate', config.database),
     series: [sharedMigrations],
     manifests,
+    memberGraceDays: config.memberGraceDays,
     logger,
   });
 });

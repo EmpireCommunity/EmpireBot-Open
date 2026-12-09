@@ -12,6 +12,7 @@
     "apps/*/src/**/*.test.ts",
     "packages/*/src/**/*.testkit.ts",
     "tools/**/*.js",
+    "tools/**/*.test.ts",
     "vitest.config.ts",
     "vitest.integration.config.ts",
     "vitest.coverage.config.ts",

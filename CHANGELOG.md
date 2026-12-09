@@ -15,6 +15,12 @@ All notable changes to this project are documented here. The format follows
 
 ### Added
 
+- Role mirror: `bot` keeps its servers, roles, channels and members in the database, with the writes of one server in the
+  order of its events and a heartbeat every 15 s. A server counts as synchronized only after the complete member list; an
+  unavailable server is not a departure; a server left while the bot was away is marked after the next session; a deleted
+  role takes its grants and command rules with it.
+- The database sets the departure dates of a server (migration 0002): `bot` cannot write `purge_after`. New optional
+  `MEMBER_GRACE_DAYS` (default 30, at least 1), read by `migrate`.
 - Message catalogs take plural and gender variants (`_female`, `_male`, then the plural category of the language), and
   the key parity check enforces them. Numbers in message parameters are no longer turned into text.
 - CI runs unit and integration tests with coverage and fails below 80% of lines or branches in the critical areas, or

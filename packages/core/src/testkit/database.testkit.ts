@@ -82,6 +82,7 @@ export function runMigrate(database: TestDatabase, overrides: Partial<MigrateSet
     connection: database.settings('empirebot_migrator'),
     series: [sharedMigrations],
     manifests: [coreManifest],
+    memberGraceDays: 30,
     logger: silentLogger(),
     ...overrides,
   });

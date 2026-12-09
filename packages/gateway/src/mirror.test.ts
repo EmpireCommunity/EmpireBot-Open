@@ -1,0 +1,184 @@
+import type { MirrorStore } from '@empirecommunity/bot-contracts';
+import { afterEach, describe, expect, it, vi } from 'vitest';
+
+import { createMirror, type Mirror } from './mirror.js';
+import { present, recordingLogger } from './testkit/discord.testkit.js';
+
+// The order and the failure paths of the writes, with a store that only records them. What reaches the rows is proven
+// against PostgreSQL in tools/mirror/.
+const GUILD = '100000000000000001';
+const OTHER = '100000000000000002';
+const guild = (id: string) => ({
+  id,
+  name: 'server',
+  owner_id: '7',
+  roles: [{ id, name: '@everyone', position: 0, permissions: '0', managed: false }],
+  channels: [{ id: '61', type: 4 }],
+});
+
+const METHODS = [
+  'markAllStale',
+  'saveGuild',
+  'updateGuild',
+  'saveRole',
+  'deleteRole',
+  'saveChannel',
+  'deleteChannel',
+  'saveMember',
+  'removeMember',
+  'saveMemberList',
+  'markStale',
+  'markLeft',
+  'markLeftExcept',
+  'heartbeat',
+] as const;
+
+const open: Mirror[] = [];
+const abort = new AbortController();
+afterEach(async () => {
+  vi.useRealTimers();
+  await Promise.all(open.splice(0).map((mirror) => mirror.stop()));
+});
+
+function start() {
+  const calls: string[] = [];
+  const failures = new Map<string, number>();
+  const store = Object.fromEntries(
+    METHODS.map((method) => [
+      method,
+      vi.fn(async (first?: unknown) => {
+        const left = failures.get(method) ?? 0;
+        failures.set(method, left - 1);
+        if (left > 0) throw Object.assign(new Error(), { code: '57P01' });
+        calls.push(typeof first === 'string' ? `${method} ${first}` : method);
+      }),
+    ]),
+  ) as unknown as MirrorStore;
+  const requestMembers = vi.fn<(shardId: number, guildId: string, nonce: string) => void>();
+  const { logger, entries } = recordingLogger();
+  const mirror = createMirror({ store, logger, signal: abort.signal, isAllowedGuild: () => true, requestMembers });
+  open.push(mirror);
+  const send = async (type: string, data: unknown, shardId = 0) => {
+    mirror.dispatch(type, data, shardId);
+    await mirror.idle();
+  };
+  const fail = (method: (typeof METHODS)[number], times = 1) => void failures.set(method, times);
+  const events = () => entries.map(({ event }) => event);
+  return { mirror, store, send, calls, fail, requestMembers, events };
+}
+
+describe('role mirror', () => {
+  it('gives no heartbeat until the mark of a new session is written', async () => {
+    vi.useFakeTimers();
+    const test = start();
+    await test.send('GUILD_CREATE', guild(GUILD));
+    test.fail('markAllStale', 2);
+
+    test.mirror.dispatch('READY', { guilds: [{ id: GUILD }] }, 0);
+    // Discord sends the server again while the mark is still being retried.
+    test.mirror.dispatch('GUILD_CREATE', guild(GUILD), 0);
+    await test.mirror.heartbeat();
+    expect(test.calls).not.toContain('heartbeat');
+
+    await vi.advanceTimersByTimeAsync(3000);
+    await test.mirror.idle();
+    await test.mirror.heartbeat();
+
+    expect(test.calls.slice(1)).toEqual(['markAllStale', 'markLeftExcept', 'saveGuild', 'heartbeat']);
+  });
+
+  it('retries a departure of a new session until it is written', async () => {
+    vi.useFakeTimers();
+    const test = start();
+    test.fail('markLeftExcept');
+
+    test.mirror.dispatch('READY', { guilds: [] }, 0);
+    await vi.advanceTimersByTimeAsync(1000);
+    await test.mirror.idle();
+
+    expect(test.calls).toEqual(['markAllStale', 'markLeftExcept']);
+    expect(test.events()).toContain('mirror.mark_left_failed');
+  });
+
+  it('marks no departure from a READY it cannot read', async () => {
+    const test = start();
+
+    await test.send('READY', {});
+
+    expect(test.calls).toEqual(['markAllStale']);
+    expect(test.events()).toContain('mirror.invalid_event');
+  });
+
+  it('synchronizes again the servers of the other shards after a new session', async () => {
+    const test = start();
+    await test.send('GUILD_CREATE', guild(GUILD), 0);
+    await test.send('GUILD_CREATE', guild(OTHER), 1);
+    test.calls.length = 0;
+
+    await test.send('READY', { guilds: [{ id: GUILD }], shard: [0, 2] }, 0);
+
+    expect(test.calls).toEqual(['markAllStale', 'markLeftExcept', 'saveGuild']);
+    expect(present(test.requestMembers.mock.lastCall).slice(0, 2)).toEqual([1, OTHER]);
+  });
+
+  it('retries a departure that failed, at the next heartbeat', async () => {
+    const test = start();
+    await test.send('GUILD_CREATE', guild(GUILD));
+    test.fail('markLeft');
+    await test.send('GUILD_DELETE', { id: GUILD });
+
+    await test.mirror.heartbeat();
+    await test.mirror.idle();
+
+    expect(test.calls).toEqual(['saveGuild', `markStale ${GUILD}`, `markLeft ${GUILD}`]);
+  });
+
+  it('writes the changes of a server it holds, and nothing of one it does not', async () => {
+    const test = start();
+    await test.send('GUILD_CREATE', guild(GUILD));
+    const channel = { id: '61', guild_id: GUILD, type: 0, name: 'general' };
+
+    await test.send('GUILD_UPDATE', { id: GUILD, name: 'renamed', owner_id: '8' });
+    await test.send('CHANNEL_UPDATE', channel);
+    await test.send('GUILD_UPDATE', { id: OTHER, name: 'renamed', owner_id: '8' });
+    await test.send('CHANNEL_UPDATE', { ...channel, guild_id: OTHER });
+    await test.send('GUILD_DELETE', { id: OTHER, unavailable: true });
+    await test.send('TYPING_START', {});
+
+    expect(test.calls).toEqual(['saveGuild', `updateGuild ${GUILD}`, `saveChannel ${GUILD}`]);
+  });
+
+  it('passes the limit Discord reports on to the member request, and ignores other opcodes', async () => {
+    const test = start();
+    await test.send('GUILD_CREATE', guild(GUILD));
+    const nonce = present(test.requestMembers.mock.lastCall)[2];
+    const limited = { retry_after: 60, meta: { guild_id: GUILD, nonce } };
+
+    await test.send('RATE_LIMITED', { ...limited, opcode: 3 });
+    expect(test.events()).not.toContain('mirror.sync_failed');
+
+    await test.send('RATE_LIMITED', { ...limited, opcode: 8 });
+    expect(test.events()).toContain('mirror.sync_failed');
+  });
+
+  it('only logs a failed heartbeat and an unreadable payload of an unknown server', async () => {
+    const test = start();
+    await test.send('GUILD_CREATE', guild(GUILD));
+    test.fail('heartbeat');
+
+    await test.mirror.heartbeat();
+    await test.send('GUILD_DELETE', null);
+
+    expect(test.events()).toEqual(['mirror.heartbeat_failed', 'mirror.invalid_event']);
+  });
+
+  it('writes nothing after a stop', async () => {
+    const test = start();
+    await test.mirror.stop();
+
+    await test.send('GUILD_CREATE', guild(GUILD));
+    await test.mirror.heartbeat();
+
+    expect(test.calls).toEqual([]);
+  });
+});

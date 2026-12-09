@@ -35,7 +35,10 @@ export interface WebConfig extends CommonConfig {
   readonly sessionKey: Secret;
 }
 
-export type MigrateConfig = CommonConfig;
+export interface MigrateConfig extends CommonConfig {
+  /** Days between a departure and the purge (docs/contracts/data.md). */
+  readonly memberGraceDays: number;
+}
 
 // The table "Secrets per process" of docs/contracts/runtime.md. The database password is every process's own.
 const OWN_SECRETS = {
@@ -109,6 +112,19 @@ function readAllowedGuilds(env: Environment) {
   return { ids, problems };
 }
 
+const DEFAULT_GRACE_DAYS = 30;
+const MAX_GRACE_DAYS = 3650;
+
+// At least a day: the grace is the time there is to notice a departure that should not have happened.
+function readGraceDays(env: Environment) {
+  const key = 'MEMBER_GRACE_DAYS';
+  const value = isSet(env, key) ? (env[key] ?? '') : String(DEFAULT_GRACE_DAYS);
+  const days = /^[0-9]{1,4}$/.test(value) ? Number(value) : 0;
+  const reason = `must be a number of days from 1 to ${MAX_GRACE_DAYS}`;
+  const problems: ConfigProblem[] = days >= 1 && days <= MAX_GRACE_DAYS ? [] : [{ key, reason }];
+  return { days, problems };
+}
+
 function load(processName: ProcessName, env: Environment) {
   const { settings, problems } = readSettings(env, processName === 'web' ? DEFAULT_HEALTH_PORT.web : DEFAULT_HEALTH_PORT.bot);
   const own: readonly string[] = ['DATABASE_PASSWORD', ...OWN_SECRETS[processName]];
@@ -118,7 +134,8 @@ function load(processName: ProcessName, env: Environment) {
   const refused = refuseSecrets(env, forbidden);
   const read = readSecrets(env, own, settings.SECRETS_FILES_ONLY === 'true');
   const allowed = processName === 'bot' ? readAllowedGuilds(env) : { ids: [], problems: [] };
-  const allProblems = [...problems, ...allowed.problems, ...refused, ...read.problems];
+  const grace = processName === 'migrate' ? readGraceDays(env) : { days: DEFAULT_GRACE_DAYS, problems: [] };
+  const allProblems = [...problems, ...allowed.problems, ...grace.problems, ...refused, ...read.problems];
   if (allProblems.length > 0) throw new ConfigError(processName, allProblems);
   forgetPlainSecrets(env, own);
   const secret = (key: string): Secret => {
@@ -136,7 +153,7 @@ function load(processName: ProcessName, env: Environment) {
       password: secret('DATABASE_PASSWORD'),
     },
   };
-  return { common, settings, secret, allowedGuildIds: allowed.ids };
+  return { common, settings, secret, allowedGuildIds: allowed.ids, memberGraceDays: grace.days };
 }
 
 // The only place of the project that reads the environment (docs/contracts/runtime.md, "Configuration").
@@ -163,5 +180,6 @@ export function loadWebConfig(env: Environment = process.env): WebConfig {
 }
 
 export function loadMigrateConfig(env: Environment = process.env): MigrateConfig {
-  return load('migrate', env).common;
+  const { common, memberGraceDays } = load('migrate', env);
+  return { ...common, memberGraceDays };
 }

@@ -1,0 +1,78 @@
+/**
+ * The mirror of what the bot sees of its servers (docs/contracts/permissions.md, "Role mirror"). Types only: the bot
+ * part reads the gateway, bot-db writes the rows. Ids and permission bits are strings.
+ */
+
+export interface MirrorRole {
+  readonly roleId: string;
+  readonly name: string;
+  readonly position: number;
+  readonly permissions: string;
+  readonly managed: boolean;
+}
+
+/** Role overwrites only. */
+export interface MirrorOverwrite {
+  readonly roleId: string;
+  readonly allow: string;
+  readonly deny: string;
+}
+
+export interface MirrorChannel {
+  readonly channelId: string;
+  readonly parentId: string | null;
+  readonly type: number;
+  readonly position: number;
+  /** Null when Discord hides the channel from the bot: then it has no overwrites either. */
+  readonly name: string | null;
+  readonly overwrites: readonly MirrorOverwrite[];
+}
+
+export interface MirrorGuildDetails {
+  readonly name: string;
+  readonly ownerId: string;
+}
+
+/** A server with every role and channel it has. */
+export interface MirrorGuild extends MirrorGuildDetails {
+  readonly guildId: string;
+  readonly joinedAt: string | null;
+  readonly roles: readonly MirrorRole[];
+  readonly channels: readonly MirrorChannel[];
+}
+
+export interface MirrorMember {
+  readonly userId: string;
+  readonly joinedAt: string | null;
+  /** Without @everyone. */
+  readonly roleIds: readonly string[];
+}
+
+export interface MirrorShard {
+  readonly id: number;
+  readonly count: number;
+}
+
+/** Every method is one transaction. None writes a member's language or gender. */
+export interface MirrorStore {
+  /** Events may have been missed: no server is fresh until synchronized again. */
+  markAllStale(): Promise<void>;
+  /** The bot is in this server. Replaces its roles and channels, and leaves it synchronizing. */
+  saveGuild(guild: MirrorGuild): Promise<void>;
+  updateGuild(guildId: string, details: MirrorGuildDetails): Promise<void>;
+  saveRole(guildId: string, role: MirrorRole): Promise<void>;
+  /** With its member roles, grants and command rules. */
+  deleteRole(guildId: string, roleId: string): Promise<void>;
+  saveChannel(guildId: string, channel: MirrorChannel): Promise<void>;
+  deleteChannel(guildId: string, channelId: string): Promise<void>;
+  saveMember(guildId: string, member: MirrorMember): Promise<void>;
+  removeMember(guildId: string, userId: string): Promise<void>;
+  /** Only ever the complete list: whoever is not in it has left, and the server becomes fresh. */
+  saveMemberList(guildId: string, members: readonly MirrorMember[]): Promise<void>;
+  markStale(guildId: string): Promise<void>;
+  /** The bot was removed. The database sets the dates. */
+  markLeft(guildId: string): Promise<void>;
+  /** Marks as left the servers of this shard that are not in the list. */
+  markLeftExcept(guildIds: readonly string[], shard: MirrorShard): Promise<void>;
+  heartbeat(guildIds: readonly string[]): Promise<void>;
+}

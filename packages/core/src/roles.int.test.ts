@@ -30,13 +30,15 @@ const TABLES = [
   'member_block',
   'staff_verification',
   'schema_migration',
+  'retention_setting',
 ];
 
 // docs/contracts/runtime.md, "Database roles": S select, I insert, U update, D delete.
 const MIRROR = { bot: 'SIUD', web: 'S' };
 const SHARED = { bot: 'SIUD', web: 'SIUD' };
 const RIGHTS: Record<string, { bot: string; web: string }> = {
-  guild: MIRROR,
+  // bot writes guild by column only, never purge_after: see COLUMN_RIGHTS.
+  guild: { bot: 'SD', web: 'S' },
   guild_role: MIRROR,
   guild_channel: MIRROR,
   guild_sync: MIRROR,
@@ -52,6 +54,13 @@ const RIGHTS: Record<string, { bot: string; web: string }> = {
   member_block: { bot: 'SIUD', web: '' },
   staff_verification: { bot: 'SD', web: 'SIUD' },
   schema_migration: { bot: '', web: '' },
+  retention_setting: { bot: 'S', web: '' },
+};
+
+// Where the grants on some columns say more than those on the table.
+const COLUMN_RIGHTS: Record<string, { bot?: string; web?: string }> = {
+  audit_event: { bot: 'SI', web: 'SI' },
+  guild: { bot: 'SIU' },
 };
 
 describe('rights of the application roles', () => {
@@ -75,7 +84,7 @@ describe('rights of the application roles', () => {
     }
   });
 
-  // A grant on some columns only does not show in has_table_privilege: audit_event INSERT is one.
+  // A grant on some columns only does not show in has_table_privilege.
   it.each(TABLES)('hold no column grant beyond the contract on %s', async (table) => {
     for (const role of ['bot', 'web'] as const) {
       const { rows } = await database.pool('postgres').query(
@@ -84,9 +93,9 @@ describe('rights of the application roles', () => {
         [`empirebot_${role}`, `empirebot.${table}`],
       );
       const held = rows.map((row) => (row.privilege === 'SELECT' ? 'S' : row.privilege[0])).join('');
-      const expected = (RIGHTS[table]?.[role] ?? '').replace('D', '');
+      const expected = COLUMN_RIGHTS[table]?.[role] ?? (RIGHTS[table]?.[role] ?? '').replace('D', '');
 
-      expect({ role, held }).toEqual({ role, held: table === 'audit_event' ? 'SI' : expected });
+      expect({ role, held }).toEqual({ role, held: expected });
     }
   });
 
