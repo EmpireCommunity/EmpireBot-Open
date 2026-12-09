@@ -1,7 +1,7 @@
 import type { AuthorizationFacts, AuthorizationRequest, FactRole, FactRule } from '@empirecommunity/bot-contracts';
 import { describe, expect, it } from 'vitest';
 
-import { type Circumstances, decide, TWO_FACTOR_VALID_MS } from './decide.js';
+import { type Circumstances, decide, TWO_FACTOR_CLOCK_SKEW_MS, TWO_FACTOR_VALID_MS } from './decide.js';
 import { acceptsNoCommandRule, skipsBlockAndModuleSwitch } from './exemptions.js';
 import { DANGEROUS_PERMISSIONS, VIEW_AND_SPEAK_PERMISSIONS } from './permissions.js';
 import { type Giving, mayCarry } from './roles.js';
@@ -245,6 +245,9 @@ describe('recent two-factor verification', () => {
     ['no record', null, 'two_factor_required'],
     ['a record just inside 30 days', ago(TWO_FACTOR_VALID_MS), null],
     ['a record older than 30 days', ago(TWO_FACTOR_VALID_MS + 1), 'two_factor_required'],
+    // web writes the record: a date ahead of the clock must not outlive the 30 days.
+    ['a record ahead by no more than the clock skew', ago(-TWO_FACTOR_CLOCK_SKEW_MS), null],
+    ['a record further in the future', ago(-TWO_FACTOR_CLOCK_SKEW_MS - 1), 'two_factor_required'],
   ])('with %s', (_, verifiedAt, expected) => {
     expect(at(verifiedAt)).toBe(expected);
   });

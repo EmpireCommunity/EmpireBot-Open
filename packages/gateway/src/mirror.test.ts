@@ -124,6 +124,24 @@ describe('role mirror', () => {
     expect(present(test.requestMembers.mock.lastCall).slice(0, 2)).toEqual([1, OTHER]);
   });
 
+  // Sensitive actions trust a fresh mirror: rows that missed a change must not become one.
+  it('never calls fresh a server with a failed write: no member list over it and no heartbeat', async () => {
+    const test = start();
+    await test.send('GUILD_CREATE', guild(GUILD));
+    await test.send('GUILD_CREATE', guild(OTHER));
+    const [, , nonce] = present(test.requestMembers.mock.calls[0]);
+    test.fail('saveRole');
+    const role = { id: '62', name: 'r', position: 1, permissions: '0', managed: false };
+
+    await test.send('GUILD_ROLE_CREATE', { guild_id: GUILD, role });
+    const members = [{ user: { id: '7' }, roles: [] }];
+    await test.send('GUILD_MEMBERS_CHUNK', { guild_id: GUILD, members, chunk_index: 0, chunk_count: 1, nonce });
+    await test.mirror.heartbeat();
+
+    expect(test.store.saveMemberList).not.toHaveBeenCalled();
+    expect(test.store.heartbeat).toHaveBeenCalledExactlyOnceWith([OTHER]);
+  });
+
   it('retries a departure that failed, at the next heartbeat', async () => {
     const test = start();
     await test.send('GUILD_CREATE', guild(GUILD));

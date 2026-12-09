@@ -2,6 +2,8 @@
 -- per server of its grants and command rules. Contracts: docs/contracts/permissions.md and runtime.md.
 
 ALTER TABLE empirebot.command_rule ALTER COLUMN effect DROP NOT NULL;
+ALTER TABLE empirebot.command_rule
+  ADD CONSTRAINT command_rule_says_something CHECK (effect IS NOT NULL OR cooldown_seconds IS NOT NULL);
 
 -- Every writer of grants or command rules locks this row before them.
 CREATE TABLE empirebot.permission_revision (

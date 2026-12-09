@@ -7,6 +7,8 @@ import { effectivePermissions } from './roles.js';
 import { checkTarget, type Standing } from './target.js';
 
 export const TWO_FACTOR_VALID_MS = 30 * 24 * 60 * 60 * 1000;
+/** How far ahead of this clock a verification may be dated: web writes it, with a clock of its own. */
+export const TWO_FACTOR_CLOCK_SKEW_MS = 5 * 60 * 1000;
 
 /** What the manifests and the core say about the capability asked for. */
 export interface CapabilityRule {
@@ -93,7 +95,9 @@ function resolve(
 }
 
 function recentlyVerified(verifiedAt: Date | null, now: Date): boolean {
-  return verifiedAt !== null && now.getTime() - verifiedAt.getTime() <= TWO_FACTOR_VALID_MS;
+  if (verifiedAt === null) return false;
+  const age = now.getTime() - verifiedAt.getTime();
+  return age >= -TWO_FACTOR_CLOCK_SKEW_MS && age <= TWO_FACTOR_VALID_MS;
 }
 
 /** The permission check on facts already read (docs/contracts/permissions.md). Null means allowed. */

@@ -23,7 +23,8 @@ All notable changes to this project are documented here. The format follows
 - `APP_PROFILE` and `REQUIRE_STAFF_TWO_FACTOR` for `bot` and `web`: two-factor can be turned off only in development,
   and each such start logs a warning.
 - Migration 0003: one permission revision per server, changed when a deleted role takes rows with it, and command rules
-  that only override a cooldown.
+  that only override a cooldown; a command rule with neither an effect nor a cooldown is refused.
+- A two-factor record dated more than 5 minutes ahead of the clock no longer counts as recent.
 - Channel rules in a thread the library does not hold use the parent the interaction itself carried.
 - Member lists are requested at most one every 600 ms, a list that cannot be saved is asked again after a growing wait,
   and the mirror writes at most 5 servers at once, so that permission checks keep database connections.
