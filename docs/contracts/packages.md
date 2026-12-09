@@ -98,7 +98,7 @@ or lockfile. A linked package resolves its own dependencies, so check peer warni
 ## 5. Composition and module hosts
 
 ```ts
-createBotApp({ modules, translator, ports, logger, token, allowedGuildIds, markMirrorStale })
+createBotApp({ modules, translator, ports, logger, token, allowedGuildIds, mirror })
 createWebApp({ modules, catalogs, pages, config })
 ```
 

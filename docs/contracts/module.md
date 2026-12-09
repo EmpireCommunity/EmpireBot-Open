@@ -129,8 +129,10 @@ refusal is ephemeral. An interaction without a server is refused.
 2. The member is not blocked from the bot. Only the core's member data commands and their components skip this step
    ([which ones](permissions.md#command-rules)).
 3. The module is enabled in this server. If not: an ephemeral "turned off" notice, and nothing runs.
-4. Permission check, recent two-factor for sensitive capabilities and, for actions on a member or role, hierarchy and
-   role contents ([permissions.md](permissions.md)).
+4. Permission check: `authorize` with the manifest's `capability` or `public`, the command and the channel: command
+   rules, denies, grants and recent two-factor for sensitive capabilities. **The router names no `target`**: it cannot
+   know that a command acts on someone, so this step checks **neither hierarchy nor role contents**
+   ([permissions.md](permissions.md)).
 5. [Cooldown](permissions.md#cooldown). The port receives the channel, the thread parent and the actor's roles.
 6. Input validation, then the handler.
 
@@ -159,6 +161,8 @@ refusal is ephemeral. An interaction without a server is refused.
   such a message holds no member or external text outside the embed.
 - A reply may carry files. In F0 only the member data export uses it.
 - Handlers parse and reply; services take plain values and receive an `actor`; only `bot-db` writes SQL.
+- A service that acts on a member or a role calls `authorize` **again, before the change**, with `target` and with the
+  `channelId` and `interaction` of the handler context. Without `target` no hierarchy is checked.
 - Every user-facing string comes from the module's i18n namespace, in both languages.
 - Logs carry ids and event types only: no message content, names or interaction tokens.
 
@@ -186,6 +190,7 @@ installed list. While it is installed, global command registration is refused.
 ## Test plan (risk paths)
 
 - Each pipeline step refuses and the handler is not called; events and jobs of a disabled module do nothing.
+- Each service that acts on a member or a role is refused by hierarchy, through the real `authorize`.
 - A tampered or foreign `custom_id` and a click by another member are refused.
 - Every boot check fails the boot.
 - User text with `@everyone`, role and user mentions notifies nobody.

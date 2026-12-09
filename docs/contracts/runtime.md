@@ -152,6 +152,8 @@ writes in the same transaction.
 
 - A refused token (401), or a close code that never reconnects (4004, 4010 to 4014), ends `bot` with **exit 78**, so
   that the supervisor does not identify again and again.
+- F0 sets no shard count. At 2,500 servers Discord refuses the single connection (close code 4011) and `bot` ends with
+  exit 78: it fails closed, and sharding is needed before that.
 - While Discord cannot say where to connect (the REST request fails), `bot` retries inside the process with a growing
   wait (5 s up to 5 min), staying up and unhealthy.
 - When the library reports an error on the **first** gateway connection after that (for example, a refused upgrade),
