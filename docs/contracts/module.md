@@ -49,7 +49,7 @@ arrive with their first producer ([jobs.md](jobs.md)).
 | `defaultMemberPermissions` | on the manifest for `/<module id>`, and on a command only for `user` and `message`; never per subcommand |
 | `defer` | commands: `ephemeral` or `public`; components: `ephemeral` or `update`; absent when the handler answers at once or opens a modal |
 | `cooldownSeconds` | commands only |
-| `components` | `{ action, type: 'button' \| 'select' \| 'modal', capability \| public, command?, defer?, fields? }`. A received interaction of another type is refused. `command` names the command whose channel rules and denies apply. A modal declares its text inputs, and its texts are `<module>.components.<action>.title` and `.fields.<id>` |
+| `components` | `{ action, type: 'button' \| 'select' \| 'modal', capability \| public, command?, defer?, fields? }`. A received interaction of another type is refused. `command` names the command whose channel rules and denies apply, and is **required with `public: true`** (without it, the boot fails). A modal declares its text inputs, and its texts are `<module>.components.<action>.title` and `.fields.<id>` |
 
 ### Settings and switches
 

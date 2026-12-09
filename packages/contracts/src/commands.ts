@@ -120,6 +120,9 @@ export const componentDeclarationSchema = z
   })
   .superRefine((component, context) => {
     checkAccess(component, context);
+    if (component.public && component.command === undefined) {
+      context.addIssue({ code: 'custom', message: `${component.action}: a public component names its command` });
+    }
     if ((component.type === 'modal') !== (component.fields !== undefined)) {
       context.addIssue({ code: 'custom', message: `${component.action}: a modal, and only a modal, declares fields` });
     }

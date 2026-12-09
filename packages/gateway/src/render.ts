@@ -31,9 +31,14 @@ const escape = (value: string | number) =>
     .replaceAll('<', '\\<')
     .replace(/^(\s*)(>|-#)/gm, '$1\\$2');
 
-/** Parameters often come from members or outside sources, so all of them are escaped. */
-export function escapeParams(params: MessageParams = {}): Record<string, string> {
-  return Object.fromEntries(Object.entries(params).map(([name, value]) => [name, escape(value)]));
+/**
+ * Parameters often come from members or outside sources, so every text is escaped. A number cannot form anything and
+ * stays a number: the translator picks the plural form from it.
+ */
+export function escapeParams(params: MessageParams = {}): Record<string, string | number> {
+  return Object.fromEntries(
+    Object.entries(params).map(([name, value]) => [name, typeof value === 'number' ? value : escape(value)]),
+  );
 }
 
 export interface Renderer {

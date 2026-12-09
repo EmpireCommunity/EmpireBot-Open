@@ -2,7 +2,15 @@ export const SUPPORTED_LOCALES = ['pt-BR', 'en'] as const;
 
 export type Locale = (typeof SUPPORTED_LOCALES)[number];
 
-export type { Authorize, AuthorizationRequest, AuthorizationResult, InteractionRoles, MemberActor } from './authorization.js';
+export type {
+  Authorize,
+  AuthorizationRequest,
+  AuthorizationResult,
+  InteractionContext,
+  MemberActor,
+  PanelActor,
+  SystemActor,
+} from './authorization.js';
 export type {
   AutocompleteChoice,
   AutocompleteContext,

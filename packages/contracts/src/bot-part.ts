@@ -1,4 +1,4 @@
-import type { InteractionRoles, MemberActor } from './authorization.js';
+import type { InteractionContext, MemberActor } from './authorization.js';
 
 /**
  * What the bot part of a module exports and what its handlers are given (docs/contracts/module.md). Narrow on purpose:
@@ -39,7 +39,7 @@ export interface HandlerContext {
   readonly channelId: string | null;
   readonly actor: MemberActor;
   /** For a service to call authorize with. */
-  readonly interaction: InteractionRoles;
+  readonly interaction: InteractionContext;
   readonly locales: { readonly member: string; readonly guild: string };
 }
 

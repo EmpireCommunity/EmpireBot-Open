@@ -1,3 +1,4 @@
+import type { AuthorizationRequest } from '@empirecommunity/bot-contracts';
 import { createRegistry } from '@empirecommunity/bot-gateway';
 import { createTranslator, readCatalogs } from '@empirecommunity/bot-i18n';
 import { describe, expect, it } from 'vitest';
@@ -15,9 +16,15 @@ describe('the installed bot', () => {
   it('allows only what is public until the permission system exists', async () => {
     const request = { actor: { kind: 'member', userId: '1' }, guildId: '2' } as const;
 
-    await expect(interimPorts.authorize({ ...request, public: true })).resolves.toEqual({ allowed: true });
-    for (const refused of [request, { ...request, capability: 'core.setup' }]) {
-      await expect(interimPorts.authorize(refused)).resolves.toEqual({ allowed: false, reasonKey: 'errors.denied' });
+    const open = { ...request, public: true, command: 'sample.hello' } as const;
+    await expect(interimPorts.authorize(open)).resolves.toEqual({ allowed: true });
+    // Neither and both do not compile: sent anyway, they are still refused.
+    const both = { ...open, capability: 'core.setup' };
+    for (const refused of [request, { ...request, capability: 'core.setup' }, both]) {
+      await expect(interimPorts.authorize(refused as AuthorizationRequest)).resolves.toEqual({
+        allowed: false,
+        reasonKey: 'errors.denied',
+      });
     }
   });
 });

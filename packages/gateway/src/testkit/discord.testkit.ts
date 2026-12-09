@@ -56,12 +56,13 @@ export const labManifest: ModuleManifest = {
   ],
   components: [
     { action: 'tap', type: 'button', public: true, command: 'lab.echo', defer: 'update' },
-    { action: 'press', type: 'button', public: true },
-    { action: 'pick', type: 'select', public: true },
+    { action: 'press', type: 'button', public: true, command: 'lab.echo' },
+    { action: 'pick', type: 'select', public: true, command: 'lab.echo' },
     {
       action: 'note',
       type: 'modal',
       public: true,
+      command: 'lab.form',
       fields: [{ id: 'body', style: 'short', required: true, maxLength: 20 }],
     },
     { action: 'purge', type: 'button', capability: 'lab.manage', command: 'lab.admin' },

@@ -27,11 +27,16 @@ export interface Tools {
   respondChoices(choices: readonly AutocompleteChoice[]): Promise<void>;
 }
 
+/** The part of an AuthorizationRequest that comes from the manifest. */
+type Access =
+  | { readonly capability: string; readonly command?: string }
+  | { readonly public: true; readonly command: string };
+
 export interface Target {
   readonly moduleId: string;
   /** For logs: what names it. Never the short id, which may be personal data, or the whole custom id. */
   readonly fields: Readonly<Record<string, string>>;
-  readonly access: { readonly capability?: string; readonly public?: true; readonly command?: string };
+  readonly access: Access;
   /** Seconds, and the command they count for; null when there is none. */
   readonly cooldown: { readonly command: string; readonly seconds: number } | null;
   /** The one member the command is about, when it can be only one and Discord sent their member data. */
@@ -41,14 +46,12 @@ export interface Target {
   prepare(context: HandlerContext, tools: Tools): (() => Promise<void>) | null;
 }
 
-const given = <T>(value: T | undefined, key: string) => (value === undefined ? {} : { [key]: value });
-
-function access(declaration: { capability?: string | undefined; public?: true | undefined }, command?: string) {
-  return {
-    ...given(declaration.capability, 'capability'),
-    ...given(declaration.public, 'public'),
-    ...given(command, 'command'),
-  };
+function access(declaration: { capability?: string | undefined; public?: true | undefined }, command?: string): Access {
+  const { capability } = declaration;
+  if (capability !== undefined) return { capability, ...(command !== undefined && { command }) };
+  // The boot checks leave no other case; should one slip through, nothing runs.
+  if (!declaration.public || command === undefined) throw new Error('neither a capability nor a public command');
+  return { public: true, command };
 }
 
 function responderOf(tools: Tools): Responder {

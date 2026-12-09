@@ -24,7 +24,38 @@ const first = tree('first', {
   'pt-BR': { hello: 'Olá, {{name}}' },
 });
 
+const variants = tree('variants', {
+  en: { items_one: '{{count}} item', items_other: '{{count}} items', thanks: 'thanks' },
+  'pt-BR': {
+    items_one: '{{count}} item',
+    items_many: '{{count}} de itens',
+    items_other: '{{count}} itens',
+    thanks: 'grato(a)',
+    thanks_female: 'grata',
+  },
+});
+
 describe('translation', () => {
+  it.each([
+    ['en', 1, '1 item'],
+    ['en', 0, '0 items'],
+    ['pt-BR', 0, '0 item'],
+    ['pt-BR', 2, '2 itens'],
+    ['pt-BR', 1_000_000, '1000000 de itens'],
+  ])('picks the plural form of %s for %i', (locale, count, text) => {
+    expect(createTranslator(readCatalogs([variants])).translate(locale, 'lab.items', { count })).toBe(text);
+  });
+
+  it('picks the gender form of the member, then the neutral one', () => {
+    const { translate } = createTranslator(readCatalogs([variants]));
+
+    expect(translate('pt-BR', 'lab.thanks', {}, 'female')).toBe('grata');
+    expect(translate('pt-BR', 'lab.thanks', {}, 'male')).toBe('grato(a)');
+    expect(translate('pt-BR', 'lab.thanks')).toBe('grato(a)');
+    expect(translate('en', 'lab.thanks', {}, 'female')).toBe('thanks');
+    expect(translate('pt-BR', 'lab.items', { count: 2 }, 'female')).toBe('2 itens');
+  });
+
   it('fills placeholders once, in the language of the Discord locale', () => {
     const { translate } = createTranslator(readCatalogs([first]));
 

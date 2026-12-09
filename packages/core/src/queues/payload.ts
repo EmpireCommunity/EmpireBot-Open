@@ -1,8 +1,11 @@
 import { MAX_JOB_RETENTION_SECONDS } from '@empirecommunity/bot-contracts';
 import { z } from 'zod';
 
+import { looksLikeAddress } from '../address.js';
+
 /** An id, a code or an ISO time: no spaces, no punctuation of prose, short. */
 const OPAQUE = /^[A-Za-z0-9_.:+-]{1,64}$/;
+const isOpaque = (value: string) => OPAQUE.test(value) && !looksLikeAddress(value);
 const FIELD_NAME = /^[A-Za-z][A-Za-z0-9_]{0,63}$/;
 const MAX_DEPTH = 4;
 const MAX_BYTES = 8 * 1024;
@@ -21,7 +24,7 @@ export class JobDataError extends Error {
 function isAllowed(value: unknown, depth: number): boolean {
   if (value === null || typeof value === 'boolean') return true;
   if (typeof value === 'number') return Number.isFinite(value);
-  if (typeof value === 'string') return OPAQUE.test(value);
+  if (typeof value === 'string') return isOpaque(value);
   if (typeof value !== 'object' || depth >= MAX_DEPTH) return false;
   if (Array.isArray(value)) return value.every((item) => isAllowed(item, depth + 1));
   if (Object.getPrototypeOf(value) !== Object.prototype) return false;
@@ -36,7 +39,7 @@ export function assertJobData(data: unknown): asserts data is JobData {
 }
 
 const retention = z.number().int().min(1).max(MAX_JOB_RETENTION_SECONDS);
-const key = z.string().regex(OPAQUE);
+const key = z.string().refine(isOpaque);
 
 const common = {
   retryLimit: z.number().int().min(0).max(100).optional(),

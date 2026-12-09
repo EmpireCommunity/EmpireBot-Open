@@ -95,6 +95,9 @@ describe('job data and options', () => {
     ['free text', { note: 'please unban me' }],
     ['text deeper down', { a: [{ b: 'two words' }] }],
     ['an e-mail address', { to: 'someone@example.org' }],
+    ['an IPv4 address', { from: '203.0.113.7' }],
+    ['an IPv4 address inside a code', { list: ['host-203.0.113.7:443'] }],
+    ['an IPv6 address', { from: '2001:db8::1' }],
     ['a class instance', { at: new Date() }],
     ['a bare string', 'abc'],
     ['too much', { list: Array.from({ length: 2000 }, () => '123456789012345678') }],
@@ -108,6 +111,8 @@ describe('job data and options', () => {
     expect(() => parseSendOptions({ deadLetter: 'x.y' })).toThrow(JobDataError);
     expect(() => parseScheduleOptions('0 * * * *', { retentionSeconds: WEEK + 1 })).toThrow(JobDataError);
     expect(() => parseScheduleOptions('every day at noon', {})).toThrow(JobDataError);
+    expect(() => parseSendOptions({ singletonKey: '203.0.113.7' })).toThrow(JobDataError);
+    expect(() => parseScheduleOptions('0 * * * *', { key: '2001:db8::1' })).toThrow(JobDataError);
     expect(parseSendOptions({ startAfter: 60 })).toEqual({ startAfter: 60 });
   });
 });

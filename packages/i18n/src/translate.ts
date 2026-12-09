@@ -1,13 +1,17 @@
 import { toLocale } from './catalog.js';
 import type { Catalogs } from './parity.js';
+import type { Gender } from './variants.js';
 
 export type TranslationParams = Readonly<Record<string, string | number>>;
 
 export interface Translator {
   /** The text in exactly this language, or null. */
   find(locale: string, key: string): string | null;
-  /** The text with its placeholders filled; English, then the key itself, when it is missing. */
-  translate(locale: string, key: string, params?: TranslationParams): string;
+  /**
+   * The text with its placeholders filled; English, then the key itself, when it is missing. A numeric `count`
+   * parameter picks the plural form, and `gender` the gendered form where the language has one.
+   */
+  translate(locale: string, key: string, params?: TranslationParams, gender?: Gender): string;
 }
 
 function walk(node: unknown, segments: readonly string[]): string | null {
@@ -25,13 +29,25 @@ export function createTranslator(catalogs: Catalogs, onMissing: (key: string) =>
     const [namespace = '', ...segments] = key.split('.');
     return walk(catalogs.get(locale)?.get(namespace), segments);
   };
+  // The gender form of the member, then the neutral one; each within the plural category of that language.
+  const findVariant = (locale: string, key: string, count: unknown, gender?: Gender): string | null => {
+    const forms = gender ? [`${key}_${gender}`, key] : [key];
+    const category = typeof count === 'number' ? new Intl.PluralRules(locale).select(count) : null;
+    const candidates = category ? [...forms.map((form) => `${form}_${category}`), ...forms] : forms;
+    for (const candidate of candidates) {
+      const text = find(locale, candidate);
+      if (text !== null) return text;
+    }
+    return null;
+  };
   return {
     find,
-    translate(locale, key, params = {}) {
-      let text = find(toLocale(locale), key);
+    translate(locale, key, params = {}, gender) {
+      const count = Object.hasOwn(params, 'count') ? params['count'] : undefined;
+      let text = findVariant(toLocale(locale), key, count, gender);
       if (text === null) {
         onMissing(key);
-        text = find('en', key) ?? key;
+        text = findVariant('en', key, count, gender) ?? key;
       }
       // One pass, so a value that looks like a placeholder is never filled again.
       return text.replace(PLACEHOLDER, (whole, name: string) =>

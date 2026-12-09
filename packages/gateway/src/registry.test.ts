@@ -93,6 +93,14 @@ describe('boot checks', () => {
       () => boot({ ...labManifest, intents: ['GuildPresences' as never] }),
       /intents/,
     ],
+    ...(['button', 'select', 'modal'] as const).map((type): [string, () => unknown, RegExp] => [
+      `a public ${type} that names no command`,
+      () => {
+        const fields = type === 'modal' ? { fields: [{ id: 'body', style: 'short' as const, maxLength: 20 }] } : {};
+        return boot({ ...labManifest, components: [{ action: 'tap', type, public: true, ...fields }] });
+      },
+      /public component names its command/,
+    ]),
     [
       'a component of an unknown command',
       () =>

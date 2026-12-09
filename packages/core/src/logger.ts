@@ -1,7 +1,6 @@
-import { isIP } from 'node:net';
-
 import { type DestinationStream, pino } from 'pino';
 
+import { looksLikeAddress } from './address.js';
 import type { LogLevel } from './config/load.js';
 import { REDACTED, Secret } from './secret.js';
 
@@ -22,18 +21,9 @@ export interface Logger {
 const SENSITIVE_KEY =
   /token|secret|passw|authorization|cookie|credential|csrf|session|key$|dsn|connectionstring|url|e-?mail|^ip$|ip_?addr|name$|nick|content|message(?!_?ids?$)|reason|text|body|payload|^data$|output|stack|detail|query|^sql$|values/i;
 const OPAQUE_VALUE = /^[A-Za-z0-9_.:+-]{1,64}$/;
-const DOTTED_QUAD = /\d{1,3}(?:\.\d{1,3}){3}/g;
-const ISO_TIME = /^\d{4}-\d{2}-\d{2}T\d{2}:\d{2}(?::\d{2}(?:\.\d{1,9})?)?(?:Z|[+-]\d{2}:\d{2})?$/;
 const EVENT_TYPE = /^[a-z][a-z0-9_.-]{0,63}$/;
 const MAX_DEPTH = 4;
 const MAX_ITEMS = 50;
-
-// An IPv4 address anywhere in the value. Every IPv6 address has two colons or more, and so do other things that are not
-// an id or a code; a time is the one exception.
-function looksLikeAddress(value: string): boolean {
-  if ([...value.matchAll(DOTTED_QUAD)].some(([candidate]) => isIP(candidate) === 4)) return true;
-  return value.indexOf(':') !== value.lastIndexOf(':') && !ISO_TIME.test(value);
-}
 
 function sanitizeText(value: string): string {
   return OPAQUE_VALUE.test(value) && !looksLikeAddress(value) ? value : REDACTED;
