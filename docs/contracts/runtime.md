@@ -104,6 +104,9 @@ Created by whoever operates the database (a Compose init script when self-hostin
 | Blocks, outbox, privacy requests, tombstones | read, write | none |
 | Module tables with member data | per module | none, unless a panel page declares it |
 
+A trigger on `permission_revision` accepts an insert only with revision 0, and an update only when it keeps the value or
+adds 1 and keeps the server: a revision never goes back.
+
 ## Audit functions
 
 | Function | Does | Refuses |

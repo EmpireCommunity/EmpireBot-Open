@@ -23,6 +23,7 @@ const SHIPPED = [
   { series: 'shared', number: 1 },
   { series: 'shared', number: 2 },
   { series: 'shared', number: 3 },
+  { series: 'shared', number: 4 },
 ];
 
 function copyOfShared() {
@@ -56,7 +57,7 @@ describe('migrate against PostgreSQL', () => {
 
   it('applies each file once when two runs start together', async () => {
     const { directory, series } = copyOfShared();
-    writeFileSync(path.join(directory, '0004_slow.sql'), 'SELECT pg_sleep(1); CREATE TABLE empirebot.once (id int);');
+    writeFileSync(path.join(directory, '0005_slow.sql'), 'SELECT pg_sleep(1); CREATE TABLE empirebot.once (id int);');
 
     await Promise.all([runMigrate(database, { series }), runMigrate(database, { series })]);
 
@@ -65,6 +66,7 @@ describe('migrate against PostgreSQL', () => {
       { series: 'shared', number: 2 },
       { series: 'shared', number: 3 },
       { series: 'shared', number: 4 },
+      { series: 'shared', number: 5 },
     ]);
   });
 
@@ -72,7 +74,7 @@ describe('migrate against PostgreSQL', () => {
     const { directory, series } = copyOfShared();
     await runMigrate(database, { series });
     writeFileSync(path.join(directory, '0001_base.sql'), '-- edited\n', { flag: 'a' });
-    writeFileSync(path.join(directory, '0004_next.sql'), 'CREATE TABLE empirebot.next (id int);');
+    writeFileSync(path.join(directory, '0005_next.sql'), 'CREATE TABLE empirebot.next (id int);');
 
     await expect(runMigrate(database, { series })).rejects.toMatchObject({ code: 'checksum_mismatch' });
 
@@ -81,11 +83,11 @@ describe('migrate against PostgreSQL', () => {
 
   it('leaves nothing of a file that fails, and keeps the files before it', async () => {
     const { directory, series } = copyOfShared();
-    writeFileSync(path.join(directory, '0004_broken.sql'), 'CREATE TABLE empirebot.half (id int); SELECT 1 / 0;');
+    writeFileSync(path.join(directory, '0005_broken.sql'), 'CREATE TABLE empirebot.half (id int); SELECT 1 / 0;');
 
     await expect(runMigrate(database, { series })).rejects.toMatchObject({
       code: 'sql_failed',
-      context: { series: 'shared', number: 4, sqlState: '22012' },
+      context: { series: 'shared', number: 5, sqlState: '22012' },
     });
 
     expect(await tableExists('empirebot.half')).toBe(false);
