@@ -194,6 +194,9 @@ person to have **logged in to the panel with Discord two-factor enabled within t
 
 - The record is `staff_verification` ([data.md](data.md)), written by `web` from the `mfa_enabled` value of the Discord
   login ([panel.md](panel.md)). A login that returns no two-factor removes it.
+- A record counts when it is at most 30 days old and dated **at most 5 minutes ahead** of the clock of the process that
+  checks, because the clock that dated it may differ. One dated further ahead is refused, so that a future date never
+  keeps a verification alive. `web` dates the record with the time of the login.
 - Anyone who holds `core.panel.access` or any sensitive capability can log in for this. Without panel access the login
   records the verification and opens no session.
 - Checked at execution time, also by the executor of [action requests](jobs.md). Without it: deny with
@@ -259,7 +262,8 @@ command rules, settings and module switches are also recorded by the database it
 - Hierarchy: equal position, higher target, owner, bot and self are refused.
 - Role contents: each row of the table, a role that gained a dangerous permission after configuration, and a dangerous
   channel overwrite are refused.
-- Two-factor: no record, a record older than 30 days and the owner without a record are denied; clock injected.
+- Two-factor: no record, a record older than 30 days, one dated more than 5 minutes ahead and the owner without a record
+  are denied; clock injected.
 - Interaction roles win over an older mirror; values from `custom_id` or options never become roles.
 - Deleting the only allowed role of a command, by event and by synchronization, leaves the command refused.
 - Command rules: an `allow` list refuses everyone else and gives no capability; a thread inherits its channel's rules and
