@@ -1,0 +1,47 @@
+{
+  "name": "@empirecommunity/bot-core",
+  "version": "0.0.0",
+  "description": "Configuration, logging, module registry, permissions and queues.",
+  "license": "GPL-3.0-only",
+  "type": "module",
+  "repository": {
+    "type": "git",
+    "url": "git+https://github.com/EmpireCommunity/EmpireBot-Open.git",
+    "directory": "packages/core"
+  },
+  "engines": {
+    "node": "^24.0.0"
+  },
+  "files": [
+    "dist",
+    "!dist/tsconfig.tsbuildinfo"
+  ],
+  "exports": {
+    ".": {
+      "types": "./dist/index.d.ts",
+      "default": "./dist/index.js"
+    },
+    "./queues": {
+      "types": "./dist/queues/index.d.ts",
+      "default": "./dist/queues/index.js"
+    }
+  },
+  "publishConfig": {
+    "registry": "https://registry.npmjs.org/",
+    "access": "public"
+  },
+  "dependencies": {
+    "@empirecommunity/bot-contracts": "workspace:*",
+    "@empirecommunity/bot-db": "workspace:*",
+    "pino": "10.4.0"
+  },
+  "peerDependencies": {
+    "pg-boss": "^12.41.0",
+    "zod": "^4.6.7"
+  },
+  "peerDependenciesMeta": {
+    "pg-boss": {
+      "optional": true
+    }
+  }
+}

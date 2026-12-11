@@ -1,0 +1,22 @@
+{
+  "extends": "./tsconfig.base.json",
+  "compilerOptions": {
+    "composite": false,
+    "noEmit": true,
+    "rootDir": ".",
+    "allowJs": true,
+    "checkJs": true
+  },
+  "include": [
+    "packages/*/src/**/*.test.ts",
+    "apps/*/src/**/*.test.ts",
+    "packages/*/src/**/*.testkit.ts",
+    "tools/**/*.js",
+    "tools/**/*.test.ts",
+    "vitest.config.ts",
+    "vitest.integration.config.ts",
+    "vitest.coverage.config.ts",
+    "eslint.config.js"
+  ],
+  "exclude": []
+}

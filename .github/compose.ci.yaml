@@ -1,0 +1,5 @@
+# CI only, on top of compose.yaml: the one network that reaches outside becomes internal, so processes started
+# with dummy secrets cannot call anything.
+networks:
+  outbound:
+    internal: true

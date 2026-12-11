@@ -6,6 +6,8 @@ deletion). Decisions: OD-7, OD-23 with D22 (deletion covers backups) and D42 (re
 and evidence), OD-44 (backup retention), F-123.
 Access by role: [runtime.md](runtime.md).
 
+Sections changed for the module system are **proposed** until the maintainers approve them ([README](README.md)).
+
 ## Rules for every table
 
 - Carries `guild_id` when the data belongs to a server, and **every query filters by it**. One server's data is never
@@ -23,18 +25,20 @@ Access by role: [runtime.md](runtime.md).
 | `guild` | id, name, owner id, joined, left, purge after | owner id: authorization; deleted with the server |
 | `guild_module`, `guild_setting` | module, enabled, JSON with schema version and `revision` (server language under `core`), updated by | updated by: accountability; anonymize |
 | `guild_role`, `guild_channel`, `guild_sync` | names, positions, permissions, role overwrites of channels (member overwrites are not mirrored), flags, sync state, heartbeat, last time fresh | none. Channels flagged as obfuscated are kept as hidden, never by name |
-| `member`, `member_role` | user, locale, gender, joined, left, roles | authorization, language; 30 days after leaving (configurable); delete |
+| `member`, `member_role` | user, locale, gender, joined, left, roles | authorization, language; 30 days after leaving (host configuration); delete |
 | `staff_profile` | user, display name (only holders of a panel capability) | panel readability; removed with the capability; delete |
 | `staff_verification` | user, verified at (one row per person, not per server) | authorization of sensitive actions; deleted 30 days after verification; delete |
 | `member_block` | user, reason, author, expiry | protects the server; while active; kept on erase and after leaving while active |
-| `permission_grant`, `command_rule` | role or channel, command or capability, effect, cooldown override | none |
+| `permission_grant`, `command_rule` | role or channel, command or capability, effect (optional in a command rule that only overrides the cooldown), cooldown override | none |
+| `permission_revision` | server, revision of its grants and command rules | none |
+| `retention_setting` | grace days of the installation | none |
 | `audit_event` | producer (database role), actor, action, target, outcome, reason, time | accountability; 1 year; pseudonymize on erase |
 | `change_notice` | table, key, server, database role, time | alerts; deleted once handled, at most 7 days |
 | `guild_alert_channel` | server, channel | none |
-| `action_request` | see [jobs.md](jobs.md) | execute and report; 7 days after the end |
+| `action_request` | created with the first action type, not in F0 ([jobs.md](jobs.md#action_request)) | execute and report; 7 days after the end |
 | `panel_session`, `oauth_flow` | hashes, user, times, two-factor flag | login; 7 days after expiry; delete |
 | `outbox_event`, jobs | ids and event data (jobs: [ids only](jobs.md#pg-boss-queues)) | delivery; 7 days after completion |
-| `privacy_request` | user, kind, status, times | proof of handling; 1 year; kept |
+| `privacy_request` | user, server, kind, status (`awaiting_confirmation`, `pending`, `done`, `expired`), times | proof of handling; 1 year; kept |
 | `deletion_tombstone` | server, user, scope, time | reapply deletions after a restore; longer than the oldest restorable backup (host configuration, default 45 days) |
 
 Technical logs hold no personal data and are rotated; whether by age or by size is host configuration. Module tables
@@ -56,16 +60,23 @@ All hooks are **idempotent**, take the clock as an argument and run for every in
 hooks build their filter with **one shared helper** that never builds one without `user_id`, nor without `guild_id` for a
 table that has it.
 
+- The core declares the core tables the same way; a missing `data` stops the boot.
+- The schema test covers every `bigint`, `text`, `varchar`, `json` and `jsonb` column of the application schema, arrays
+  of them included: each is either declared or on an explicit list of columns that hold no person.
+- Setting schemas hold role and channel ids, **never member ids**: a module that needs those uses a table of its own.
+- `audit_event.detail` never holds the id of a person. A row about a person names them in `actor_id` (actor kind `member`
+  or `panel`) or in `target_id` with target kind `member`.
+
 ## "My data"
 
 | Step | Rule |
 |---|---|
-| Who | only the member about their own data, in the server where it is stored; staff cannot request it for someone else |
-| Export | JSON with one section per module, delivered only to the requester (ephemeral, or DM if too slow or large). Other people's ids and text are left out. Rate limited per member and server |
-| Erase | confirmation by the same member with a short expiry, then one job running every `erase` hook |
+| Who | only the member about their own data, in the server where it is stored; staff cannot request it for someone else. Open to blocked members; no command rule, deny or module switch applies |
+| Export | JSON with one section per module, attached to an ephemeral follow-up (several files above the upload limit); never in a channel others read. Other people's ids and text are left out. Once per hour per member and server. The attachment link and the follow-up are never logged or stored: only the request id and sizes are logged |
+| Erase | asking creates a `privacy_request` (`awaiting_confirmation`). The confirm button carries only its id (which fits the `custom_id` short id): the request is read from the database, and the member who clicked, the server, the status and an age under 5 minutes by the database clock must all match. **The user id is never taken from `custom_id`.** In one transaction the status becomes `pending` and the tombstone is written; then one job runs every `erase` hook, one transaction per module, the core last |
 | Kept | the moderation case history keeps its link to the person (see below); ledger entries keep their numbers and lose the link; a bot block stays while active |
 | Mirror | preferences are deleted; the id and roles of someone still in the server are mirrored again, as authorization needs them |
-| Audit | rows are pseudonymized with a keyed hash |
+| Audit | rows are pseudonymized: `p:` and the keyed hash (HMAC-SHA-256, hex) of server and user, so that pseudonyms do not link two servers ([runtime.md](runtime.md#audit-functions)) |
 | Record | a `privacy_request` and a tombstone; partial failure keeps the request open and retries |
 
 **Case history (OD-37):** after an erase or after leaving, moderation cases keep the link to the person for **1 year**
@@ -76,14 +87,19 @@ reason, author, dates): attached evidence is removed at the erase unless a punis
 the purge removes it then. Coming back cancels the timer started by leaving, not one started by an erase. A host states
 this in its privacy policy.
 
-**Leaving a server:** data is purged after the grace period (default 30 days), except the case history and an active
+**Purge** is one scheduled job a day, running every `purge` hook; expired blocks are removed by it.
+
+**Leaving a server:** data is purged after the grace period (default 30 days, host configuration
+`MEMBER_GRACE_DAYS`, [kept in the database](runtime.md#server-departure-dates)), except the case history and an active
 block. **Bot removed:** after the same period **all data of the server is deleted, `audit_event` and case history
 included**; coming back cancels it.
 
 **Backups:** their retention is host configuration, and the host states in its privacy policy within how long erased
 data is gone from every copy, counting every layer (for example a server image that contains a dump). A tombstone inside
 the database would be lost by restoring an older backup, so the operator exports tombstones apart from the backups, keeps
-them longer than that period, and the restore procedure reapplies them before the bot starts.
+them longer than that period, and the restore procedure reapplies them before the bot starts. A one-shot run of the
+`bot` configuration does both: `export` writes the tombstones (ids, scope, time) to a file, `apply` reads that file and
+runs the erase hooks for each entry. The file holds ids of people and is protected like a backup.
 
 ## Sensitive surfaces (T-23)
 
@@ -97,7 +113,9 @@ them longer than that period, and the restore procedure reapplies them before th
 
 ## Test plan (risk paths)
 
-- Export holds the requester's data only, in that server only.
+- Export holds the requester's data only, in that server only; no log line holds an attachment link.
+- A confirm button used by another member, in another server, twice or after 5 minutes erases nothing and writes no
+  tombstone.
 - Erase twice gives the same result, runs for disabled modules and keeps exactly what the table above keeps.
 - Case link: kept at 1 year minus a day, removed after it, kept while a punishment is active; deleting a server leaves
   no row of it, audit included.

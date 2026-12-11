@@ -1,0 +1,62 @@
+/**
+ * What the permission check reads of one server, in one snapshot, and what it writes when it denies. Types only: the
+ * queries are in bot-db and the decision in bot-core. Ids and permission bits are strings.
+ */
+
+export interface AuthorizationQuery {
+  readonly guildId: string;
+  /** Whose two-factor record is read; null when work the bot starts itself asks. */
+  readonly actorId: string | null;
+  /** The actor, the target and the bot, those that apply. */
+  readonly userIds: readonly string[];
+  readonly capability: string | null;
+  readonly command: string | null;
+  /** The channel whose category counts: for a thread, its parent. */
+  readonly channelId: string | null;
+  /** The role being changed, to read what channel overwrites give it. */
+  readonly roleId: string | null;
+}
+
+export interface FactRole {
+  readonly roleId: string;
+  readonly position: number;
+  readonly permissions: string;
+  readonly managed: boolean;
+}
+
+export interface FactRule {
+  readonly subjectType: 'role' | 'channel';
+  readonly subjectId: string;
+  /** Null in a row that only overrides the cooldown. */
+  readonly effect: 'allow' | 'deny' | null;
+}
+
+export interface AuthorizationFacts {
+  readonly guild: { readonly ownerId: string; readonly left: boolean } | null;
+  readonly mirror: { readonly synced: boolean; readonly fresh: boolean };
+  readonly roles: readonly FactRole[];
+  /** Those of `userIds` the mirror lists as members now. */
+  readonly members: readonly { readonly userId: string; readonly roleIds: readonly string[] }[];
+  /** Of the capability. */
+  readonly grants: readonly { readonly roleId: string; readonly effect: 'allow' | 'deny' }[];
+  /** Of the command. */
+  readonly rules: readonly FactRule[];
+  /** Of `channelId`; null when the mirror does not hold it. */
+  readonly channel: { readonly parentId: string | null } | null;
+  /** Allow bits of the role in the overwrites of the channels the bot can see. */
+  readonly roleOverwriteAllows: readonly string[];
+  readonly verifiedAt: Date | null;
+}
+
+/** A refused use of a sensitive capability. `repeats` is set on the row that counts those that followed the first. */
+export interface DeniedAttempt {
+  readonly guildId: string;
+  readonly actorKind: 'member' | 'panel' | 'system';
+  readonly actorId: string;
+  readonly capability: string;
+  readonly target: { readonly kind: 'member' | 'role'; readonly id: string } | null;
+  /** The role of a change on a member, who is then the target. */
+  readonly roleId?: string;
+  readonly reason: string;
+  readonly repeats?: number;
+}

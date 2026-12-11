@@ -17,12 +17,31 @@ security before code and **approved by the maintainers on 2026-12-08**. Threat m
 
 A change to a contract is announced to those who build on it and states the migration path.
 
+## Changes proposed for the module system (T-28)
+
+The maintainers accepted the product choices behind them on 2026-12-08 (OD-54), and the text was reviewed for security
+the same day. It stays **proposed** until the maintainers approve it; the code is audited again at the first review.
+
+| Change | Contracts | Builders affected and migration path |
+|---|---|---|
+| `AuthorizationRequest` becomes a union; actors `panel` and `system`; `InteractionRoles` becomes `InteractionContext` with the thread parent | permissions | gateway and every caller of `authorize`; types only, nothing published yet |
+| Command rules only restrict; cooldown-only rows; permission revision | permissions, data, panel, runtime | new migration (nullable `effect`, `permission_revision`); the panel is not built yet |
+| Role mirror rules and what a stale mirror allows | permissions | gateway and `bot-db` |
+| Core commands under `/bot`; modules off by default; sample module series | module | bot factory, apps; no server has data yet |
+| Audit functions, member data details, host settings | data, runtime | new migration and configuration keys with defaults |
+| `action_request`, its executor and route wait for the first action type | jobs, panel | the panel leaves out `GET /actions/{id}` |
+| Plural and gender keys; coverage thresholds | packages | `i18n` check and CI |
+| Deleting a role or channel keeps its `allow` rules | permissions, panel, jobs | mirror delete query; no schema change |
+| Server departure dates set by the database | runtime, permissions, data | new migration; `bot` loses the write on `purge_after` |
+| Two-factor can be turned off only in development | runtime, permissions | `APP_PROFILE`; a development setup sets it |
+
 ## Requirements already fixed for later contracts
 
 Not written yet. Each of these contracts must include its rows.
 
 | Contract (phase F1) | Requirement |
 |---|---|
+| The first action type (F1) | The [conditions of `action_request`](jobs.md#action_request): table, row-level security and grants in one change |
 | `moderation.md` (T-32) | A limit **per actor** on punishments and mass actions (default: 10 bans or kicks in 10 minutes, configurable; OD-43). Over it, the actor's sensitive capabilities are suspended and the owner and the staff alert channel are told |
 | `moderation.md` (T-32) | An absolute maximum of targets for one mass action |
 | `moderation.md` (T-32) | Expiry never applies again a punishment staff undid by hand (reconcile with Discord); mentions are escaped in reasons and evidence; reading a member record is written to the audit log |

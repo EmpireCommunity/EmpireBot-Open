@@ -1,0 +1,69 @@
+export const SUPPORTED_LOCALES = ['pt-BR', 'en'] as const;
+
+export type Locale = (typeof SUPPORTED_LOCALES)[number];
+
+export type {
+  Authorize,
+  AuthorizationRequest,
+  AuthorizationResult,
+  InteractionContext,
+  MemberActor,
+  PanelActor,
+  SystemActor,
+} from './authorization.js';
+export type { AuthorizationFacts, AuthorizationQuery, DeniedAttempt, FactRole, FactRule } from './facts.js';
+export type {
+  AutocompleteChoice,
+  AutocompleteContext,
+  AutocompleteHandler,
+  BotPart,
+  ButtonSpec,
+  CommandContext,
+  CommandHandler,
+  ComponentContext,
+  ComponentHandler,
+  HandlerContext,
+  MessageParams,
+  MessageSpec,
+  ModalContext,
+  ModalHandler,
+  ModalSpec,
+  OptionValues,
+  ReplyingContext,
+  ReplySpec,
+} from './bot-part.js';
+export {
+  capabilityDeclarationSchema,
+  capabilityKeySchema,
+  commandDeclarationSchema,
+  commandKeySchema,
+  componentDeclarationSchema,
+} from './commands.js';
+export type {
+  CapabilityDeclaration,
+  CommandDeclaration,
+  CommandOptionDeclaration,
+  ComponentDeclaration,
+  ModalFieldDeclaration,
+} from './commands.js';
+export { buildCustomId, CUSTOM_ID_VERSION, MAX_CUSTOM_ID_LENGTH, parseCustomId } from './custom-id.js';
+export type { CustomIdParts } from './custom-id.js';
+export { INTENT_NAMES } from './intents.js';
+export type { IntentName } from './intents.js';
+export type {
+  MirrorChannel,
+  MirrorGuild,
+  MirrorGuildDetails,
+  MirrorMember,
+  MirrorOverwrite,
+  MirrorRole,
+  MirrorShard,
+  MirrorStore,
+} from './mirror.js';
+export {
+  MAX_JOB_RETENTION_SECONDS,
+  moduleManifestSchema,
+  queueDeclarationSchema,
+  queueOptionsSchema,
+} from './module.js';
+export type { ModuleManifest, QueueDeclaration, QueueOptions } from './module.js';

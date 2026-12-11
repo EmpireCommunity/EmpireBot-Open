@@ -1,0 +1,35 @@
+{
+  "name": "@empirecommunity/bot-db",
+  "version": "0.0.0",
+  "description": "PostgreSQL queries, migrations and migration runner.",
+  "license": "GPL-3.0-only",
+  "type": "module",
+  "repository": {
+    "type": "git",
+    "url": "git+https://github.com/EmpireCommunity/EmpireBot-Open.git",
+    "directory": "packages/db"
+  },
+  "engines": {
+    "node": "^24.0.0"
+  },
+  "files": [
+    "dist",
+    "!dist/tsconfig.tsbuildinfo",
+    "migrations"
+  ],
+  "exports": {
+    ".": {
+      "types": "./dist/index.d.ts",
+      "default": "./dist/index.js"
+    }
+  },
+  "publishConfig": {
+    "registry": "https://registry.npmjs.org/",
+    "access": "public"
+  },
+  "dependencies": {
+    "@empirecommunity/bot-contracts": "workspace:*",
+    "@types/pg": "8.23.1",
+    "pg": "8.23.1"
+  }
+}

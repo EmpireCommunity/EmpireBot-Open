@@ -6,8 +6,86 @@ All notable changes to this project are documented here. The format follows
 
 ## [Unreleased]
 
+### Changed
+
+- Contracts: `AuthorizationRequest` is a union, so a request with neither or both of `capability` and `public` does not
+  compile (actors `panel` and `system` added); `InteractionRoles` is now `InteractionContext`. A public component must
+  name its `command`, or the boot fails.
+- Job and schedule data, and their keys, refuse network addresses by the rule the logger applies.
+
 ### Added
 
+- Permission check (`createAuthorizer` in `bot-core`), used by `bot` for every interaction: capabilities granted to
+  roles, command rules by role, channel, thread and category, hierarchy between actor, target and bot, what a role
+  carries when it is given, and a two-factor verification of the last 30 days for sensitive capabilities. It reads the
+  role mirror and denies when it cannot be trusted. Refused sensitive attempts are audited, limited per actor and
+  capability. Until the panel login exists, every sensitive capability is denied, the server owner's included.
+- `APP_PROFILE` and `REQUIRE_STAFF_TWO_FACTOR` for `bot` and `web`: two-factor can be turned off only in development,
+  and each such start logs a warning.
+- Migration 0003: one permission revision per server, changed when a deleted role takes rows with it, and command rules
+  that only override a cooldown; a command rule with neither an effect nor a cooldown is refused.
+- A two-factor record dated more than 5 minutes ahead of the clock no longer counts as recent.
+- Channel rules in a thread the library does not hold use the parent the interaction itself carried.
+- Member lists are requested at most one every 600 ms, a list that cannot be saved is asked again after a growing wait,
+  and the mirror writes at most 5 servers at once, so that permission checks keep database connections.
+- Role mirror: `bot` keeps its servers, roles, channels and members in the database, with the writes of one server in the
+  order of its events and a heartbeat every 15 s. A server counts as synchronized only after the complete member list; an
+  unavailable server is not a departure; a server left while the bot was away is marked after the next session; a deleted
+  role takes its grants and command rules with it, except `allow` rules, so that no command opens up.
+- The database sets the departure dates of a server (migration 0002): `bot` cannot write `purge_after`. New optional
+  `MEMBER_GRACE_DAYS` (default 30, at least 1), read by `migrate`.
+- Message catalogs take plural and gender variants (`_female`, `_male`, then the plural category of the language), and
+  the key parity check enforces them. Numbers in message parameters are no longer turned into text.
+- CI runs unit and integration tests with coverage and fails below 80% of lines or branches in the critical areas, or
+  below the global floor.
+- Gateway: discord.js 14.28.1 with only the intents the installed modules declare; one interaction pipeline (allow list
+  of servers, block, module switch, permission, cooldown, input) before any handler; `custom_id` treated as untrusted;
+  nothing mentions anyone; errors reach the member as a generic text with a reference. A refused token or intents end
+  `bot` with exit 78.
+- Command deploy as a one-shot step: dry run by default, showing what would be created, changed and removed.
+- Review hardening of the gateway: no link previews, and member text cannot form mentions, command links or timestamps;
+  logs name the module and command or action of an interaction, never the short id of a `custom_id`; autocomplete drops
+  choices Discord would refuse; the start says whether a server list is active; the shipped `bot` refuses
+  `deploy --global` while the sample module is installed; tests pin the permission request of every protected target and,
+  against the real library, the exit on a refused first connection.
+- Optional `ALLOWED_GUILD_IDS`: the bot refuses and leaves every other server.
+- A sample module with one public command and one button.
+- Numeric Discord error codes are kept in logs and job failures.
+- Failed processes are restarted with a growing wait, to stay within the Discord session start limit.
+- Runtime base: each process reads its own validated configuration (secrets from files, exit 78 naming the key), logs
+  with redaction, answers a health check on the loopback interface and stops cleanly. `bot` and `web` refuse a database
+  role that could change the structure.
+- Review hardening of the runtime base: direct inserts of audit rows naming the database are refused; the logger
+  redacts addresses anywhere in a value; secret files are read once, with the whitespace rule of the role script, and
+  plain secret variables are removed after loading; more elevated database memberships are refused; manifest errors name
+  the queue and option; no test waits on the clock; a `coverage` script (`@vitest/coverage-v8`).
+- Compose: `bot` and `web` come back after a reboot; a refused configuration is held instead of retried, which
+  replaces the bounded restarts; secret files with surrounding spaces are refused; the start and stop check fails if a
+  secret value is in the logs.
+- First database migration (servers and their mirror, audit, change notices and the settings tables, with the rights of
+  each role) and a forward-only, checksummed and locked migration runner used by `migrate`.
+- Job queues on pg-boss: declared in module manifests, created by `migrate`, used by `bot` with limited rights, with
+  ids-only data, only an error code kept on failure and at most 7 days of retention.
+- Contracts from the runtime base: the key of a recorded row never changes, the migration runner takes the owner role
+  by itself, there is no TLS to a remote database yet, the constant texts pg-boss stores on expiry and shutdown, the id
+  `core` and peers never repeated in `devDependencies`.
+- Compose creates the database roles and schema rights on first start; CI runs integration tests against PostgreSQL 18
+  and starts and stops the stack with throwaway secrets and no outside network.
+- Scaffold: pnpm workspace with the shared packages and the `bot`, `web` and `migrate` entry points (no runtime code
+  yet), TypeScript strict, ESLint with enforced package boundaries, a manifest check, Vitest, pt-BR and en catalogs
+  with a key parity check and `.env.example`.
+- CI on pull requests and `main` (lint, typecheck, tests, build, key parity, tarball contents, workflow rules, secret
+  scan, image build), a publish workflow triggered by a `v*` tag that is still in dry run and publishes nothing,
+  `CODEOWNERS`, Dependabot, a Dockerfile and a Compose file with `postgres`, `migrate`, `bot` and `web`.
+- Review hardening of the module boundaries: code is loaded by `import` only, a module manifest reaches no host code,
+  module parts stay apart, apps load only their own part, and `pnpm lint` checks pnpm settings, the lockfile and
+  pnpmfiles. The release age and the pnpm download hash are pinned, and `pnpm test` runs the release checks.
+  Apps and packages may not import `node:vm`, `node:worker_threads` or `node:child_process`.
+- Review hardening of CI and containers: an allow list of workflow permissions, every process started in CI and from
+  the image, resource limits, dropped capabilities and bounded restarts in Compose, a stricter `.dockerignore`, more
+  `CODEOWNERS` paths and a documented way to re-run a failed publication.
+- Notes on the scaffold: TypeScript stays on 6.0.x for now, module subpaths are explicit in the packages contract,
+  Changesets and package changelogs come before the first publication, and plural message keys are still to be settled.
 - Contracts: application database roles cannot create temporary tables; job queues are declared by modules and created
   by `migrate`, never by the bot, with an exact set of rights, limited retention and ids-only job data.
 - Phase 0 contracts approved by the maintainers on 2026-12-08; statuses updated.
@@ -27,3 +105,7 @@ All notable changes to this project are documented here. The format follows
   removed on deletion; backup retention is host configuration, with deletion records kept longer than it; Amino removed
   from the network alerts.
 - GPL-3.0 license.
+
+### Changed
+
+- Contracts now state the rules that lint enforces: which module part each app loads and the folder layout of a module.

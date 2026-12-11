@@ -1,0 +1,19 @@
+{
+  "commands": {
+    "description": "Sample module",
+    "hello": {
+      "description": "Says hello",
+      "options": {
+        "name": {
+          "description": "Who to greet"
+        }
+      }
+    }
+  },
+  "hello": {
+    "greeting": "Hello!",
+    "greeting_named": "Hello, {{name}}!",
+    "again": "Again",
+    "not_yours": "This button belongs to someone else."
+  }
+}

@@ -1,0 +1,38 @@
+{
+  "name": "@empirecommunity/bot-gateway",
+  "version": "0.0.0",
+  "description": "Discord gateway, interaction router and command deploy.",
+  "license": "GPL-3.0-only",
+  "type": "module",
+  "repository": {
+    "type": "git",
+    "url": "git+https://github.com/EmpireCommunity/EmpireBot-Open.git",
+    "directory": "packages/gateway"
+  },
+  "engines": {
+    "node": "^24.0.0"
+  },
+  "files": [
+    "dist",
+    "!dist/tsconfig.tsbuildinfo"
+  ],
+  "exports": {
+    ".": {
+      "types": "./dist/index.d.ts",
+      "default": "./dist/index.js"
+    }
+  },
+  "publishConfig": {
+    "registry": "https://registry.npmjs.org/",
+    "access": "public"
+  },
+  "dependencies": {
+    "@empirecommunity/bot-contracts": "workspace:*",
+    "@empirecommunity/bot-core": "workspace:*",
+    "@empirecommunity/bot-i18n": "workspace:*"
+  },
+  "peerDependencies": {
+    "discord.js": "^14.28.1",
+    "zod": "^4.6.7"
+  }
+}

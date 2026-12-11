@@ -1,0 +1,21 @@
+{
+  "name": "empirebot-migrate",
+  "version": "0.0.0",
+  "private": true,
+  "license": "GPL-3.0-only",
+  "type": "module",
+  "engines": {
+    "node": "^24.0.0"
+  },
+  "files": [
+    "dist",
+    "!dist/tsconfig.tsbuildinfo"
+  ],
+  "dependencies": {
+    "@empirecommunity/bot-core": "workspace:*",
+    "@empirecommunity/bot-db": "workspace:*",
+    "@empirecommunity/bot-modules": "workspace:*",
+    "pg-boss": "12.41.0",
+    "zod": "4.6.7"
+  }
+}

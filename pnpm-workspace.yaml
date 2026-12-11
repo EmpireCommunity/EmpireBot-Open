@@ -1,0 +1,12 @@
+packages:
+  - 'apps/*'
+  - 'packages/*'
+
+# Dependency build scripts stay blocked; list a package in allowBuilds only after reviewing it.
+strictDepBuilds: true
+allowBuilds: {}
+
+# Release age of 24 h, written out so that no default or global setting changes it. Strict: never fall back to a
+# younger version.
+minimumReleaseAge: 1440
+minimumReleaseAgeStrict: true

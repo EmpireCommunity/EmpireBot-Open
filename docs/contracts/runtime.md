@@ -6,14 +6,26 @@ Decisions: OD-6 (PostgreSQL, no Redis, `bot` and `web`), OD-31 (roles, databases
 the database is created), OD-34 (one database per application), OD-36 (change records), D8 (separate development
 application).
 
+Sections changed for the module system are **proposed** until the maintainers approve them ([README](README.md)).
+
 ## Configuration
 
 - Only the config module reads the environment. It validates everything with Zod at start and exits with code 78 and
   the **names** (never values) of what is missing or wrong.
 - A secret is read from the file named by `NAME_FILE`, or from `NAME`. Both set: refuse to start. Files are preferred.
-- A host can require **files only**: then a secret given as `NAME` stops the start. Recommended in production, because
-  environment variables are visible to container inspection and child processes.
+- **Outside development, files only** (`SECRETS_FILES_ONLY=true`, as the Compose file sets): then a secret given as
+  `NAME` stops the start, because environment variables are visible to container inspection and child processes. A
+  secret read from `NAME` is removed from the process environment after loading, which keeps it from child processes but
+  not from what the system recorded at start.
+- A secret is one line. Only the line ends at its end are removed and nothing is trimmed: an empty value, a space at
+  either end or a control character anywhere is refused. The script that creates the database roles applies the same
+  rule.
 - Secret values are wrapped so that printing or serializing them shows `[redacted]`; the logger also redacts by key.
+- The session and pseudonym keys have at least 32 characters; a shorter one stops the start.
+- `APP_PROFILE` is `production` (default) or `development`.
+- `REQUIRE_STAFF_TWO_FACTOR` is `true` by default. `false` is accepted **only** with `APP_PROFILE=development` and
+  without `SECRETS_FILES_ONLY=true`; anywhere else it stops the start (exit 78). When accepted, every start logs a warning.
+- `MEMBER_GRACE_DAYS` (default 30, from 1 to 3650) is read by `migrate`.
 - Per-server settings live in the database, never in the environment.
 - Development and production use different Discord applications, databases and secrets.
 
@@ -56,7 +68,12 @@ Created by whoever operates the database (a Compose init script when self-hostin
 - No role of the bot is a member of predefined server roles (such as `pg_read_server_files` or
   `pg_execute_server_program`), and none is allowed to change `session_replication_role`.
 
-- No application role is superuser or has `CREATEDB`, `CREATEROLE`, `REPLICATION` or `BYPASSRLS`.
+- No application role is superuser or has `CREATEDB`, `CREATEROLE`, `REPLICATION` or `BYPASSRLS`. `bot` and `web` do not
+  start with a role that has one of these, or is a member of the owner role, of the migrator role or of a predefined
+  role that reaches the server's files and programs or all data.
+- The migration runner does `SET ROLE` to the owner role on every connection it opens, so the host needs no role setting
+  for it. A connection that did not do it has none of the owner's rights.
+- There is no TLS to a remote database yet: the database stays on a private or local network.
 - `PUBLIC` loses `CONNECT` and `TEMPORARY` on the database and `CREATE` on `public`, so no application role creates a
   table, temporary ones included; only the owner role (and so `migrate`) can. Each role has a fixed `search_path`, a
   connection limit and a statement timeout. Password authentication uses SCRAM.
@@ -65,10 +82,9 @@ Created by whoever operates the database (a Compose init script when self-hostin
   database fills (`DEFAULT current_user`, `DEFAULT now()`). Pseudonymizing and purging go through two `SECURITY DEFINER`
   functions.
 - Those two functions: `REVOKE EXECUTE ... FROM PUBLIC` (PostgreSQL grants it by default), then `EXECUTE` for `bot` only;
-  fixed `search_path` ending in `pg_temp`; schema-qualified names; they validate their arguments (the purge of a whole
-  server only when it is marked left and past its purge date). The application computes the pseudonym and passes the
-  result: **the pseudonym key never reaches the database**.
-- `action_request` has **row-level security**: `bot` sees every row; `web` selects and inserts only rows whose `producer`
+  fixed `search_path` ending in `pg_temp`; schema-qualified names; they validate their arguments
+  ([below](#audit-functions)).
+- `action_request` (not in F0: [jobs.md](jobs.md#action_request)) has **row-level security**, created with it: `bot` sees every row; `web` selects and inserts only rows whose `producer`
   is itself; a downstream executor also selects and updates the rows targeted at it. A downstream migration series adds
   the grants and policies of its own role.
 - A downstream process gets its own role with the same rules (`empirebot_<host>`).
@@ -83,8 +99,30 @@ Created by whoever operates the database (a Compose init script when self-hostin
 | `audit_event` | insert (not `producer`, `at`), read | insert (not `producer`, `at`), read |
 | `change_notice` | read, delete (no insert) | none |
 | `guild_alert_channel` | read, write | read |
+| `permission_revision` | read, write | read, insert, update |
+| `retention_setting` | read | none |
 | Blocks, outbox, privacy requests, tombstones | read, write | none |
 | Module tables with member data | per module | none, unless a panel page declares it |
+
+## Audit functions
+
+| Function | Does | Refuses |
+|---|---|---|
+| `pseudonymize_audit(guild, user, pseudonym)` | replaces the user's id in `actor_id` (actor kind `member` or `panel`) and in `target_id` (target kind `member`) of that server; returns the count | a null argument; a pseudonym that is not `p:` and 64 hex digits |
+| `purge_audit(guild)` | with `null`, removes rows older than 1 year by the database clock (no cutoff is passed in); with a server, removes every row of it | a server with no `guild` row, with `left_at` null, or with `purge_after` still ahead of the database clock |
+
+The application computes the pseudonym and passes the result: **the pseudonym key never reaches the database**.
+
+### Server departure dates
+
+The guard above is worth nothing if its caller sets the dates, so **the database sets them**.
+
+- A `BEFORE INSERT OR UPDATE` trigger on `guild`, owned by the owner role: when `left_at` goes from null to any value it
+  stores `now()` and `purge_after = left_at + grace`; while the server stays left both keep their values; when `left_at`
+  returns to null, `purge_after` is cleared. A date sent by the caller is ignored.
+- `bot` has `INSERT` and `UPDATE` on `guild` by column, **never on `purge_after`**.
+- The grace is in `retention_setting`, one row owned by the owner role, from 1 to 3650 days. `migrate` writes it from
+  `MEMBER_GRACE_DAYS`; `bot` only reads it. A change applies to departures after it.
 
 ## Change records
 
@@ -103,7 +141,30 @@ writes in the same transaction.
   above. `REVOKE EXECUTE ... FROM PUBLIC`, with no grant to application roles: creating a trigger needs that right, so
   none of them can attach the function to a table of its own.
 - The record is in the same transaction as the change: no record, no change.
-- When a whole server is deleted, its audit rows and notices are removed last.
+- An audit row whose actor is `database` comes only from these triggers: a third trigger function, on `audit_event`,
+  refuses a direct insert of one, so that no application role forges a record.
+- The key of a recorded row never changes: an update that moves it is refused. A service writes an upsert, or a delete
+  and an insert.
+- When a whole server is deleted, its audit rows and notices are removed last, just before the server's own row, which
+  `purge_audit` reads.
+
+## Gateway connection
+
+- A refused token (401), or a close code that never reconnects (4004, 4010 to 4014), ends `bot` with **exit 78**, so
+  that the supervisor does not identify again and again.
+- F0 sets no shard count. At 2,500 servers Discord refuses the single connection (close code 4011) and `bot` ends with
+  exit 78: it fails closed, and sharding is needed before that.
+- While Discord cannot say where to connect (the REST request fails), `bot` retries inside the process with a growing
+  wait (5 s up to 5 min), staying up and unhealthy.
+- When the library reports an error on the **first** gateway connection after that (for example, a refused upgrade),
+  `bot` ends with exit 1 and the supervisor starts it again with its growing wait: the library keeps such a connection
+  trying on its own, so a second attempt in the same process would end with two sessions handling every interaction.
+- Network errors the library retries by itself (connection reset, refused or timed out, temporary name resolution
+  failure) do not fail the login: `bot` stays up and unhealthy while the library keeps trying, with its own short wait.
+  Later disconnections are the library's to resume.
+- Before the login and after every new session (not a resume) `bot` marks the mirror of every server stale. A failure to
+  mark it is retried, and the first login waits for it.
+- Anything nobody caught ends the process, with only the class and code of the error in the log.
 
 ## Health
 
@@ -130,4 +191,8 @@ and the database reachable; `web` only with the database reachable. Health outpu
 - Name shadowing: in a session of the owner role holding temporary tables named like `audit_event` and `change_notice`,
   a change to a recorded table still writes to the real tables.
 - pg-boss runs, schedules and cleans with `empirebot_bot` rights only, without temporary tables (to confirm at T-27).
+- The audit functions refuse each case of their table; pseudonymizing one server leaves the others unchanged.
+- As `bot`: a past `left_at` is replaced by the current time, writing `purge_after` or `retention_setting` is refused,
+  coming back clears both dates and `purge_audit` before the grace is refused.
+- `REQUIRE_STAFF_TWO_FACTOR=false` stops the start outside the development profile and logs a warning inside it.
 - A new table without an explicit grant is unreachable by both roles.

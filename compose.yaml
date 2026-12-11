@@ -1,0 +1,190 @@
+# Self-hosting EmpireBot on one machine.
+#
+# Secrets are files in ./secrets/ (ignored by git), one value per file, no extension. Create them once:
+#
+#   mkdir -m 700 secrets
+#   for name in postgres_password db_migrator_password db_bot_password db_web_password session_key pseudonym_key; do
+#     openssl rand -hex 32 | tr -d '\n' > "secrets/$name"
+#   done
+#   # then write the values from the Discord Developer Portal:
+#   #   secrets/discord_bot_token   secrets/discord_client_secret
+#   chmod 444 secrets/*   # readable by the unprivileged users in the containers; the folder stays private (700)
+#
+# Each service gets only its own secrets (docs/contracts/runtime.md, "Secrets per process").
+#
+# On the first start, with an empty volume, postgres creates the roles and schema rights from docker/postgres/
+# (docs/contracts/runtime.md, "Database roles"). Those files must be readable by other users (mode 644 and 755,
+# as a normal clone gives). If that step fails, or the volume is older than these files, no application role
+# exists: run it again once the database is up, which is also how a changed db_*_password file is applied:
+#   docker compose exec -T postgres /docker-entrypoint-initdb.d/10-empirebot.sh
+#
+# bot and web come back by themselves after a reboot. A process that fails is started again inside its container,
+# after a wait that grows from 90 s to 30 min (docker/run-process.sh), so the container shows as running and
+# unhealthy meanwhile. When one of them refuses its configuration it stays up, unhealthy, without retrying: read
+# "docker compose logs", fix the file, then "docker compose restart bot web", which also skips a pending wait.
+# migrate does not run on a reboot; "docker compose up -d" runs it, as after every update.
+name: empirebot
+
+x-app: &app
+  build: .
+  image: empirebot:local
+  init: true
+  read_only: true
+  tmpfs: [/tmp]
+  cap_drop: [ALL]
+  security_opt: ['no-new-privileges:true']
+  mem_limit: 512m
+  cpus: 1
+  pids_limit: 200
+
+x-database: &database
+  DATABASE_HOST: postgres
+  DATABASE_PORT: '5432'
+  DATABASE_NAME: empirebot
+  DATABASE_PASSWORD_FILE: /run/secrets/database_password
+  # A secret given as a plain variable stops the process.
+  SECRETS_FILES_ONLY: 'true'
+  LOG_LEVEL: ${LOG_LEVEL:-info}
+
+services:
+  postgres:
+    image: postgres:18-trixie@sha256:64c8b0d31e4ab6ea665e8426ea406a94bf52de3c05b3a4a8bf713704eefa9328
+    restart: unless-stopped
+    environment:
+      POSTGRES_DB: empirebot
+      POSTGRES_PASSWORD_FILE: /run/secrets/postgres_password
+      POSTGRES_INITDB_ARGS: --auth-host=scram-sha-256
+    # The role passwords are read here only to create the roles.
+    secrets: [postgres_password, db_migrator_password, db_bot_password, db_web_password]
+    volumes:
+      - postgres-data:/var/lib/postgresql
+      - ./docker/postgres/roles.sh:/docker-entrypoint-initdb.d/10-empirebot.sh:ro
+      - ./docker/postgres/database.sql:/usr/local/share/empirebot/database.sql:ro
+    # Internal network only, and no published port.
+    networks: [database]
+    security_opt: ['no-new-privileges:true']
+    # Only what the image entrypoint needs to prepare the data folder and drop to the postgres user.
+    cap_drop: [ALL]
+    cap_add: [CHOWN, DAC_OVERRIDE, FOWNER, SETGID, SETUID]
+    # Adjust the limits to the size of your host.
+    mem_limit: 1g
+    cpus: 1 # more than the host has makes the container fail to start
+    pids_limit: 200
+    healthcheck:
+      # Over TCP, so the temporary server that runs the init scripts does not count as ready.
+      test: [CMD, pg_isready, --host=127.0.0.1, --username=postgres, --dbname=empirebot]
+      interval: 5s
+      timeout: 3s
+      retries: 20
+
+  migrate:
+    <<: *app
+    command: [node, apps/migrate/dist/main.js]
+    restart: 'no'
+    environment:
+      <<: *database
+      DATABASE_USER: empirebot_migrator
+      # Days between a departure and the purge of its data.
+      MEMBER_GRACE_DAYS: ${MEMBER_GRACE_DAYS:-30}
+    secrets:
+      - source: db_migrator_password
+        target: database_password
+    networks: [database]
+    depends_on:
+      postgres:
+        condition: service_healthy
+
+  bot:
+    <<: *app
+    # Comes back after a reboot or a restart of Docker. Compose cannot choose by exit code, so
+    # docker/run-process.sh does: a configuration error (78) is not retried, other failures are retried slowly.
+    command: [/bin/sh, docker/run-process.sh, node, apps/bot/dist/main.js]
+    restart: unless-stopped
+    environment:
+      <<: *database
+      DATABASE_USER: empirebot_bot
+      DISCORD_BOT_TOKEN_FILE: /run/secrets/discord_bot_token
+      PSEUDONYM_KEY_FILE: /run/secrets/pseudonym_key
+      HEALTH_PORT: '8081'
+      # Optional: server ids separated by commas. The bot leaves every other server. Empty means no list.
+      ALLOWED_GUILD_IDS: ${ALLOWED_GUILD_IDS:-}
+    secrets:
+      - source: db_bot_password
+        target: database_password
+      - discord_bot_token
+      - pseudonym_key
+    networks: [database, outbound]
+    depends_on:
+      migrate:
+        condition: service_completed_successfully
+    # Healthy only with the gateway connected and the database reachable (docs/contracts/runtime.md, "Health").
+    healthcheck:
+      test:
+        - CMD
+        - node
+        - -e
+        - "fetch('http://127.0.0.1:8081/health').then((r) => process.exit(r.ok ? 0 : 1), () => process.exit(1))"
+      interval: 10s
+      timeout: 5s
+      retries: 3
+      start_period: 60s # the process itself waits up to 60 s for the database
+    stop_grace_period: 30s
+
+  web:
+    <<: *app
+    # Same restart rules as bot.
+    command: [/bin/sh, docker/run-process.sh, node, apps/web/dist/main.js]
+    restart: unless-stopped
+    environment:
+      <<: *database
+      DATABASE_USER: empirebot_web
+      DISCORD_CLIENT_SECRET_FILE: /run/secrets/discord_client_secret
+      SESSION_KEY_FILE: /run/secrets/session_key
+      HEALTH_PORT: '8082'
+    secrets:
+      - source: db_web_password
+        target: database_password
+      - discord_client_secret
+      - session_key
+    # No published port yet: the panel does not listen so far. Publish it behind your own HTTPS reverse proxy.
+    networks: [database, outbound]
+    depends_on:
+      migrate:
+        condition: service_completed_successfully
+    healthcheck:
+      test:
+        - CMD
+        - node
+        - -e
+        - "fetch('http://127.0.0.1:8082/health').then((r) => process.exit(r.ok ? 0 : 1), () => process.exit(1))"
+      interval: 10s
+      timeout: 5s
+      retries: 3
+      start_period: 60s # the process itself waits up to 60 s for the database
+    stop_grace_period: 30s
+
+networks:
+  database:
+    internal: true
+  outbound:
+
+volumes:
+  postgres-data:
+
+secrets:
+  postgres_password:
+    file: ./secrets/postgres_password
+  db_migrator_password:
+    file: ./secrets/db_migrator_password
+  db_bot_password:
+    file: ./secrets/db_bot_password
+  db_web_password:
+    file: ./secrets/db_web_password
+  discord_bot_token:
+    file: ./secrets/discord_bot_token
+  discord_client_secret:
+    file: ./secrets/discord_client_secret
+  session_key:
+    file: ./secrets/session_key
+  pseudonym_key:
+    file: ./secrets/pseudonym_key

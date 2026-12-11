@@ -1,0 +1,33 @@
+{
+  "name": "empirebot-open",
+  "version": "0.0.0",
+  "private": true,
+  "license": "GPL-3.0-only",
+  "type": "module",
+  "packageManager": "pnpm@11.29.0+sha512.d913f9b37cd5fe6780052e809774edabb7bdcf69a6e6d9b8fd3b38bc052fa8a7d891b6c201a38fb504a07ffce2e5e8c262ef54fb8f57db62f22d353a30bc8a96",
+  "engines": {
+    "node": "^24.0.0"
+  },
+  "scripts": {
+    "lint": "eslint . --max-warnings 0 && eslint --no-inline-config -c tools/boundaries/eslint.config.js apps packages && node tools/boundaries/check-manifests.js",
+    "typecheck": "tsc -b && tsc -p tsconfig.check.json",
+    "test": "tsc -b && vitest run && node --test .github/scripts/release.test.mjs",
+    "test:integration": "tsc -b && vitest run --config vitest.integration.config.ts",
+    "coverage": "tsc -b && vitest run --config vitest.coverage.config.ts --coverage.enabled",
+    "build": "tsc -b",
+    "i18n:check": "tsc -b packages/i18n && node packages/i18n/dist/check-parity.js packages/i18n/locales",
+    "start:bot": "node apps/bot/dist/main.js",
+    "start:web": "node apps/web/dist/main.js",
+    "migrate": "node apps/migrate/dist/main.js"
+  },
+  "devDependencies": {
+    "@eslint/js": "10.0.1",
+    "@types/node": "24.19.4",
+    "@vitest/coverage-v8": "5.1.2",
+    "eslint": "10.16.0",
+    "typescript": "6.0.3",
+    "typescript-eslint": "8.74.0",
+    "vitest": "5.1.2",
+    "yaml": "2.9.1"
+  }
+}

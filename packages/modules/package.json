@@ -1,0 +1,40 @@
+{
+  "name": "@empirecommunity/bot-modules",
+  "version": "0.0.0",
+  "description": "Shared feature modules.",
+  "license": "GPL-3.0-only",
+  "type": "module",
+  "repository": {
+    "type": "git",
+    "url": "git+https://github.com/EmpireCommunity/EmpireBot-Open.git",
+    "directory": "packages/modules"
+  },
+  "engines": {
+    "node": "^24.0.0"
+  },
+  "files": [
+    "dist",
+    "!dist/tsconfig.tsbuildinfo"
+  ],
+  "exports": {
+    "./sample": {
+      "types": "./dist/sample/index.d.ts",
+      "default": "./dist/sample/index.js"
+    },
+    "./sample/bot": {
+      "types": "./dist/sample/bot.d.ts",
+      "default": "./dist/sample/bot.js"
+    },
+    "./sample/web": {
+      "types": "./dist/sample/web.d.ts",
+      "default": "./dist/sample/web.js"
+    }
+  },
+  "publishConfig": {
+    "registry": "https://registry.npmjs.org/",
+    "access": "public"
+  },
+  "dependencies": {
+    "@empirecommunity/bot-contracts": "workspace:*"
+  }
+}

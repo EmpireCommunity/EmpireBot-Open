@@ -1,7 +1,7 @@
 # Contributing
 
-Thanks for helping. The project is in the planning phase, so for now the most useful contributions are feedback on the
-docs and on the feature catalog.
+Thanks for helping. The project is in early development: the workspace builds and tests, and there are no features yet.
+Feedback on the docs, the contracts and the feature catalog is very welcome.
 
 ## Before you start
 
@@ -16,7 +16,8 @@ docs and on the feature catalog.
 2. Make a focused change. One topic per pull request.
 3. Write commits in [Conventional Commits](https://www.conventionalcommits.org/) format with an optional scope:
    `feat fix docs style refactor perf test build ci chore revert`.
-4. Run the checks that exist for what you changed (lint, typecheck, tests) and say which in the pull request.
+4. Run the checks for what you changed (`pnpm lint`, `pnpm typecheck`, `pnpm test`, `pnpm build`,
+   `pnpm i18n:check`) and say which in the pull request.
 5. Open a pull request against `main`. Direct pushes to `main` are not accepted.
 
 ## Rules that reviewers check
