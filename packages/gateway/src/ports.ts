@@ -1,4 +1,5 @@
-import type { Authorize, Locale } from '@empirecommunity/bot-contracts';
+import type { Authorize } from '@empirecommunity/bot-contracts';
+import type { CooldownQuery, CooldownResult, LocaleQuery, Locales } from '@empirecommunity/bot-core';
 
 /**
  * What the interaction pipeline asks of the rest of the bot (docs/contracts/module.md, "Interaction pipeline"). Every
@@ -9,17 +10,8 @@ export interface GatewayPorts {
   isBlocked(query: { readonly guildId: string; readonly userId: string }): Promise<boolean>;
   isModuleEnabled(query: { readonly guildId: string; readonly moduleId: string }): Promise<boolean>;
   readonly authorize: Authorize;
-  checkCooldown(query: {
-    readonly guildId: string;
-    readonly userId: string;
-    readonly command: string;
-    readonly seconds: number;
-  }): Promise<{ readonly allowed: true } | { readonly allowed: false; readonly retryAfterSeconds: number }>;
-  /** The language of replies to the member, and of text everyone in the channel reads. */
-  resolveLocale(query: {
-    readonly guildId: string;
-    readonly userId: string;
-    readonly userLocale: string;
-    readonly guildLocale: string | null;
-  }): Promise<{ readonly member: Locale; readonly guild: Locale }>;
+  /** Counts the use when it allows it. */
+  checkCooldown(query: CooldownQuery): Promise<CooldownResult>;
+  /** The language and gender of replies to the member, and the language of text everyone in the channel reads. */
+  resolveLocale(query: LocaleQuery): Promise<Locales>;
 }

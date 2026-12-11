@@ -12,14 +12,7 @@ import { type CapabilityRule, decide } from './decide.js';
 import { createDenialLog } from './denial-log.js';
 import { acceptsNoCommandRule } from './exemptions.js';
 import type { Refusal } from './refusals.js';
-
-// A fixed list, as no manifest field may give these to Discord's administrators.
-const SETUP_CAPABILITIES = new Set([
-  'core.setup',
-  'core.modules.manage',
-  'core.permissions.manage',
-  'core.panel.access',
-]);
+import { isSetupCapability } from './setup.js';
 
 export interface AuthorizerOptions {
   readonly pool: Pick<Pool, 'query'>;
@@ -35,6 +28,8 @@ export interface AuthorizerOptions {
 
 export interface Authorizer {
   readonly authorize: Authorize;
+  /** Records a refusal a service made after authorize allowed the request; repeats are counted, not written. */
+  recordDenied(attempt: DeniedAttempt): void;
   /** Writes the pending counts of refused attempts. */
   close(): Promise<void>;
 }
@@ -77,7 +72,7 @@ export function createAuthorizer(options: AuthorizerOptions): Authorizer {
   const capabilities = new Map<string, CapabilityRule>(
     options.manifests
       .flatMap((manifest) => manifest.capabilities ?? [])
-      .map(({ key, sensitive }) => [key, { sensitive, setup: SETUP_CAPABILITIES.has(key) }]),
+      .map(({ key, sensitive }) => [key, { sensitive, setup: isSetupCapability(key) }]),
   );
   const denials = createDenialLog({ write: (attempt) => insertDeniedAttempt(pool, attempt), now, logger });
 
@@ -102,6 +97,7 @@ export function createAuthorizer(options: AuthorizerOptions): Authorizer {
       }
       return { allowed: false, reasonKey: `errors.${refused}` };
     },
+    recordDenied: (attempt) => denials.record(attempt),
     close: () => denials.close(),
   };
 }

@@ -10,6 +10,14 @@ const source = (path: string) => fileURLToPath(new URL(path, import.meta.url));
 const CRITICAL = [
   // Authorization and its queries, the two-factor check and the record of refusals.
   ['core/src/authorization/*.ts', 'db/src/authorization.ts', 'db/src/audit.ts'],
+  // Block and cooldown, and the services that write grants, rules, switches and settings with their audit rows.
+  [
+    'core/src/services/*.ts',
+    'db/src/member-state.ts',
+    'db/src/guild-config.ts',
+    'db/src/permission-set.ts',
+    'db/src/transaction.ts',
+  ],
   // Interaction router.
   ['gateway/src/router.ts', 'gateway/src/targets.ts', 'gateway/src/input.ts', 'gateway/src/roles.ts'],
   // Role mirror: member data and server departures.
@@ -39,7 +47,7 @@ function areaGlob(patterns: readonly string[]): string {
 }
 
 // The global floor is the measured value: raise it when coverage grows, never lower it.
-const FLOOR = { lines: 98, branches: 91.2, functions: 94.9, statements: 95.3 };
+const FLOOR = { lines: 98.3, branches: 91.2, functions: 95.5, statements: 95.5 };
 
 // Unit and integration tests together, so it needs the throwaway PostgreSQL of vitest.integration.config.ts.
 export default defineConfig({

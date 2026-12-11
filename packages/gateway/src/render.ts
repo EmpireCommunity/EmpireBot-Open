@@ -2,6 +2,7 @@ import {
   buildCustomId,
   type ButtonSpec,
   type ComponentDeclaration,
+  type Gender,
   type MessageParams,
   type MessageSpec,
   type ModalFieldDeclaration,
@@ -42,8 +43,14 @@ export function escapeParams(params: MessageParams = {}): Record<string, string 
 }
 
 export interface Renderer {
-  message(spec: MessageSpec, locale: string): { content: string; components: object[] };
-  modal(action: string, shortId: string, locale: string): object;
+  message(spec: MessageSpec, voice: Voice): { content: string; components: object[] };
+  modal(action: string, shortId: string, voice: Voice): object;
+}
+
+/** The language of a text and the gender of who it speaks to. */
+export interface Voice {
+  readonly locale: string;
+  readonly gender: Gender | null;
 }
 
 export function createRenderer(
@@ -57,29 +64,32 @@ export function createRenderer(
     return declaration;
   };
 
-  const button = (spec: ButtonSpec, locale: string) => {
+  const say = ({ locale, gender }: Voice, key: string, params?: Record<string, string | number>) =>
+    translator.translate(locale, key, params, gender ?? undefined);
+
+  const button = (spec: ButtonSpec, voice: Voice) => {
     declared(spec.action, 'button');
     return {
       type: ComponentType.Button,
       style: STYLES[spec.style ?? 'secondary'],
-      label: translator.translate(locale, spec.labelKey).slice(0, MAX_LABEL),
+      label: say(voice, spec.labelKey).slice(0, MAX_LABEL),
       custom_id: buildCustomId({ module: moduleId, action: spec.action, shortId: spec.shortId }),
     };
   };
 
-  const rows = (buttons: readonly ButtonSpec[], locale: string) => {
+  const rows = (buttons: readonly ButtonSpec[], voice: Voice) => {
     if (buttons.length > MAX_BUTTONS) throw new Error(`more than ${MAX_BUTTONS} buttons`);
     return Array.from({ length: Math.ceil(buttons.length / BUTTONS_PER_ROW) }, (_, row) => ({
       type: ComponentType.ActionRow,
       components: buttons
         .slice(row * BUTTONS_PER_ROW, (row + 1) * BUTTONS_PER_ROW)
-        .map((spec) => button(spec, locale)),
+        .map((spec) => button(spec, voice)),
     }));
   };
 
-  const textInput = (action: string, field: ModalFieldDeclaration, locale: string) => ({
+  const textInput = (action: string, field: ModalFieldDeclaration, voice: Voice) => ({
     type: ComponentType.Label,
-    label: translator.translate(locale, `${moduleId}.components.${action}.fields.${field.id}`),
+    label: say(voice, `${moduleId}.components.${action}.fields.${field.id}`),
     component: {
       type: ComponentType.TextInput,
       custom_id: field.id,
@@ -91,17 +101,18 @@ export function createRenderer(
   });
 
   return {
-    message(spec, locale) {
-      const content = translator.translate(locale, spec.key, escapeParams(spec.params));
+    message(spec, answered) {
+      const voice = spec.gender === undefined ? answered : { ...answered, gender: spec.gender };
+      const content = say(voice, spec.key, escapeParams(spec.params));
       if (content.length > MAX_CONTENT) throw new Error(`message ${spec.key} is over ${MAX_CONTENT} characters`);
-      return { content, components: rows(spec.buttons ?? [], locale) };
+      return { content, components: rows(spec.buttons ?? [], voice) };
     },
-    modal(action, shortId, locale) {
+    modal(action, shortId, voice) {
       const declaration = declared(action, 'modal');
       return {
         custom_id: buildCustomId({ module: moduleId, action, shortId }),
-        title: translator.translate(locale, `${moduleId}.components.${action}.title`),
-        components: (declaration.fields ?? []).map((field) => textInput(action, field, locale)),
+        title: say(voice, `${moduleId}.components.${action}.title`),
+        components: (declaration.fields ?? []).map((field) => textInput(action, field, voice)),
       };
     },
   };

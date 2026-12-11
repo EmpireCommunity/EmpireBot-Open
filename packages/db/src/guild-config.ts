@@ -1,0 +1,114 @@
+import type { CooldownFacts, StaffAudit, StoredSetting } from '@empirecommunity/bot-contracts';
+
+import { insertStaffActions } from './audit.js';
+import type { Client, Pool } from './connection.js';
+import { transaction } from './transaction.js';
+
+/** Module switches, settings and cooldown overrides of a server. */
+
+export async function loadModuleSwitch(
+  pool: Pick<Pool, 'query'>,
+  guildId: string,
+  moduleId: string,
+): Promise<boolean> {
+  const { rows } = await pool.query<{ enabled: boolean }>(
+    'SELECT enabled FROM empirebot.guild_module WHERE guild_id = $1 AND module_id = $2',
+    [guildId, moduleId],
+  );
+  // A module is off until staff turn it on.
+  return rows[0]?.enabled === true;
+}
+
+export async function saveModuleSwitch(
+  pool: Pool,
+  audit: StaffAudit,
+  moduleId: string,
+  enabled: boolean,
+): Promise<void> {
+  await transaction(pool, async (client) => {
+    await client.query(
+      `INSERT INTO empirebot.guild_module (guild_id, module_id, enabled, updated_by)
+       VALUES ($1, $2, $3, $4)
+       ON CONFLICT (guild_id, module_id) DO UPDATE
+         SET enabled = excluded.enabled, updated_by = excluded.updated_by, updated_at = now()`,
+      [audit.guildId, moduleId, enabled, audit.actorId],
+    );
+    const entry = { targetKind: 'module', targetId: moduleId, detail: { enabled } } as const;
+    await insertStaffActions(client, audit, [entry]);
+  });
+}
+
+export async function loadSetting(
+  pool: Pick<Pool, 'query'>,
+  guildId: string,
+  moduleId: string,
+): Promise<StoredSetting | null> {
+  const { rows } = await pool.query<StoredSetting>(
+    `SELECT schema_version AS "schemaVersion", data, revision
+       FROM empirebot.guild_setting WHERE guild_id = $1 AND module_id = $2`,
+    [guildId, moduleId],
+  );
+  return rows[0] ?? null;
+}
+
+export interface NewSetting {
+  readonly moduleId: string;
+  readonly schemaVersion: number;
+  readonly data: unknown;
+  /** The revision the writer read, 0 when there was no row; null replaces whatever is there. */
+  readonly expected: number | null;
+}
+
+async function writeSetting(client: Client, audit: StaffAudit, setting: NewSetting): Promise<number | null> {
+  const { moduleId, schemaVersion, data, expected } = setting;
+  const values = [audit.guildId, moduleId, schemaVersion, JSON.stringify(data), audit.actorId];
+  const update = `schema_version = $3, data = $4, updated_by = $5, updated_at = now(), revision = s.revision + 1`;
+  if (expected === null || expected === 0) {
+    const conflict = expected === null ? `DO UPDATE SET ${update}` : 'DO NOTHING';
+    const { rows } = await client.query<{ revision: number }>(
+      `INSERT INTO empirebot.guild_setting AS s (guild_id, module_id, schema_version, data, updated_by)
+       VALUES ($1, $2, $3, $4, $5) ON CONFLICT (guild_id, module_id) ${conflict} RETURNING revision`,
+      values,
+    );
+    return rows[0]?.revision ?? null;
+  }
+  const { rows } = await client.query<{ revision: number }>(
+    `UPDATE empirebot.guild_setting AS s SET ${update}
+      WHERE guild_id = $1 AND module_id = $2 AND revision = $6 RETURNING revision`,
+    [...values, expected],
+  );
+  return rows[0]?.revision ?? null;
+}
+
+/** The new revision, or null when the writer's was stale: then nothing changes. */
+export async function saveSetting(pool: Pool, audit: StaffAudit, setting: NewSetting): Promise<number | null> {
+  return transaction(pool, async (client) => {
+    const revision = await writeSetting(client, audit, setting);
+    if (revision === null) return null;
+    const entry = { targetKind: 'module', targetId: setting.moduleId, detail: { revision } } as const;
+    await insertStaffActions(client, audit, [entry]);
+    return revision;
+  });
+}
+
+/** `channelId` is the channel whose category counts: for a thread, its parent. */
+export async function loadCooldownFacts(
+  pool: Pick<Pool, 'query'>,
+  guildId: string,
+  command: string,
+  channelId: string | null,
+): Promise<CooldownFacts> {
+  const { rows } = await pool.query<CooldownFacts>(
+    `SELECT
+       (SELECT coalesce(jsonb_agg(jsonb_build_object(
+                 'subjectType', subject_type, 'subjectId', subject_id::text, 'seconds', cooldown_seconds)), '[]')
+          FROM empirebot.command_rule
+         WHERE guild_id = $1 AND command_key = $2 AND cooldown_seconds IS NOT NULL) AS overrides,
+       (SELECT parent_id::text FROM empirebot.guild_channel
+         WHERE guild_id = $1 AND channel_id = $3::bigint) AS "categoryId"`,
+    [guildId, command, channelId],
+  );
+  const [facts] = rows;
+  if (!facts) throw new Error('the query of the cooldown returned nothing');
+  return facts;
+}

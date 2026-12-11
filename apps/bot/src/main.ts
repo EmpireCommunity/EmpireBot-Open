@@ -14,8 +14,8 @@ import { createMirrorStore, pingDatabase } from '@empirecommunity/bot-db';
 import { type BotApp, createBotApp } from '@empirecommunity/bot-gateway';
 import { createTranslator, readCatalogs } from '@empirecommunity/bot-i18n';
 
+import { composeBot } from './compose.js';
 import { catalogTrees, installed } from './modules.js';
-import { createPorts } from './ports.js';
 
 guardProcess('bot');
 await runProcess('bot', async () => {
@@ -38,7 +38,7 @@ await runProcess('bot', async () => {
     app = createBotApp({
       modules: installed,
       translator: createTranslator(readCatalogs(catalogTrees), (key) => logger.warn('i18n.missing', { key })),
-      ports: createPorts(authorizer.authorize),
+      ...composeBot({ pool, authorizer, manifests, logger }),
       logger,
       token: config.discordBotToken,
       allowedGuildIds: config.allowedGuildIds,

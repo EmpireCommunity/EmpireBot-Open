@@ -1,0 +1,35 @@
+{
+  "commands": {
+    "description": "O bot e as suas preferências nele",
+    "preferences": {
+      "name": "preferências",
+      "description": "Escolha o idioma e o tratamento das respostas que você recebe",
+      "options": {
+        "language": {
+          "name": "idioma",
+          "description": "Idioma das respostas para você",
+          "choices": {
+            "pt-BR": "Português (Brasil)",
+            "en": "English",
+            "auto": "O mesmo do meu Discord"
+          }
+        },
+        "gender": {
+          "name": "tratamento",
+          "description": "Gênero gramatical usado para falar com você",
+          "choices": {
+            "female": "Feminino",
+            "male": "Masculino",
+            "none": "Sem preferência"
+          }
+        }
+      }
+    }
+  },
+  "preferences": {
+    "saved": "Pronto, preferências salvas.",
+    "saved_female": "Pronto, você está configurada.",
+    "saved_male": "Pronto, você está configurado.",
+    "nothing": "Nada mudou. Use as opções deste comando para escolher o idioma, o tratamento ou os dois."
+  }
+}

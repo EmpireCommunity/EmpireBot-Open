@@ -22,7 +22,18 @@ export { healthReport, startHealthServer } from './health.js';
 export type { HealthCheck, HealthServer } from './health.js';
 export { createLogger, errorSummary } from './logger.js';
 export type { LogFields, Logger } from './logger.js';
-export { coreManifest } from './manifest.js';
+export { coreManifest, coreSettingsSchema } from './manifest.js';
+export { createBlockService } from './services/blocking.js';
+export type { BlockRequest, BlockService } from './services/blocking.js';
+export { createConfigurationService, InvalidSettingsError } from './services/configuration.js';
+export type { ConfigurationService, Settings } from './services/configuration.js';
+export { createCooldownService } from './services/cooldown.js';
+export type { CooldownQuery, CooldownResult } from './services/cooldown.js';
+export { createPermissionService } from './services/permissions.js';
+export type { PermissionService } from './services/permissions.js';
+export { createPreferenceService } from './services/preferences.js';
+export type { LocaleQuery, Locales, PreferenceService } from './services/preferences.js';
+export type { Outcome, Staff } from './services/staff.js';
 export {
   connectionSettings,
   exitCodeFor,

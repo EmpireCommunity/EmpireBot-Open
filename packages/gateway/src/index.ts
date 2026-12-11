@@ -8,3 +8,4 @@ export { intentsOf } from './intents.js';
 export type { GatewayPorts } from './ports.js';
 export { createRegistry } from './registry.js';
 export type { InstalledModule } from './registry.js';
+export type { CoreServices } from './core-commands.js';

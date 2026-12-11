@@ -4,6 +4,7 @@ import { type Catalogs, createTranslator, readCatalogs, sharedCatalogDirectory }
 import { Client, type Interaction } from 'discord.js';
 import { vi } from 'vitest';
 
+import type { CoreServices } from '../core-commands.js';
 import type { GatewayPorts } from '../ports.js';
 import { createRegistry } from '../registry.js';
 import { createRouter } from '../router.js';
@@ -154,8 +155,12 @@ export function openPorts() {
     isModuleEnabled: vi.fn<GatewayPorts['isModuleEnabled']>(async () => true),
     authorize: vi.fn<GatewayPorts['authorize']>(async () => ({ allowed: true })),
     checkCooldown: vi.fn<GatewayPorts['checkCooldown']>(async () => ({ allowed: true })),
-    resolveLocale: vi.fn<GatewayPorts['resolveLocale']>(async () => ({ member: 'en', guild: 'pt-BR' })),
+    resolveLocale: vi.fn<GatewayPorts['resolveLocale']>(async () => ({ member: 'en', guild: 'pt-BR', gender: null })),
   };
+}
+
+export function openServices() {
+  return { preferences: { save: vi.fn<CoreServices['preferences']['save']>(async () => undefined) } };
 }
 
 const user = (id: string) => ({ id, username: `user${id.slice(-2)}`, discriminator: '0', avatar: null });

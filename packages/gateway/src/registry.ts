@@ -11,7 +11,8 @@ import {
 } from '@empirecommunity/bot-contracts';
 import type { Translator } from '@empirecommunity/bot-i18n';
 
-import { buildCommandPayloads, menuName } from './payloads.js';
+import { slashPath } from './command-names.js';
+import { buildCommandPayloads, menuName, permissionBits } from './payloads.js';
 
 /** What the router looks things up in. Building it runs the boot checks: any failure stops the process. */
 
@@ -73,7 +74,7 @@ function commandEntries({ manifest, bot }: InstalledModule, translator: Translat
   );
   return commands.map((declaration) => {
     const type = declaration.type ?? 'chat';
-    const name = type === 'chat' ? declaration.key : menuName(translator, declaration.key);
+    const name = type === 'chat' ? slashPath(declaration.key) : menuName(translator, declaration.key);
     const entry: CommandEntry = {
       moduleId: manifest.id,
       declaration,
@@ -126,6 +127,9 @@ function componentEntries({ manifest, bot }: InstalledModule, translator: Transl
 export function createRegistry(modules: readonly InstalledModule[], translator: Translator): Registry {
   for (const { manifest, bot } of modules) {
     moduleManifestSchema.parse(manifest);
+    // "bot" is the slash command of the core.
+    if (manifest.id === 'bot') throw new Error('the module id bot is reserved');
+    permissionBits(manifest.botPermissions ?? []);
     if (bot && bot.moduleId !== manifest.id) {
       throw new Error(`module ${manifest.id}: the bot part is of module ${bot.moduleId}`);
     }

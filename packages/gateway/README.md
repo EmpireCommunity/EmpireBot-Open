@@ -6,6 +6,9 @@ Discord gateway, interaction router and command deploy.
   servers, health, and the conditions that end the process.
 - The interaction router: one pipeline for commands, context menus, components, modals and autocomplete. The host gives
   every check as a **port** (`GatewayPorts`); none has a default.
+- The handlers of `/bot`, the core's command (today `/bot preferences`), which call the `services` given to
+  `createBotApp`. A blocked member gets no reply and a module that is off refuses; only the core's member data commands
+  pass both. A module is off in a server until staff switch it on.
 - `deployCommands`: registers the commands of the installed modules. A dry run unless told to apply, and never run by
   the bot itself.
 
