@@ -139,6 +139,25 @@ One service writes them, for Discord and the panel alike. Each server has one **
 ([data.md](data.md)): in one transaction the service locks it, refuses a stale value, applies the difference, increments
 it and writes the audit rows. Deleting a role increments it too.
 
+Who may add, change or remove an entry (each one is authorized; an entry sent back unchanged needs nothing). All need
+`core.permissions.manage`. The owner is excepted from both columns:
+
+| Entry | Actor holds | Role below the actor's highest |
+|---|---|---|
+| Grant (`allow` or `deny`) | the capability granted | yes |
+| Role rule of a command with a capability | the capability the command declares | yes |
+| Channel rule of a command with a capability | the capability the command declares | not applicable |
+| Role rule of a `public` command | nothing more | yes |
+| Channel rule of a `public` command | nothing more | not applicable |
+
+- **Holding** a capability: a role of the actor (`@everyone` included) is granted it and none is denied it; for a setup
+  capability, `Administrator` or `Manage Server` is enough. Command rules and the channel do not count.
+- Rows that only override a cooldown follow the same table.
+- An entry whose role or channel no longer exists can be removed, never added or changed. No position is compared, but
+  the capability column still applies: removing the last `allow` rule widens the command.
+- An entry of a command or capability that no installed manifest declares can only be removed.
+- A rule for a command that accepts none ([member data and preferences](#command-rules)) is refused.
+
 ## Hierarchy (actions on a member or a role)
 
 A `target` with `roleId` is a role change (and, with `userId`, of that member). A `target` with only `userId` is an
@@ -271,6 +290,7 @@ command rules, settings and module switches are also recorded by the database it
 - A module command that looks like a core member data command gets no exemption.
 - Mirror: a partial member list and an unavailable server change nothing; each state of the table above.
 - Two writers with the same permission revision: one is refused.
+- A rule of a command whose capability the actor lacks is refused, the removal of an orphan `allow` included.
 - Stale or missing mirror denies panel writes and personal-data reads.
 - End to end: the same command allowed and denied by role and by channel.
 - A `public` request on another member, or on a role without the actor's own id, is denied.

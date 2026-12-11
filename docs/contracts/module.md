@@ -16,8 +16,8 @@ defineModule({
   id: 'moderation',               // kebab-case, unique; downstream ids start with "x-"
   intents: [...],                 // gateway intents it needs
   botPermissions: [...],          // permissions its features need, for the install link and diagnostics
-  settings: { version: 1, schema, defaults, upgrade },
-  capabilities: [{ key: 'moderation.ban', sensitive: true }],
+  settings: { version: 1, schema, defaults, upgrade, capability: 'moderation.configure', announce: ['logChannelId'] },
+  capabilities: [{ key: 'moderation.ban', sensitive: true }, { key: 'moderation.configure', sensitive: false }],
   commands: [{ key: 'moderation.ban', capability: 'moderation.ban', cooldownSeconds: 3, defer: 'ephemeral' }],
   actions: [...],                 // action types it handles (jobs.md)
   queues: [{ name: 'moderation.expire', options }],   // pg-boss queues, created by migrate (jobs.md)
@@ -28,8 +28,8 @@ defineModule({
 
 A command either names a `capability` or is declared `public: true`; omitting both, or giving both, is a boot error.
 A capability named by a command or a component must be declared. `sensitive: true` is
-mandatory for the cases listed in [permissions.md](permissions.md#actor-and-capability). A settings schema marks the keys
-whose change is announced to staff, and a panel route declares whether its response holds data about people
+mandatory for the cases listed in [permissions.md](permissions.md#actor-and-capability). `settings.announce` lists the
+keys whose change is announced to staff, and a panel route declares whether its response holds data about people
 ([panel.md](panel.md#mirror-freshness)).
 
 ### Commands, components and intents
@@ -58,6 +58,12 @@ arrive with their first producer ([jobs.md](jobs.md)).
   fails that module's operation and shows in the diagnostics; it is never replaced by defaults.
 - Switches, settings and language are written by one service, with the actor's audit row in the same transaction and
   the expected `revision` where the table has one.
+- `settings.capability` is mandatory and is one of the module's own capabilities: it reads and writes the settings, in
+  Discord and in the panel. It is `sensitive` when the settings decide who is punished or receives a role. The core's
+  settings (server language) use `core.modules.manage`.
+- `settings.schema` is an object schema. `settings.announce` (optional) lists top-level keys of it
+  ([change alerts](jobs.md#change-alerts)); a change anywhere inside a listed key counts. A name the schema does not
+  have, or a repeated one, fails the boot, as does a `capability` the module does not declare.
 
 ### Core commands
 

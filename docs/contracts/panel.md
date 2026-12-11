@@ -89,7 +89,7 @@ truth; the OpenAPI 3.1 file is generated from them. Paths below `/api/v1/guilds/
 | `GET /api/v1/me` | session | → `{ user: { id, name }, guilds: [{ id, name, capabilities }], csrfToken }` |
 | `GET /modules` | `core.panel.access` | → `[{ id, enabled, hasSettings }]` |
 | `PUT /modules/{moduleId}` | `core.modules.manage` | `{ enabled }` → the module item |
-| `GET`, `PUT /modules/{moduleId}/settings` | the module's | `{ revision, value }` both ways; value follows the module schema |
+| `GET`, `PUT /modules/{moduleId}/settings` | the module's `settings.capability` | `{ revision, value }` both ways; value follows the module schema |
 | `GET /roles` | `core.panel.access` | → `[{ id, name, position, managed }]` |
 | `GET /channels` | `core.panel.access` | → `[{ id, name, type, parentId, hidden }]` |
 | `GET`, `PUT /permissions` (sensitive) | `core.permissions.manage` | `{ revision, grants: [{ roleId, capability, effect }], commandRules: [{ commandKey, subjectType, subjectId, effect?, cooldownSeconds? }] }` (at least one of the last two); `revision` is the server's [permission revision](permissions.md#changing-grants-and-command-rules); `PUT` replaces, and every added or removed entry is authorized |
