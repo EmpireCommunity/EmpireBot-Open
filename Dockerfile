@@ -1,6 +1,6 @@
 # One image for the three processes (bot, web, migrate); the command picks the process.
 # Secrets never enter the image: no ARG or ENV for them. They are files mounted at run time.
-FROM node:24-trixie-slim@sha256:83079001d4ca6bf276035aa1c7b819b9542fc87a858a4fdc52ccc014bbf92143 AS base
+FROM node:24-trixie-slim@sha256:dba4ec110a0d6a2f5c030319586a231e634325e344b80577e25f9cbf303aa6f7 AS base
 WORKDIR /app
 
 FROM base AS build
