@@ -1,7 +1,7 @@
 # AGENTS.md
 
-Rules for any human or agent working in this repository. Status: scaffold in place (the workspace builds, tests and starts empty), no
-features yet. Product docs:
+Rules for any human or agent working in this repository. Status: early development, no features
+for members yet; what works today is in the [README](README.md#status) and the [changelog](CHANGELOG.md). Product docs:
 [features](docs/features.md), [business rules](docs/business-rules.md), architecture decision
 [ADR-0001](docs/adr/0001-architecture-and-stack.md), [project structure](docs/project-structure.md),
 [contracts](docs/contracts/README.md) and [plan](docs/plan.md).
