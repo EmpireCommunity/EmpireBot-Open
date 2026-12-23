@@ -36,7 +36,9 @@ export function createBlockService(deps: {
     async block({ guildId, userId, reason, expiresAt = null, staff }) {
       const text = reason.trim();
       const past = expiresAt !== null && !(expiresAt.getTime() > now().getTime());
-      if (text.length === 0 || text.length > MAX_REASON || CONTROL.test(text) || past) return refuse('invalid_input');
+      // PostgreSQL does not store half of a character either.
+      const unstorable = CONTROL.test(text) || !text.isWellFormed();
+      if (text.length === 0 || text.length > MAX_REASON || unstorable || past) return refuse('invalid_input');
       // Refuses the actor, the owner, the bot and anyone not below both.
       const decision = await authorize(requestFor(guildId, staff, BLOCK, { userId }));
       if (!decision.allowed) return { ok: false, reasonKey: decision.reasonKey };

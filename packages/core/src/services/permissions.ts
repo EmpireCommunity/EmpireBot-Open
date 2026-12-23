@@ -109,12 +109,15 @@ export function createPermissionService(deps: {
       if (outcome.refusal === 'stale') return refuse('stale_revision');
       // An attempt to give or take what the actor may not.
       const { refused } = outcome;
+      // Only these two refusals come after the role or channel was found: otherwise its id is whatever was sent, a
+      // member's included, and stays out of the record.
+      const named = outcome.refusal === 'denied' || outcome.refusal === 'role_above_you' ? refused : undefined;
       authorizer.recordDenied({
         guildId,
         actorKind: actor.kind,
         actorId: actor.userId,
         capability: MANAGE,
-        target: refused ? { kind: refused.targetKind, id: refused.targetId } : null,
+        target: named ? { kind: named.targetKind, id: named.targetId } : null,
         ...(refused?.detail && { detail: refused.detail }),
         reason: outcome.refusal,
       });
