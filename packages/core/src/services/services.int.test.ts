@@ -402,6 +402,36 @@ describe('module switches, settings and language', () => {
   });
 });
 
+describe('reading for a screen', () => {
+  it('shows settings, permissions and modules only to who may change them', async () => {
+    const at = await revision();
+    await replace(owner, { grants: [grant] }, at);
+    const subject = { kind: 'capability', key: 'lab.ban' } as const;
+    const read = (staff: Staff) => ({
+      settings: configuration.viewSettings({ guildId: GUILD, moduleId: 'lab', staff }),
+      permissions: permissions.view({ guildId: GUILD, staff, subject }),
+      modules: configuration.listModules({ guildId: GUILD, staff }),
+    });
+
+    for (const answer of Object.values(read(stranger))) expect(await answer).toEqual(denied);
+
+    const allowed = read(owner);
+    expect(await allowed.settings).toMatchObject({ ok: true, value: { limit: 3 } });
+    expect(await allowed.permissions).toMatchObject({ ok: true, entries: [{ subjectId: MEMBERS, effect: 'allow' }] });
+    expect(await allowed.modules).toMatchObject({ ok: true, modules: [{ moduleId: 'lab' }] });
+  });
+
+  it('does not write a menu choice for who may not', async () => {
+    const edit = { list: 'role', effect: 'allow', ids: [MEMBERS] } as const;
+    const subject = { kind: 'capability', key: 'lab.ban' } as const;
+
+    const result = await permissions.edit({ guildId: GUILD, revision: await revision(), staff: stranger, subject, edit });
+
+    expect(result).toEqual(denied);
+    expect(await query('SELECT 1 FROM empirebot.permission_grant')).toEqual([]);
+  });
+});
+
 describe('a change and its audit row are one transaction', () => {
   const at = { guildId: GUILD, staff: owner };
   const block = () => blocks.block({ ...at, userId: OTHER, reason: 'spam' });

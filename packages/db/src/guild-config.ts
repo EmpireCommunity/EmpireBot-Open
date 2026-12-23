@@ -19,6 +19,19 @@ export async function loadModuleSwitch(
   return rows[0]?.enabled === true;
 }
 
+/** The roles and channels the mirror holds: what a rule can name and a select menu can show as chosen. */
+export async function loadGuildSubjects(
+  pool: Pick<Pool, 'query'>,
+  guildId: string,
+): Promise<{ readonly roleIds: readonly string[]; readonly channelIds: readonly string[] }> {
+  const { rows } = await pool.query<{ roleIds: string[]; channelIds: string[] }>(
+    `SELECT ARRAY(SELECT role_id::text FROM empirebot.guild_role WHERE guild_id = $1) AS "roleIds",
+            ARRAY(SELECT channel_id::text FROM empirebot.guild_channel WHERE guild_id = $1) AS "channelIds"`,
+    [guildId],
+  );
+  return rows[0] ?? { roleIds: [], channelIds: [] };
+}
+
 export async function saveModuleSwitch(
   pool: Pool,
   audit: StaffAudit,

@@ -29,7 +29,14 @@ export interface StaffSecurity {
   readonly requireStaffTwoFactor: boolean;
 }
 
+/** How many sensitive changes of a server are announced one by one in a window before a summary replaces them. */
+export interface AlertVolume {
+  readonly threshold: number;
+  readonly windowMinutes: number;
+}
+
 export interface BotConfig extends CommonConfig, StaffSecurity {
+  readonly alerts: AlertVolume;
   readonly healthPort: number;
   readonly discordBotToken: Secret;
   readonly pseudonymKey: Secret;
@@ -133,6 +140,19 @@ function readGraceDays(env: Environment) {
   return { days, problems };
 }
 
+// The host's to set, never a server's (docs/contracts/jobs.md, "Change alerts").
+function readAlertVolume(env: Environment) {
+  const problems: ConfigProblem[] = [];
+  const read = (key: string) => {
+    const value = isSet(env, key) ? (env[key] ?? '') : '10';
+    const number = /^[0-9]{1,4}$/.test(value) ? Number(value) : 0;
+    if (number < 1 || number > 1440) problems.push({ key, reason: 'must be a number from 1 to 1440' });
+    return number;
+  };
+  const volume = { threshold: read('ALERT_SUMMARY_THRESHOLD'), windowMinutes: read('ALERT_WINDOW_MINUTES') };
+  return { volume, problems };
+}
+
 // Absent means production and required: a development setting that reaches a server by mistake stops the start.
 function readStaffSecurity(env: Environment, filesOnly: boolean) {
   const value = (key: string, fallback: string) => (isSet(env, key) ? (env[key] ?? '') : fallback);
@@ -163,12 +183,15 @@ function load(processName: ProcessName, env: Environment) {
   const refused = refuseSecrets(env, forbidden);
   const read = readSecrets(env, own, settings.SECRETS_FILES_ONLY === 'true');
   const allowed = processName === 'bot' ? readAllowedGuilds(env) : { ids: [], problems: [] };
+  const none = { volume: { threshold: 10, windowMinutes: 10 }, problems: [] };
+  const alerts = processName === 'bot' ? readAlertVolume(env) : none;
   const grace = processName === 'migrate' ? readGraceDays(env) : { days: DEFAULT_GRACE_DAYS, problems: [] };
   const staff =
     processName === 'migrate'
       ? { security: { appProfile: 'production', requireStaffTwoFactor: true } as const, problems: [] }
       : readStaffSecurity(env, settings.SECRETS_FILES_ONLY === 'true');
-  const allProblems = [problems, allowed.problems, grace.problems, staff.problems, refused, read.problems].flat();
+  const allProblems = [problems, allowed.problems, grace.problems, alerts.problems, staff.problems, refused, read.problems]
+    .flat();
   if (allProblems.length > 0) throw new ConfigError(processName, allProblems);
   forgetPlainSecrets(env, own);
   const secret = (key: string): Secret => {
@@ -187,16 +210,18 @@ function load(processName: ProcessName, env: Environment) {
     },
   };
   const { security } = staff;
-  return { common, settings, secret, security, allowedGuildIds: allowed.ids, memberGraceDays: grace.days };
+  const extras = { allowedGuildIds: allowed.ids, memberGraceDays: grace.days, alerts: alerts.volume };
+  return { common, settings, secret, security, ...extras };
 }
 
 // The only place of the project that reads the environment (docs/contracts/runtime.md, "Configuration").
 
 export function loadBotConfig(env: Environment = process.env): BotConfig {
-  const { common, settings, secret, security, allowedGuildIds } = load('bot', env);
+  const { common, settings, secret, security, allowedGuildIds, alerts } = load('bot', env);
   return {
     ...common,
     ...security,
+    alerts,
     healthPort: settings.HEALTH_PORT,
     discordBotToken: secret('DISCORD_BOT_TOKEN'),
     pseudonymKey: secret('PSEUDONYM_KEY'),

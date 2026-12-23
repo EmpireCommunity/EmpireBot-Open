@@ -1,8 +1,16 @@
 import { type ModuleManifest, type PermissionSet, permissionSetSchema } from '@empirecommunity/bot-contracts';
-import { changePermissionSet, loadPermissionSet, type Pool } from '@empirecommunity/bot-db';
+import { changePermissionSet, loadGuildSubjects, loadPermissionSet, type Pool } from '@empirecommunity/bot-db';
 
 import type { Authorizer } from '../authorization/authorizer.js';
+import { acceptsNoCommandRule } from '../authorization/exemptions.js';
 import { catalogOf, planPermissionChange } from './permission-changes.js';
+import {
+  applyEdit,
+  entriesOf,
+  type PermissionEdit,
+  type PermissionSubject,
+  type SubjectEntry,
+} from './permission-selection.js';
 import { auditOf, isRevision, type Outcome, refuse, requestFor, type Staff } from './staff.js';
 
 /** The one place that writes grants and command rules, for Discord and the panel. */
@@ -21,6 +29,22 @@ export interface PermissionService {
     readonly set: unknown;
     readonly staff: Staff;
   }): Promise<Outcome<{ revision: number }>>;
+  /** What can be granted or ruled. */
+  catalog(): { readonly capabilities: readonly string[]; readonly commands: readonly string[] };
+  /** The entries of one capability or command; `gone` counts those of deleted roles and channels. */
+  view(request: {
+    readonly guildId: string;
+    readonly staff: Staff;
+    readonly subject: PermissionSubject;
+  }): Promise<Outcome<{ revision: number; entries: readonly SubjectEntry[]; gone: number }>>;
+  /** One choice of a menu, over the revision the menu showed: written by `replace`, with its checks. */
+  edit(request: {
+    readonly guildId: string;
+    readonly revision: number;
+    readonly staff: Staff;
+    readonly subject: PermissionSubject;
+    readonly edit: PermissionEdit;
+  }): Promise<Outcome<{ revision: number }>>;
 }
 
 export function createPermissionService(deps: {
@@ -36,9 +60,30 @@ export function createPermissionService(deps: {
     return decision.allowed ? null : ({ ok: false, reasonKey: decision.reasonKey } as const);
   };
 
-  return {
-    async read({ guildId, staff }) {
-      return (await refusedAccess(guildId, staff)) ?? { ok: true, ...(await loadPermissionSet(pool, guildId)) };
+  const read: PermissionService['read'] = async ({ guildId, staff }) =>
+    (await refusedAccess(guildId, staff)) ?? { ok: true, ...(await loadPermissionSet(pool, guildId)) };
+
+  const service: PermissionService = {
+    read,
+
+    catalog: () => ({
+      capabilities: [...catalog.capabilities],
+      commands: [...catalog.commands.keys()].filter((key) => !acceptsNoCommandRule(key)),
+    }),
+
+    async view({ guildId, staff, subject }) {
+      const current = await read({ guildId, staff });
+      if (!current.ok) return current;
+      const existing = await loadGuildSubjects(pool, guildId);
+      return { ok: true, revision: current.revision, ...entriesOf(current, subject, existing) };
+    },
+
+    async edit({ guildId, revision, staff, subject, edit }) {
+      const current = await read({ guildId, staff });
+      if (!current.ok) return current;
+      if (current.revision !== revision) return refuse('stale_revision');
+      const set = applyEdit(current, subject, edit, await loadGuildSubjects(pool, guildId));
+      return set ? service.replace({ guildId, revision, set, staff }) : refuse('invalid_input');
     },
 
     async replace({ guildId, revision, set, staff }) {
@@ -76,4 +121,5 @@ export function createPermissionService(deps: {
       return refuse(outcome.refusal);
     },
   };
+  return service;
 }

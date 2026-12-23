@@ -31,6 +31,8 @@ export type {
   OptionValues,
   ReplyingContext,
   ReplySpec,
+  SelectOption,
+  SelectSpec,
 } from './bot-part.js';
 export {
   capabilityDeclarationSchema,
@@ -48,6 +50,7 @@ export type {
 } from './commands.js';
 export { buildCustomId, CUSTOM_ID_VERSION, MAX_CUSTOM_ID_LENGTH, parseCustomId } from './custom-id.js';
 export type { CustomIdParts } from './custom-id.js';
+export type { ChangeNotice, LostCommand } from './alerts.js';
 export { INTENT_NAMES } from './intents.js';
 export type { IntentName } from './intents.js';
 export type {

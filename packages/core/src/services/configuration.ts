@@ -23,6 +23,11 @@ export interface Settings {
   readonly value: Readonly<Record<string, unknown>>;
 }
 
+export interface ModuleSwitch {
+  readonly moduleId: string;
+  readonly enabled: boolean;
+}
+
 interface Switching {
   readonly guildId: string;
   readonly moduleId: string;
@@ -30,6 +35,10 @@ interface Switching {
 }
 
 export interface ConfigurationService {
+  /** For staff: the installed modules that can be switched, and whether each is on. */
+  listModules(request: Omit<Switching, 'moduleId'>): Promise<Outcome<{ modules: readonly ModuleSwitch[] }>>;
+  /** For staff: `readSettings` behind the check of the module's settings capability. */
+  viewSettings(request: Switching): Promise<Outcome<Settings>>;
   isModuleEnabled(query: { readonly guildId: string; readonly moduleId: string }): Promise<boolean>;
   setModuleEnabled(request: Switching & { readonly enabled: boolean }): Promise<Outcome>;
   readSettings(query: { readonly guildId: string; readonly moduleId: string }): Promise<Settings>;
@@ -60,7 +69,23 @@ export function createConfigurationService(deps: {
     return decision.allowed ? null : ({ ok: false, reasonKey: decision.reasonKey } as const);
   };
 
-  return {
+  const service: ConfigurationService = {
+    async listModules({ guildId, staff }) {
+      const denied = await allowed(guildId, staff, MANAGE);
+      if (denied) return denied;
+      const ids = [...modules.keys()].filter((id) => id !== CORE);
+      const states = ids.map(async (moduleId) => ({
+        moduleId,
+        enabled: await loadModuleSwitch(pool, guildId, moduleId),
+      }));
+      return { ok: true, modules: await Promise.all(states) };
+    },
+
+    async viewSettings({ guildId, moduleId, staff }) {
+      const denied = await allowed(guildId, staff, declarationOf(moduleId).capability);
+      return denied ?? { ok: true, ...(await service.readSettings({ guildId, moduleId })) };
+    },
+
     // The core is always on.
     isModuleEnabled: async ({ guildId, moduleId }) =>
       moduleId === CORE || (await loadModuleSwitch(pool, guildId, moduleId)),
@@ -115,4 +140,5 @@ export function createConfigurationService(deps: {
       return { ok: true };
     },
   };
+  return service;
 }

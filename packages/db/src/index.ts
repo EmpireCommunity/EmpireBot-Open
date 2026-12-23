@@ -10,12 +10,23 @@ export const sharedMigrations: MigrationSeries = {
   directory: fileURLToPath(new URL('../migrations', import.meta.url)),
 };
 
+export {
+  deleteExpiredNotices,
+  deleteNotices,
+  loadAlertDestination,
+  loadChannelType,
+  loadNoticeGuilds,
+  loadNotices,
+  saveAlertChannel,
+} from './alerts.js';
+export type { AlertDestination } from './alerts.js';
 export { insertDeniedAttempt } from './audit.js';
 export { loadAuthorizationFacts } from './authorization.js';
 export { createPool, DatabaseRejectedError, errorCode, pingDatabase, waitForDatabase } from './connection.js';
 export type { Client, ConnectionSettings, Pool, WaitOptions } from './connection.js';
 export {
   loadCooldownFacts,
+  loadGuildSubjects,
   loadModuleSwitch,
   loadSetting,
   saveModuleSwitch,

@@ -16,12 +16,41 @@ export interface ButtonSpec {
   readonly style?: 'primary' | 'secondary' | 'success' | 'danger';
 }
 
+export type SelectOption = { readonly value: string; readonly selected?: boolean } & (
+  | { readonly labelKey: string; readonly params?: MessageParams }
+  /** Text from data, such as an identifier. Discord shows it as plain text. */
+  | { readonly label: string }
+);
+
+/** A select menu of an action declared with type "select". The choices arrive in `values`. */
+export type SelectSpec = {
+  readonly action: string;
+  readonly shortId: string;
+  readonly placeholderKey: string;
+  /** Fewest and most that may be chosen; both 1 when absent. */
+  readonly min?: number;
+  readonly max?: number;
+  readonly disabled?: boolean;
+} & (
+  | { readonly kind: 'string'; readonly options: readonly SelectOption[] }
+  /** Discord fills in the roles; `selected` are the ids shown as chosen, which must exist. */
+  | { readonly kind: 'role'; readonly selected?: readonly string[] }
+  | {
+      readonly kind: 'channel';
+      readonly selected?: readonly string[];
+      /** Discord channel types to offer; all when absent. */
+      readonly channelTypes?: readonly number[];
+    }
+);
+
 export interface MessageSpec {
   /** Full i18n key: namespace, then path. */
   readonly key: string;
   /** Escaped before they are placed in the text. */
   readonly params?: MessageParams;
   readonly buttons?: readonly ButtonSpec[];
+  /** Each takes a row of its own, above the buttons; Discord allows 5 rows. */
+  readonly selects?: readonly SelectSpec[];
   /** The grammatical gender of the text; absent uses that of the member who is answered, null the neutral form. */
   readonly gender?: Gender | null;
 }
