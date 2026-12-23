@@ -94,11 +94,14 @@ async function apply(client: Client, guildId: string, changes: PermissionChanges
   );
 }
 
+/** `refused` is the entry that could not be made, for the record of the attempt. */
 export type PermissionPlan<Refusal> =
-  | { readonly refusal: Refusal }
+  | { readonly refusal: Refusal; readonly refused?: AuditEntry }
   | { readonly changes: PermissionChanges; readonly entries: readonly AuditEntry[] };
 
-export type PermissionOutcome<Refusal> = { readonly refusal: Refusal | 'stale' } | { readonly revision: number };
+export type PermissionOutcome<Refusal> =
+  | { readonly refusal: Refusal | 'stale'; readonly refused?: AuditEntry }
+  | { readonly revision: number };
 
 /**
  * In one transaction: locks the revision, refuses a stale one, asks `plan` what may change, applies it, increments the

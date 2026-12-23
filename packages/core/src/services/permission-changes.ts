@@ -124,7 +124,7 @@ const ruleAudit = ({ change, entry }: Edit<CommandRuleEntry>): AuditEntry => ({
   detail: { change, commandKey: entry.commandKey, effect: entry.effect, cooldownSeconds: entry.cooldownSeconds },
 });
 
-/** What to write, or the first entry the actor may not touch: then nothing is written. */
+/** What to write, or the first entry the actor may not touch, and why: then nothing is written. */
 export function planPermissionChange(request: ChangeRequest): PermissionPlan<ChangeRefusal> {
   const { snapshot, wanted } = request;
   const grants = diff(snapshot.stored.grants, wanted.grants, grantKey, (a, b) => a.effect === b.effect);
@@ -135,8 +135,11 @@ export function planPermissionChange(request: ChangeRequest): PermissionPlan<Cha
     (a, b) => a.effect === b.effect && a.cooldownSeconds === b.cooldownSeconds,
   );
   const check = judge(request);
-  const refusal = [...grants.map(check.grant), ...rules.map(check.rule)].find((found) => found !== null);
-  if (refusal) return { refusal };
+  const judged = [
+    ...grants.map((edit) => [check.grant(edit), grantAudit(edit)] as const),
+    ...rules.map((edit) => [check.rule(edit), ruleAudit(edit)] as const),
+  ];
+  for (const [refusal, refused] of judged) if (refusal) return { refusal, refused };
   const split = <Entry>(edits: readonly Edit<Entry>[]) => ({
     removed: edits.filter(({ change }) => change === 'removed').map(({ entry }) => entry),
     saved: edits.filter(({ change }) => change !== 'removed').map(({ entry }) => entry),
@@ -149,6 +152,6 @@ export function planPermissionChange(request: ChangeRequest): PermissionPlan<Cha
       removedRules: ruleChanges.removed,
       savedRules: ruleChanges.saved,
     },
-    entries: [...grants.map(grantAudit), ...rules.map(ruleAudit)],
+    entries: judged.map(([, entry]) => entry),
   };
 }

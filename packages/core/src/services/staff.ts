@@ -8,12 +8,15 @@ import type {
 
 /** What every write service takes and answers (docs/contracts/module.md: services take plain values and an actor). */
 
-export interface Staff {
-  readonly actor: MemberActor | PanelActor;
-  /** What the interaction delivered, when the request comes from Discord. */
-  readonly interaction?: InteractionContext;
-  readonly channelId?: string | null;
-}
+export type Staff = { readonly channelId?: string | null } & (
+  | {
+      readonly actor: MemberActor;
+      /** What the interaction delivered, when the request comes from Discord. */
+      readonly interaction?: InteractionContext;
+    }
+  // The roles of a panel actor come from the mirror only.
+  | { readonly actor: PanelActor; readonly interaction?: never }
+);
 
 /** `reasonKey` is an i18n key under "errors". */
 export type Outcome<Result extends object = object> =
@@ -21,6 +24,9 @@ export type Outcome<Result extends object = object> =
   | { readonly ok: false; readonly reasonKey: string };
 
 export const refuse = (code: string) => ({ ok: false, reasonKey: `errors.${code}` }) as const;
+
+/** The revision a writer says it read, within the integer column that holds it. */
+export const isRevision = (value: number) => Number.isInteger(value) && value >= 0 && value <= 2_147_483_647;
 
 export function requestFor(
   guildId: string,

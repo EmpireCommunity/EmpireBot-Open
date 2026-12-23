@@ -3,7 +3,7 @@ import { changePermissionSet, loadPermissionSet, type Pool } from '@empirecommun
 
 import type { Authorizer } from '../authorization/authorizer.js';
 import { catalogOf, planPermissionChange } from './permission-changes.js';
-import { auditOf, type Outcome, refuse, requestFor, type Staff } from './staff.js';
+import { auditOf, isRevision, type Outcome, refuse, requestFor, type Staff } from './staff.js';
 
 /** The one place that writes grants and command rules, for Discord and the panel. */
 
@@ -43,16 +43,18 @@ export function createPermissionService(deps: {
 
     async replace({ guildId, revision, set, staff }) {
       const wanted = permissionSetSchema.safeParse(set);
-      if (!wanted.success || !Number.isInteger(revision) || revision < 0) return refuse('invalid_input');
+      if (!wanted.success || !isRevision(revision)) return refuse('invalid_input');
       const denied = await refusedAccess(guildId, staff);
       if (denied) return denied;
       const { actor, interaction } = staff;
+      // As `requestFor` does: what an interaction delivered counts for a member only.
+      const delivered = actor.kind === 'member' ? interaction?.actorRoleIds : undefined;
       const audit = auditOf(guildId, staff, MANAGE);
       const outcome = await changePermissionSet(pool, audit, revision, (snapshot) =>
         planPermissionChange({
           guildId,
           // What the interaction delivered is newer than the mirror.
-          actor: { userId: actor.userId, roleIds: interaction?.actorRoleIds ?? snapshot.actorRoleIds },
+          actor: { userId: actor.userId, roleIds: delivered ?? snapshot.actorRoleIds },
           snapshot,
           wanted: wanted.data,
           catalog,
@@ -61,12 +63,14 @@ export function createPermissionService(deps: {
       if ('revision' in outcome) return { ok: true, revision: outcome.revision };
       if (outcome.refusal === 'stale') return refuse('stale_revision');
       // An attempt to give or take what the actor may not.
+      const { refused } = outcome;
       authorizer.recordDenied({
         guildId,
         actorKind: actor.kind,
         actorId: actor.userId,
         capability: MANAGE,
-        target: null,
+        target: refused ? { kind: refused.targetKind, id: refused.targetId } : null,
+        ...(refused?.detail && { detail: refused.detail }),
         reason: outcome.refusal,
       });
       return refuse(outcome.refusal);

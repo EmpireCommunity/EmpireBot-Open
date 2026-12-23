@@ -21,7 +21,7 @@ export async function insertStaffActions(
 /** One audit row for a refused attempt. The database fills id, producer and time. */
 export async function insertDeniedAttempt(pool: Pick<Pool, 'query'>, attempt: DeniedAttempt): Promise<void> {
   const { guildId, actorKind, actorId, capability, target, roleId, reason, repeats } = attempt;
-  const detail = JSON.stringify({ roleId, repeats });
+  const detail = JSON.stringify({ ...attempt.detail, roleId, repeats });
   await pool.query(
     `INSERT INTO empirebot.audit_event
        (guild_id, actor_kind, actor_id, action, target_kind, target_id, outcome, reason, detail)
