@@ -51,7 +51,7 @@ const unreachable = new Set<string>();
 /** Every target asked, whether it took the message or not. */
 const tried: string[] = [];
 const logged: string[] = [];
-/** The time limit of the posts of a test, ended by hand. */
+/** The time limit of the last post of a test, ended by hand. */
 let limit = new AbortController();
 const limits: (AbortSignal | undefined)[] = [];
 let whileSending: () => Promise<unknown> = async () => undefined;
@@ -107,7 +107,7 @@ beforeAll(async () => {
     threshold: 3,
     windowMinutes: 10,
     now: () => time,
-    postLimit: () => limit.signal,
+    postLimit: () => (limit = new AbortController()).signal,
     sender: {
       async send(_, to, lines, signal) {
         limits.push(signal);
@@ -242,7 +242,7 @@ describe('a summary that is slow to post', () => {
     expect(logged.join()).toContain('alerts.failed');
   });
 
-  it('is given up at one time limit for channel and owner together, and keeps the notices', async () => {
+  it('is given up at a time limit of the channel and a fresh one of the owner, and keeps the notices', async () => {
     await alertChannel(FIRST);
     await grants('lab.manage', 1, 4);
     // Neither post ever ends.
@@ -253,7 +253,8 @@ describe('a summary that is slow to post', () => {
 
     await alerts.deliver();
 
-    expect(limits).toEqual([limit.signal, limit.signal]);
+    expect(limits.map((signal) => signal?.aborted)).toEqual([true, true]);
+    expect(limits[1]).not.toBe(limits[0]);
     expect(await notices()).toBe(4);
     expect(logged.join()).toContain('alerts.owner_failed');
   });
