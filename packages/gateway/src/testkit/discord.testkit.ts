@@ -1,4 +1,8 @@
-import type { BotPart, ModuleManifest } from '@empirecommunity/bot-contracts';
+import {
+  NO_MEMBER_DATA,
+  type BotPart,
+  type ModuleManifest,
+} from '@empirecommunity/bot-contracts';
 import type { Logger } from '@empirecommunity/bot-core';
 import { type Catalogs, createTranslator, readCatalogs, sharedCatalogDirectory } from '@empirecommunity/bot-i18n';
 import { Client, type Interaction } from 'discord.js';
@@ -33,6 +37,7 @@ export function present<T>(value: T | null | undefined): T {
 
 export const labManifest: ModuleManifest = {
   id: 'lab',
+  data: NO_MEMBER_DATA,
   capabilities: [{ key: 'lab.manage', sensitive: true }],
   commands: [
     {
@@ -168,6 +173,12 @@ export function openServices(): CoreServices {
     configuration: { listModules: refused, setModuleEnabled: refused, setServerLocale: refused },
     blocks: { block: refused, unblock: refused },
     alerts: { channel: refused, setChannel: refused },
+    data: {
+      export: vi.fn<CoreServices['data']['export']>(async () => ({ ok: false, retryAfterSeconds: 60 })),
+      exportDelivered: vi.fn<CoreServices['data']['exportDelivered']>(async () => undefined),
+      requestErase: vi.fn<CoreServices['data']['requestErase']>(async () => 'a'.repeat(22)),
+      confirmErase: vi.fn<CoreServices['data']['confirmErase']>(async () => false),
+    },
   };
 }
 

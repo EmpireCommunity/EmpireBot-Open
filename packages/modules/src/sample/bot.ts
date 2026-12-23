@@ -1,4 +1,4 @@
-import type { BotPart, CommandHandler, ComponentHandler } from '@empirecommunity/bot-contracts';
+import type { BotPart, CommandHandler, ComponentHandler, Person } from '@empirecommunity/bot-contracts';
 
 import { sampleManifest } from './index.js';
 
@@ -6,7 +6,13 @@ import { sampleManifest } from './index.js';
 const againButton = (userId: string) =>
   [{ action: 'again', shortId: userId, labelKey: 'sample.hello.again' }] as const;
 
-const hello: CommandHandler = async (context) => {
+export interface SampleServices {
+  /** Counts a use of the command for the member. */
+  greeted(person: Person): Promise<void>;
+}
+
+const hello = (services: SampleServices): CommandHandler => async (context) => {
+  await services.greeted({ guildId: context.guildId, userId: context.actor.userId });
   const name = context.options['name'];
   const buttons = againButton(context.actor.userId);
   await context.reply(
@@ -24,8 +30,9 @@ const again: ComponentHandler = async (context) => {
   await context.update({ key: 'sample.hello.greeting', buttons: againButton(context.actor.userId) });
 };
 
-export const sampleBotPart = {
-  moduleId: sampleManifest.id,
-  commands: { 'sample.hello': hello },
-  components: { again },
-} as const satisfies BotPart;
+export const sampleBotPart = (services: SampleServices) =>
+  ({
+    moduleId: sampleManifest.id,
+    commands: { 'sample.hello': hello(services) },
+    components: { again },
+  }) as const satisfies BotPart;

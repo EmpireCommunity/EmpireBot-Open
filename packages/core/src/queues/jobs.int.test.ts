@@ -1,4 +1,7 @@
-import type { ModuleManifest } from '@empirecommunity/bot-contracts';
+import {
+  NO_MEMBER_DATA,
+  type ModuleManifest,
+} from '@empirecommunity/bot-contracts';
 import { PgBoss } from 'pg-boss';
 import { afterAll, beforeAll, describe, expect, it, onTestFinished } from 'vitest';
 
@@ -7,6 +10,7 @@ import { botBossOptions, createJobs, JobFailure } from './jobs.js';
 
 const manifest: ModuleManifest = {
   id: 'sample',
+  data: NO_MEMBER_DATA,
   queues: [
     { name: 'sample.work', options: { deadLetter: 'sample.dead', retryLimit: 0 } },
     { name: 'sample.dead' },
@@ -120,7 +124,7 @@ describe('queues against PostgreSQL', () => {
   it('stop the boot of bot when one declared was not created', async () => {
     const jobs = createJobs({
       pool: database.pool('empirebot_bot'),
-      manifests: [{ id: 'later', queues: [{ name: 'later.work' }] }],
+      manifests: [{ id: 'later', data: NO_MEMBER_DATA, queues: [{ name: 'later.work' }] }],
       logger: silentLogger(),
     });
 

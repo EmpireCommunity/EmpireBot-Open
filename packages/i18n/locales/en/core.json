@@ -1,6 +1,15 @@
 {
   "commands": {
     "description": "This bot and your settings in it",
+    "data": {
+      "description": "Your own data in this server",
+      "export": {
+        "description": "Get a file with what the bot holds about you here"
+      },
+      "delete": {
+        "description": "Delete what the bot holds about you here"
+      }
+    },
     "preferences": {
       "name": "preferences",
       "description": "Choose the language and form of address of the replies you get",
@@ -75,6 +84,18 @@
           "description": "Who to unblock"
         }
       }
+    }
+  },
+  "data": {
+    "export": {
+      "ready": "Here is your data from this server. Only you can see this message. Download the file and keep it safe.",
+      "tooSoon": "You can export your data once per hour. Try again in {{minutes}} min."
+    },
+    "delete": {
+      "confirm": "This deletes what the bot holds about you in this server, such as your preferences. Kept: your ID and roles while you are in the server, an active block, a record of this request, and the audit log with your ID replaced. It cannot be undone. The button works for 5 minutes.",
+      "button": "Delete my data",
+      "started": "Confirmed. Your data is being deleted.",
+      "expired": "That confirmation is no longer valid. Use /bot data delete again."
     }
   },
   "preferences": {

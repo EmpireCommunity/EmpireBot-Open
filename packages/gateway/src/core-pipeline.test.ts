@@ -1,4 +1,8 @@
-import type { BotPart, ModuleManifest } from '@empirecommunity/bot-contracts';
+import {
+  NO_MEMBER_DATA,
+  type BotPart,
+  type ModuleManifest,
+} from '@empirecommunity/bot-contracts';
 import { createTranslator } from '@empirecommunity/bot-i18n';
 import { describe, expect, it, vi } from 'vitest';
 
@@ -9,6 +13,7 @@ import { fakeDiscord, labCatalogs, openPorts, recordingLogger, textsOf } from '.
 // The fixed exemption of the core's member data commands, tried against a module command made to look like one.
 const dataCommand = (id: string): ModuleManifest => ({
   id,
+  data: NO_MEMBER_DATA,
   commands: [{ key: `${id}.data.export`, public: true }],
 });
 const described = { description: 'x', data: { description: 'x', export: { description: 'x' } } };

@@ -45,6 +45,16 @@ export {
 export type { NewSetting } from './guild-config.js';
 export { grantJobsRights, JOBS_SCHEMA } from './jobs-rights.js';
 export {
+  eraseMemberOfServer,
+  eraseServer,
+  eraseStaffVerification,
+  exportCoreData,
+  loadDueServers,
+  lockDepartedMembers,
+  lockDueServer,
+  purgeByAge,
+} from './member-data.js';
+export {
   isMemberBlocked,
   loadLocaleFacts,
   removeMemberBlock,
@@ -60,4 +70,27 @@ export { createMirrorStore, markMirrorStale } from './mirror.js';
 export { MigrationError, planMigrations, readSeries } from './plan.js';
 export type { AppliedMigration, Migration, MigrationSeries, SeriesFiles } from './plan.js';
 export { setMemberGraceDays } from './retention.js';
+export { personFilter } from './person.js';
+export type { PersonFilter } from './person.js';
+export {
+  closeExportRequest,
+  completeEraseRequest,
+  confirmEraseRequest,
+  loadPendingErase,
+  loadPendingEraseIds,
+  loadTombstones,
+  openEraseRequest,
+  openExportRequest,
+  saveTombstone,
+} from './privacy.js';
+export type { Tombstone } from './privacy.js';
+export {
+  deleteDepartedGreetings,
+  deleteGreetings,
+  deleteServerGreetings,
+  loadGreetings,
+  recordGreeting,
+  sampleMigrations,
+} from './sample.js';
+export { transaction } from './transaction.js';
 export { assertApplicationRole, BOT_ROLE, ElevatedRoleError, OWNER_ROLE } from './roles.js';

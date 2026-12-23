@@ -1,3 +1,4 @@
+import { NO_MEMBER_DATA } from '@empirecommunity/bot-contracts';
 import { describe, expect, it, vi } from 'vitest';
 
 import { collectQueues, ManifestError } from './declarations.js';
@@ -11,7 +12,7 @@ describe('declared queues', () => {
   it('writes out every option, with 7 days of retention, and puts dead letter queues first', () => {
     const queues = collectQueues([
       {
-        id: 'moderation',
+        id: 'moderation', data: NO_MEMBER_DATA,
         queues: [{ name: 'moderation.expire', options: { deadLetter: 'moderation.dead' } }, { name: 'moderation.dead' }],
       },
     ]);
@@ -31,19 +32,19 @@ describe('declared queues', () => {
     ['a dead letter queue of another module', { deadLetter: 'other.dead' }],
     ['itself as dead letter queue', { deadLetter: 'sample.work' }],
   ])('stops on %s', (_, options) => {
-    const manifest = { id: 'sample', queues: [{ name: 'sample.work', options: options as object }] };
+    const manifest = { id: 'sample', data: NO_MEMBER_DATA, queues: [{ name: 'sample.work', options: options as object }] };
 
     expect(() => collectQueues([manifest])).toThrow(ManifestError);
   });
 
   it.each([
-    ['a queue of another namespace', [{ id: 'sample', queues: [{ name: 'other.work' }] }]],
-    ['a module id used twice', [{ id: 'sample' }, { id: 'sample' }]],
+    ['a queue of another namespace', [{ id: 'sample', data: NO_MEMBER_DATA, queues: [{ name: 'other.work' }] }]],
+    ['a module id used twice', [{ id: 'sample', data: NO_MEMBER_DATA }, { id: 'sample', data: NO_MEMBER_DATA }]],
     [
       'a cycle of dead letter queues',
       [
         {
-          id: 'a',
+          id: 'a', data: NO_MEMBER_DATA,
           queues: [
             { name: 'a.one', options: { deadLetter: 'a.two' } },
             { name: 'a.two', options: { deadLetter: 'a.one' } },
@@ -59,7 +60,7 @@ describe('declared queues', () => {
 describe('a refused manifest', () => {
   const refusal = (queues: object[]) => {
     try {
-      collectQueues([{ id: 'sample', queues: queues as never }]);
+      collectQueues([{ id: 'sample', data: NO_MEMBER_DATA, queues: queues as never }]);
     } catch (error) {
       return error as ManifestError;
     }

@@ -29,6 +29,7 @@ export type {
   ModalHandler,
   ModalSpec,
   OptionValues,
+  ReplyFile,
   ReplyingContext,
   ReplySpec,
   SelectOption,
@@ -48,6 +49,16 @@ export type {
   ComponentDeclaration,
   ModalFieldDeclaration,
 } from './commands.js';
+export { moduleDataSchema, NO_MEMBER_DATA } from './data.js';
+export type {
+  DataClient,
+  DataContext,
+  DataField,
+  DataReport,
+  ExportSection,
+  ModuleData,
+  Person,
+} from './data.js';
 export { buildCustomId, CUSTOM_ID_VERSION, MAX_CUSTOM_ID_LENGTH, parseCustomId } from './custom-id.js';
 export type { CustomIdParts } from './custom-id.js';
 export type { ChangeNotice, LostCommand } from './alerts.js';

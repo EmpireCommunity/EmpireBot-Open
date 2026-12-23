@@ -1,6 +1,9 @@
 // Change alerts against a real PostgreSQL: the triggers write the notices, whatever role made the change, and the
 // service reads them with the rights of bot.
-import type { ModuleManifest } from '@empirecommunity/bot-contracts';
+import {
+  NO_MEMBER_DATA,
+  type ModuleManifest,
+} from '@empirecommunity/bot-contracts';
 import type { Client } from '@empirecommunity/bot-db';
 import { afterAll, beforeAll, beforeEach, describe, expect, it } from 'vitest';
 import { z } from 'zod';
@@ -23,6 +26,7 @@ const MINUTE = 60_000;
 
 const lab: ModuleManifest = {
   id: 'lab',
+  data: NO_MEMBER_DATA,
   capabilities: [
     { key: 'lab.manage', sensitive: true },
     { key: 'lab.view', sensitive: false },

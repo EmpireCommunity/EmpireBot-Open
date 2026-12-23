@@ -10,6 +10,7 @@ import {
   componentDeclarationSchema,
   permissionNames,
 } from './commands.js';
+import { type ModuleData, moduleDataSchema } from './data.js';
 import { INTENT_NAMES, type IntentName } from './intents.js';
 
 /** Longest a job may wait or be kept after it ends (docs/contracts/data.md: jobs, 7 days). */
@@ -155,6 +156,8 @@ export const moduleManifestSchema = z
     settings: settingsDeclarationSchema.optional(),
     /** Who sees /<module> by default. It only hides the command: the runtime check is the one that counts. */
     defaultMemberPermissions: permissionNames.optional(),
+    /** Mandatory: a module that holds nothing about people says so. */
+    data: moduleDataSchema,
   })
   .superRefine((manifest, context) => {
     const checks = [queueIssues, keyIssues, treeIssues, referenceIssues, settingsIssues];
@@ -181,4 +184,5 @@ export interface ModuleManifest {
   readonly botPermissions?: readonly string[];
   readonly settings?: SettingsDeclaration;
   readonly defaultMemberPermissions?: readonly string[];
+  readonly data: ModuleData;
 }

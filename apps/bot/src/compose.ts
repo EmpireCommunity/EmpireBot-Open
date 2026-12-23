@@ -8,8 +8,11 @@ import {
   createBlockService,
   createConfigurationService,
   createCooldownService,
+  createDataService,
   createPermissionService,
   createPreferenceService,
+  type DataService,
+  type DataServiceOptions,
   type Logger,
 } from '@empirecommunity/bot-core';
 import type { Pool } from '@empirecommunity/bot-db';
@@ -23,8 +26,15 @@ export function composeBot(options: {
   readonly alerts: AlertVolume & { readonly sender: AlertSender; readonly now?: () => number };
   /** The core's and those of every installed module. */
   readonly manifests: readonly ModuleManifest[];
+  /** What "my data" needs beyond the database. */
+  readonly memberData: Pick<DataServiceOptions, 'pseudonymKey' | 'tombstoneDays' | 'enqueueErase' | 'now'>;
   readonly logger: Logger;
-}): { readonly ports: GatewayPorts; readonly services: CoreServices; readonly alerts: AlertService } {
+}): {
+  readonly ports: GatewayPorts;
+  readonly services: CoreServices;
+  readonly alerts: AlertService;
+  readonly data: DataService;
+} {
   const { pool, manifests, logger } = options;
   const { authorize } = options.authorizer;
   const blocks = createBlockService({ pool, authorize });
@@ -33,8 +43,10 @@ export function composeBot(options: {
   const preferences = createPreferenceService({ pool, logger });
   const permissions = createPermissionService({ pool, authorizer: options.authorizer, manifests });
   const alerts = createAlertService({ pool, authorize, manifests, logger, ...options.alerts });
+  const data = createDataService({ pool, manifests, logger, ...options.memberData });
   return {
     alerts,
+    data,
     ports: {
       authorize,
       isBlocked: blocks.isBlocked,
@@ -42,6 +54,6 @@ export function composeBot(options: {
       checkCooldown: cooldowns.check,
       resolveLocale: preferences.resolveLocale,
     },
-    services: { preferences, permissions, configuration, blocks, alerts },
+    services: { preferences, permissions, configuration, blocks, alerts, data },
   };
 }

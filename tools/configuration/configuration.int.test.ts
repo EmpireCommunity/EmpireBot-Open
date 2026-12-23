@@ -247,6 +247,7 @@ beforeAll(async () => {
     authorizer,
     manifests,
     logger,
+    memberData: { pseudonymKey: new Secret('synthetic-key'.repeat(3)), tombstoneDays: 45, enqueueErase: async () => undefined },
     alerts: {
       threshold: 3,
       windowMinutes: 10,

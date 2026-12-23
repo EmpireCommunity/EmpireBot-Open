@@ -22,6 +22,10 @@ export type {
   StaffSecurity,
   WebConfig,
 } from './config/load.js';
+export { createDataService } from './data/service.js';
+export type { DataService, DataServiceOptions, ExportOutcome } from './data/service.js';
+export type { ExportFile } from './data/export-files.js';
+export { parseTombstones, TombstoneFileError, tombstoneFile } from './data/tombstones.js';
 export { healthReport, startHealthServer } from './health.js';
 export type { HealthCheck, HealthServer } from './health.js';
 export { createLogger, errorSummary } from './logger.js';

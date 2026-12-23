@@ -55,9 +55,17 @@ export interface MessageSpec {
   readonly gender?: Gender | null;
 }
 
+/** A file the bot made, sent with a reply. */
+export interface ReplyFile {
+  readonly name: string;
+  readonly content: string;
+}
+
 export interface ReplySpec extends MessageSpec {
   /** Visible to the channel, in the language of the server. Ephemeral when absent. */
   readonly public?: boolean;
+  /** Only in an ephemeral reply. */
+  readonly files?: readonly ReplyFile[];
 }
 
 export interface ModalSpec {

@@ -23,8 +23,8 @@ const database = {
   DATABASE_USER: 'empirebot_bot',
   DATABASE_PASSWORD: 'synthetic-db-password',
 };
-const bot = { ...database, DISCORD_BOT_TOKEN: 'synthetic-token', PSEUDONYM_KEY: 'synthetic-pseudonym' };
-const web = { ...database, DISCORD_CLIENT_SECRET: 'synthetic-client', SESSION_KEY: 'synthetic-session' };
+const bot = { ...database, DISCORD_BOT_TOKEN: 'synthetic-token', PSEUDONYM_KEY: 'synthetic-pseudonym'.padEnd(32, '-') };
+const web = { ...database, DISCORD_CLIENT_SECRET: 'synthetic-client', SESSION_KEY: 'synthetic-session'.padEnd(32, '-') };
 const values = [...Object.values(bot), ...Object.values(web)].filter((value) => value.startsWith('synthetic'));
 
 function without(env: Record<string, string>, name: string): Record<string, string> {
@@ -158,6 +158,27 @@ describe('configuration', () => {
     expect(keys(failure(() => loadMigrateConfig({ ...database, DATABASE_HOST: '' })))).toEqual(['DATABASE_HOST']);
   });
 
+  it.each([
+    ['PSEUDONYM_KEY', () => loadBotConfig({ ...bot, PSEUDONYM_KEY: 'k'.repeat(31) })],
+    ['SESSION_KEY', () => loadWebConfig({ ...web, SESSION_KEY: 'k'.repeat(31) })],
+  ])('refuses a %s shorter than 32 characters', (key, load) => {
+    expect(keys(failure(load))).toEqual([key]);
+  });
+
+  it.each([
+    [undefined, 45],
+    ['1', 1],
+    ['400', 400],
+  ])('reads how long tombstones are kept: %s', (value, days) => {
+    expect(loadBotConfig({ ...bot, TOMBSTONE_RETENTION_DAYS: value }).tombstoneDays).toBe(days);
+  });
+
+  it.each(['0', '-1', '45d', '3651'])('refuses a tombstone retention of %s days', (value) => {
+    const refused = failure(() => loadBotConfig({ ...bot, TOMBSTONE_RETENTION_DAYS: value }));
+
+    expect(keys(refused)).toEqual(['TOMBSTONE_RETENTION_DAYS']);
+  });
+
   it('refuses a secret given both ways', () => {
     const env = { ...bot, PSEUDONYM_KEY_FILE: secretFile('key', 'from-file') };
 
@@ -190,7 +211,7 @@ describe('configuration', () => {
   it.each([
     ['web', () => loadWebConfig({ ...web, DISCORD_BOT_TOKEN: 'synthetic-token' }), 'DISCORD_BOT_TOKEN'],
     ['web', () => loadWebConfig({ ...web, PSEUDONYM_KEY_FILE: '/x' }), 'PSEUDONYM_KEY_FILE'],
-    ['bot', () => loadBotConfig({ ...bot, SESSION_KEY: 'synthetic-session' }), 'SESSION_KEY'],
+    ['bot', () => loadBotConfig({ ...bot, SESSION_KEY: 'synthetic-session'.padEnd(32, '-') }), 'SESSION_KEY'],
     ['bot', () => loadBotConfig({ ...bot, DISCORD_CLIENT_SECRET_FILE: '/x' }), 'DISCORD_CLIENT_SECRET_FILE'],
     ['migrate', () => loadMigrateConfig({ ...database, DISCORD_BOT_TOKEN_FILE: '/x' }), 'DISCORD_BOT_TOKEN_FILE'],
   ])('stops %s when it is given a secret it must never have (%#)', (_, load, key) => {

@@ -169,6 +169,7 @@ beforeAll(async () => {
       manifests: [coreManifest, labManifest],
       logger,
       alerts: { threshold: 10, windowMinutes: 10, sender: { send: async () => undefined } },
+      memberData: { pseudonymKey: new Secret('synthetic-key'.repeat(3)), tombstoneDays: 45, enqueueErase: async () => undefined },
     }),
     logger,
     token: new Secret('synthetic-token'),

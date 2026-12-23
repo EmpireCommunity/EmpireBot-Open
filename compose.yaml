@@ -106,6 +106,8 @@ services:
       DISCORD_BOT_TOKEN_FILE: /run/secrets/discord_bot_token
       PSEUDONYM_KEY_FILE: /run/secrets/pseudonym_key
       HEALTH_PORT: '8081'
+      # How long deletions are remembered, in days: longer than the oldest backup that can be restored.
+      TOMBSTONE_RETENTION_DAYS: ${TOMBSTONE_RETENTION_DAYS:-45}
       # Optional: server ids separated by commas. The bot leaves every other server. Empty means no list.
       ALLOWED_GUILD_IDS: ${ALLOWED_GUILD_IDS:-}
       # Sensitive configuration changes in one server before the alerts become one summary, and in how long.

@@ -1,4 +1,4 @@
-import type { MessageSpec, ModalSpec, ReplySpec } from '@empirecommunity/bot-contracts';
+import type { MessageSpec, ModalSpec, ReplyFile, ReplySpec } from '@empirecommunity/bot-contracts';
 import type { Locales } from '@empirecommunity/bot-core';
 import { MessageFlags, type RepliableInteraction } from 'discord.js';
 
@@ -13,6 +13,9 @@ export const NO_MENTIONS = { parse: [], repliedUser: false } as const;
 
 // The bot sends no embeds of its own, so a preview could only come from a link in someone's text.
 const NO_PREVIEW = { flags: MessageFlags.SuppressEmbeds as const };
+
+const attached = (file: ReplyFile | undefined) =>
+  file && { files: [{ name: file.name, attachment: Buffer.from(file.content, 'utf8') }] };
 
 const flagsFor = (isPublic: boolean) => (isPublic ? {} : { flags: MessageFlags.Ephemeral as const });
 
@@ -47,8 +50,8 @@ export function createResponder(
     return { locale: isPublic ? guild : member, gender };
   };
 
-  const send = async (content: string, components: object[], isPublic: boolean) => {
-    const message = { content, components: components as never[], allowedMentions: NO_MENTIONS };
+  const send = async (content: string, components: object[], isPublic: boolean, file?: ReplyFile) => {
+    const message = { content, components: components as never[], allowedMentions: NO_MENTIONS, ...attached(file) };
     if (!interaction.deferred && !interaction.replied) {
       await interaction.reply({ ...message, ...messageFlags(isPublic) });
     } else if (!sent && deferred !== 'update') {
@@ -78,8 +81,14 @@ export function createResponder(
       if (fixed && !sent && isPublic !== (deferred === 'public')) {
         throw new Error('the reply does not match the visibility the declaration deferred with');
       }
+      const [first, ...rest] = spec.files ?? [];
+      if (isPublic && first) throw new Error('a file goes only in a reply that one person reads');
       const { content, components } = renderer.message(spec, voice(isPublic));
-      await send(content, components, isPublic);
+      await send(content, components, isPublic, first);
+      // One file in each message, so that no request grows past what Discord takes.
+      for (const file of rest) {
+        await interaction.followUp({ allowedMentions: NO_MENTIONS, ...attached(file), ...messageFlags(false) });
+      }
     },
 
     async update(spec) {

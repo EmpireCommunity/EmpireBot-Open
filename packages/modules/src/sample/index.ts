@@ -1,6 +1,11 @@
 import type { ModuleManifest } from '@empirecommunity/bot-contracts';
 
-/** The sample module: one public command with a button, to exercise the interaction pipeline. */
+import { sampleData } from './data.js';
+
+/**
+ * The sample module: one public command with a button and a table with member data, to exercise the interaction
+ * pipeline and the member data flow.
+ */
 export const sampleManifest = {
   id: 'sample',
   commands: [
@@ -12,4 +17,5 @@ export const sampleManifest = {
     },
   ],
   components: [{ action: 'again', type: 'button', public: true, command: 'sample.hello' }],
+  data: sampleData,
 } as const satisfies ModuleManifest;

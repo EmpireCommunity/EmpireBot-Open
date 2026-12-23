@@ -1,0 +1,227 @@
+import { createHmac, randomBytes } from 'node:crypto';
+
+import type { DataContext, ModuleData, ModuleManifest, Person } from '@empirecommunity/bot-contracts';
+import {
+  closeExportRequest,
+  completeEraseRequest,
+  confirmEraseRequest,
+  loadDueServers,
+  loadPendingErase,
+  loadPendingEraseIds,
+  loadTombstones,
+  lockDueServer,
+  openEraseRequest,
+  openExportRequest,
+  type Pool,
+  purgeByAge,
+  saveTombstone,
+  type Tombstone,
+  transaction,
+} from '@empirecommunity/bot-db';
+
+import { errorSummary, type Logger } from '../logger.js';
+import type { Secret } from '../secret.js';
+import { type ExportFile, exportFiles } from './export-files.js';
+
+/**
+ * A member's own data: export, erase, the retention purge and the tombstones (docs/contracts/data.md). Every installed
+ * module takes part, enabled or not, and the core goes last. Nothing here logs whose data it was or what it held.
+ */
+
+export type ExportOutcome =
+  | { readonly ok: true; readonly requestId: string; readonly files: readonly ExportFile[] }
+  | { readonly ok: false; readonly retryAfterSeconds: number };
+
+export interface DataService {
+  /** Once per hour and member. The caller says afterwards whether the files reached them. */
+  export(person: Person, maxFileBytes: number): Promise<ExportOutcome>;
+  exportDelivered(requestId: string, delivered: boolean): Promise<void>;
+  /** Records the request and answers its id; nothing is deleted before it is confirmed. */
+  requestErase(person: Person): Promise<string>;
+  /** False unless this member asked, in this server, less than 5 minutes ago and not yet confirmed. */
+  confirmErase(person: Person, requestId: string): Promise<boolean>;
+  /** The job of a confirmed request. Throws when a module fails, so that the request stays open and is retried. */
+  runErase(requestId: string): Promise<void>;
+  /** Queues again every confirmed request that has not run. */
+  resumeErases(): Promise<void>;
+  /** The daily job. Every part runs whatever the others do; throws at the end when one failed. */
+  purge(): Promise<void>;
+  tombstones(): Promise<Tombstone[]>;
+  /** Runs the erase of each entry again, on a restored database. */
+  applyTombstones(tombstones: readonly Tombstone[]): Promise<void>;
+}
+
+export interface DataServiceOptions {
+  readonly pool: Pool;
+  /** The core's and those of every installed module. */
+  readonly manifests: readonly ModuleManifest[];
+  readonly pseudonymKey: Secret;
+  /** How long a tombstone is kept. */
+  readonly tombstoneDays: number;
+  /** Queues the job that runs a confirmed request. */
+  readonly enqueueErase: (requestId: string) => Promise<void>;
+  readonly logger: Logger;
+  readonly now?: () => Date;
+}
+
+interface Installed {
+  readonly moduleId: string;
+  readonly data: ModuleData;
+}
+
+interface Runner {
+  readonly options: DataServiceOptions;
+  readonly context: DataContext;
+  readonly modules: readonly Installed[];
+  readonly core: Installed;
+  readonly now: () => Date;
+}
+
+function runnerOf(options: DataServiceOptions): Runner {
+  const { pool, manifests, pseudonymKey, now = () => new Date() } = options;
+  const installed = manifests.map(({ id, data }) => ({ moduleId: id, data }));
+  const core = installed.find(({ moduleId }) => moduleId === 'core');
+  if (!core) throw new Error('the manifest of the core is missing');
+  const context: DataContext = {
+    db: pool,
+    pseudonymOf: ({ guildId, userId }) =>
+      `p:${createHmac('sha256', pseudonymKey.reveal()).update(`${guildId}:${userId}`).digest('hex')}`,
+  };
+  return { options, context, modules: installed.filter((one) => one !== core), core, now };
+}
+
+// One transaction per module, the core last: a failure leaves the request open and what was done stays done.
+async function erasePerson(runner: Runner, person: Person, after: (tx: Parameters<ModuleData['erase']>[2]) => Promise<void>) {
+  const { pool } = runner.options;
+  for (const { data } of runner.modules) {
+    await transaction(pool, (tx) => data.erase(runner.context, person, tx));
+  }
+  await transaction(pool, async (tx) => {
+    await runner.core.data.erase(runner.context, person, tx);
+    await after(tx);
+  });
+}
+
+async function exportPerson(runner: Runner, person: Person, maxFileBytes: number): Promise<ExportOutcome> {
+  const { pool, logger } = runner.options;
+  const requestId = randomBytes(16).toString('base64url');
+  const wait = await openExportRequest(pool, person, requestId);
+  if (wait !== null) return { ok: false, retryAfterSeconds: wait };
+  try {
+    const exported = [];
+    for (const { moduleId, data } of [runner.core, ...runner.modules]) {
+      exported.push({ moduleId, sections: await data.export(runner.context, person) });
+    }
+    const files = exportFiles(person, exported, runner.now(), maxFileBytes);
+    const bytes = files.reduce((total, { content }) => total + Buffer.byteLength(content), 0);
+    logger.info('data.exported', { requestId, files: files.length, bytes });
+    return { ok: true, requestId, files };
+  } catch (error) {
+    await closeExportRequest(pool, requestId, false);
+    throw error;
+  }
+}
+
+async function purgeModules(runner: Runner, at: Date, failed: (part: string, error: unknown) => void) {
+  const { pool } = runner.options;
+  let complete = true;
+  for (const { moduleId, data } of runner.modules) {
+    try {
+      await transaction(pool, (tx) => data.purge(runner.context, at, tx));
+    } catch (error) {
+      complete = false;
+      failed(moduleId, error);
+    }
+  }
+  // The core removes the members the others find their rows by: not before every module has run.
+  if (!complete) return;
+  try {
+    await transaction(pool, (tx) => runner.core.data.purge(runner.context, at, tx));
+  } catch (error) {
+    failed('core', error);
+  }
+}
+
+// One transaction for a whole server, with its row locked: everything of it goes, or nothing does.
+async function purgeServer(runner: Runner, guildId: string, at: Date): Promise<boolean> {
+  return transaction(runner.options.pool, async (tx) => {
+    if (!(await lockDueServer(tx, guildId, at))) return false;
+    for (const { data } of [...runner.modules, runner.core]) await data.eraseGuild(runner.context, guildId, tx);
+    return true;
+  });
+}
+
+async function purgeAll(runner: Runner): Promise<void> {
+  const { pool, logger, tombstoneDays } = runner.options;
+  const at = runner.now();
+  let failure: unknown;
+  const failed = (part: string, error: unknown, guildId?: string) => {
+    failure ??= error;
+    logger.error('data.purge_failed', { part, ...(guildId && { guildId }), ...errorSummary(error) });
+  };
+  await purgeModules(runner, at, failed);
+  try {
+    await transaction(pool, (tx) => purgeByAge(tx, at, tombstoneDays));
+  } catch (error) {
+    failed('retention', error);
+  }
+  for (const guildId of await loadDueServers(pool, at)) {
+    try {
+      if (await purgeServer(runner, guildId, at)) logger.info('data.server_purged', { guildId });
+    } catch (error) {
+      failed('server', error, guildId);
+    }
+  }
+  if (failure !== undefined) throw failure;
+}
+
+export function createDataService(options: DataServiceOptions): DataService {
+  const runner = runnerOf(options);
+  const { pool, logger, enqueueErase } = options;
+
+  // A request that could not be queued stays pending: the next start and the daily purge queue it.
+  const enqueue = async (requestId: string) => {
+    try {
+      await enqueueErase(requestId);
+    } catch (error) {
+      logger.error('data.erase_not_queued', { requestId, ...errorSummary(error) });
+    }
+  };
+  const resumeErases = async () => {
+    for (const requestId of await loadPendingEraseIds(pool)) await enqueue(requestId);
+  };
+
+  return {
+    export: (person, maxFileBytes) => exportPerson(runner, person, maxFileBytes),
+    exportDelivered: (requestId, delivered) => closeExportRequest(pool, requestId, delivered),
+    async requestErase(person) {
+      const requestId = randomBytes(16).toString('base64url');
+      await openEraseRequest(pool, person, requestId);
+      return requestId;
+    },
+    async confirmErase(person, requestId) {
+      if (!(await confirmEraseRequest(pool, person, requestId))) return false;
+      await enqueue(requestId);
+      return true;
+    },
+    async runErase(requestId) {
+      const person = await loadPendingErase(pool, requestId);
+      if (!person) return;
+      await erasePerson(runner, person, (tx) => completeEraseRequest(tx, requestId));
+      logger.info('data.erased', { requestId });
+    },
+    resumeErases,
+    async purge() {
+      // First, so that a failing purge never leaves a confirmed deletion waiting.
+      await resumeErases();
+      await purgeAll(runner);
+    },
+    tombstones: () => loadTombstones(pool),
+    async applyTombstones(tombstones) {
+      for (const tombstone of tombstones) {
+        await erasePerson(runner, tombstone, (tx) => saveTombstone(tx, tombstone));
+      }
+      logger.info('data.tombstones_applied', { count: tombstones.length });
+    },
+  };
+}
