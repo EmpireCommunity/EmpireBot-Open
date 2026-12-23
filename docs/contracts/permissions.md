@@ -155,7 +155,10 @@ Who may add, change or remove an entry (each one is authorized; an entry sent ba
 - Rows that only override a cooldown follow the same table.
 - An entry whose role or channel no longer exists can be removed, never added or changed. No position is compared, but
   the capability column still applies: removing the last `allow` rule widens the command.
-- An entry of a command or capability that no installed manifest declares can only be removed.
+- An entry of a command or capability that no installed manifest declares can only be removed. Removing a grant still
+  needs the capability. Removing a rule of such a command needs only `core.permissions.manage` and, for a role rule, the
+  position: this is accepted, although the command is less restricted if its module returns, because a rule never gives
+  a capability.
 - A rule for a command that accepts none ([member data and preferences](#command-rules)) is refused.
 
 ## Hierarchy (actions on a member or a role)

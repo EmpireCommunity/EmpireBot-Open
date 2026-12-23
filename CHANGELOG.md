@@ -28,6 +28,8 @@ All notable changes to this project are documented here. The format follows
   gives, takes or restricts what they do not hold or a role not below their own.
 - Module manifests take `botPermissions` and `settings`, checked at boot.
 - Migration 0004: the permission revision of a server only grows by one.
+- A refused change of grants or command rules is recorded with the role or channel, and the capability or command, that
+  was attempted. A panel actor's roles come from the mirror only.
 - Permission check (`createAuthorizer` in `bot-core`), used by `bot` for every interaction: capabilities granted to
   roles, command rules by role, channel, thread and category, hierarchy between actor, target and bot, what a role
   carries when it is given, and a two-factor verification of the last 30 days for sensitive capabilities. It reads the

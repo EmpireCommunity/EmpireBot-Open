@@ -56,8 +56,11 @@ arrive with their first producer ([jobs.md](jobs.md)).
 - A module is **off** in a server until staff turn it on. The core is always on.
 - Settings are read as: stored data, upgraded to the current version, validated. Stored data that does not validate
   fails that module's operation and shows in the diagnostics; it is never replaced by defaults.
+  For the language of replies only, core settings that do not validate are ignored and logged, and the language falls
+  back to Discord's: failing would silence the server. The stored row is not changed.
 - Switches, settings and language are written by one service, with the actor's audit row in the same transaction and
   the expected `revision` where the table has one.
+  The server language is the exception: a single choice that replaces what is stored (`PUT /locale` sends no revision).
 - `settings.capability` is mandatory and is one of the module's own capabilities: it reads and writes the settings, in
   Discord and in the panel. It is `sensitive` when the settings decide who is punished or receives a role. The core's
   settings (server language) use `core.modules.manage`.
@@ -90,7 +93,8 @@ manifest exactly. A handler gets a narrow context and never a library object or 
 `locales: { member, guild }` and what was sent. It answers with i18n keys. Replies are **ephemeral unless asked
 otherwise**; a public one uses the server language, and its visibility must match a declared `defer`. Parameters are
 escaped by the context. Buttons are `{ action, shortId, labelKey, style }`: the context builds the `custom_id` with
-the id of the handler's own module.
+the id of the handler's own module. A reply uses the gender of the member who is answered, public ones included; a
+message about someone else sets `gender` (`null` for neutral).
 
 ## Folder layout (enforced by lint)
 
