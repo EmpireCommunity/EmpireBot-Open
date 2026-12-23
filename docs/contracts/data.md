@@ -89,6 +89,10 @@ this in its privacy policy.
 
 **Purge** is one scheduled job a day, running every `purge` hook; expired blocks are removed by it.
 
+A member is purged when `left_at` plus the **current** grace is past: no purge date is stored for a member, so a change
+of `MEMBER_GRACE_DAYS` also reaches members who already left. A removed server differs: its date is fixed at departure
+([runtime.md](runtime.md#server-departure-dates)).
+
 **Leaving a server:** data is purged after the grace period (default 30 days, host configuration
 `MEMBER_GRACE_DAYS`, [kept in the database](runtime.md#server-departure-dates)), except the case history and an active
 block. **Bot removed:** after the same period **all data of the server is deleted, `audit_event` and case history
@@ -100,6 +104,10 @@ the database would be lost by restoring an older backup, so the operator exports
 them longer than that period, and the restore procedure reapplies them before the bot starts. A one-shot run of the
 `bot` configuration does both: `export` writes the tombstones (ids, scope, time) to a file, `apply` reads that file and
 runs the erase hooks for each entry. The file holds ids of people and is protected like a backup.
+
+**Only an explicit erase writes a tombstone**; what the retention purge removed is not replayed. Restoring a backup can
+therefore bring such data back. The bot sees the departure again and purges it after at most one more grace period, which
+a host counts in the period its privacy policy states.
 
 ## Sensitive surfaces (T-23)
 

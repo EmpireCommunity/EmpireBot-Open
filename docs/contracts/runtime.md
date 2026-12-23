@@ -93,7 +93,7 @@ Created by whoever operates the database (a Compose init script when self-hostin
 
 | Table group ([data.md](data.md)) | `bot` | `web` |
 |---|---|---|
-| Discord mirror (`guild`, roles, channels, members, staff names, sync state) | read, write | read |
+| Discord mirror (`guild`, roles, channels, members, staff names, sync state) | read, write; **no delete on `guild`** ([`purge_audit`](#audit-functions) removes it) | read |
 | Settings (language included), module switches, grants, command rules | read, write | read, write |
 | `staff_verification` | read, delete | read, write |
 | Panel sessions and OAuth flows | delete, read of user and expiry (erase, purge) | read, write |
@@ -115,9 +115,15 @@ server's data; `web` cannot.
 | Function | Does | Refuses |
 |---|---|---|
 | `pseudonymize_audit(guild, user, pseudonym)` | replaces the user's id in `actor_id` (actor kind `member` or `panel`) and in `target_id` (target kind `member`) of that server; returns the count | a null argument; a pseudonym that is not `p:` and 64 hex digits |
-| `purge_audit(guild)` | with `null`, removes rows older than 1 year by the database clock (no cutoff is passed in); with a server, removes every row of it | a server with no `guild` row, with `left_at` null, or with `purge_after` still ahead of the database clock |
+| `purge_audit(guild)` | with `null`, removes audit rows older than 1 year by the database clock (no cutoff is passed in); with a server, removes its audit rows, its change notices and its `guild` row | a server with no `guild` row, with `left_at` null, or with `purge_after` still ahead of the database clock; a server that any other table of the application schema still names, tombstones aside |
 
-The application computes the pseudonym and passes the result: **the pseudonym key never reaches the database**.
+`pseudonymize_audit` also clears `reason` on every row it rewrites: reasons of blocks and refusals are text about the
+person or written by them. The application computes the pseudonym and passes the result: **the pseudonym key never
+reaches the database**.
+
+`purge_audit(guild)` runs in the caller's transaction, after the caller has removed every other row of the server: a row
+left behind, such as one of a module whose erase hook did not run, fails the whole purge instead of being lost by a
+cascade. `bot` has no `DELETE` on `guild`, so a server row goes only this way, and never before its grace has passed.
 
 ### Server departure dates
 
@@ -151,8 +157,8 @@ writes in the same transaction.
   refuses a direct insert of one, so that no application role forges a record.
 - The key of a recorded row never changes: an update that moves it is refused. A service writes an upsert, or a delete
   and an insert.
-- When a whole server is deleted, its audit rows and notices are removed last, just before the server's own row, which
-  `purge_audit` reads.
+- When a whole server is deleted, its audit rows and notices are removed last, together with the server's own row, by
+  [`purge_audit`](#audit-functions): deleting the recorded rows before it writes records of their own.
 
 ## Gateway connection
 
