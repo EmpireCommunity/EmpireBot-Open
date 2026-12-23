@@ -134,8 +134,9 @@ switches, settings keys a module declares sensitive, and a change of the alert c
   never a panel or server setting), the `bot` posts **one summary per window** instead of one message per change: each
   distinct capability, module and settings key once, with its count and the database role, and "see the audit log". The
   same limit applies to the direct messages to the owner.
-- A notice is deleted once it is in a posted message, and at the latest after 7 days, once the `bot` has tried to post
-  it: what is dropped unannounced is counted in the log. Notices wait while the bot is offline.
+- A notice is deleted once it is in a posted message. One older than 7 days is deleted at a failed attempt to post it,
+  never before one, so it can outlast 7 days; of a server the bot left, without an attempt. What is dropped unannounced
+  is counted in the log. Notices wait while the bot is offline.
 
 ## Results
 
