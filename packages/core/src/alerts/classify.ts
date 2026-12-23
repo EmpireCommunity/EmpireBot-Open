@@ -41,9 +41,15 @@ const CHANGES: ReadonlyMap<string, string> = new Map([
   ['delete', 'removed'],
 ]);
 
-function settingLine({ key, names }: WaitingNotice, by: string): AlertLine {
+function settingLine({ key, names, operation }: WaitingNotice, by: string): AlertLine {
   const module = identifier(key['moduleId']);
   const changed = Array.isArray(key['changedKeys']) ? key['changedKeys'].map(identifier) : [];
+  // Counted under the module itself: the whole row was written or removed, or its schema version changed.
+  const whole = operation !== 'update' && (names === null || names.includes(module));
+  if (whole || key['versionChanged'] === true) {
+    const keys = changed.length === 0 ? '-' : listed(changed, 10);
+    return { key: `core.alerts.settingSchema.${CHANGES.get(operation) ?? 'changed'}`, params: { module, keys, by } };
+  }
   if (changed.length === 0) return { key: 'core.alerts.settingVersion', params: { module, by } };
   // Of a declared module the announced keys; of one nobody declares, all of them.
   const shown = names?.map((name) => identifier(name.slice(module.length + 1))) ?? changed;

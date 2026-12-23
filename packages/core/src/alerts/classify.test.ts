@@ -53,6 +53,8 @@ describe('the line of a change', () => {
     expect(lineOf(many).params?.['keys']).toMatch(/k9, \+15$/);
 
     const none = notice('guild_setting', { moduleId: 'lab', changedKeys: [] }, ['lab']);
+    const upgraded = notice('guild_setting', { moduleId: 'lab', changedKeys: ['color'], versionChanged: true }, ['lab']);
+    expect(lineOf(upgraded)).toMatchObject({ key: 'core.alerts.settingSchema.changed', params: { keys: 'color' } });
     expect(lineOf(none).key).toBe('core.alerts.settingVersion');
   });
 

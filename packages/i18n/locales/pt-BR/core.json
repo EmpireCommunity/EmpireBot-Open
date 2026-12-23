@@ -170,7 +170,12 @@
     "summaryUnknown": "Nomes que nada declara: {{times}} (por {{by}})",
     "ownerUnreachable": "Removido, mas não consegui mandar mensagem direta ao dono do servidor: os avisos não têm para onde ir.",
     "server": "Sobre o servidor de ID {{server}}:",
-    "settingVersion": "Configurações regravadas sem mudança de chaves: módulo {{module}}, por {{by}}."
+    "settingVersion": "Configurações regravadas sem mudança de chaves: módulo {{module}}, por {{by}}.",
+    "settingSchema": {
+      "added": "Configurações criadas: módulo {{module}}, chaves {{keys}}, por {{by}}.",
+      "changed": "Versão do formato das configurações alterada: módulo {{module}}, chaves {{keys}}, por {{by}}.",
+      "removed": "Configurações removidas: módulo {{module}}, chaves {{keys}}, por {{by}}."
+    }
   },
   "block": {
     "done": "Membro de ID {{member}} bloqueado."

@@ -175,6 +175,30 @@ describe('a change of settings', () => {
     expect(keys()).toEqual(expected);
     expect(await notices()).toBe(0);
   });
+
+  it.each(['empirebot_web', 'empirebot_bot'] as const)(
+    'of the schema version with a key nobody announces, written by %s',
+    async (role) => {
+      await stored();
+      await query(`UPDATE empirebot.guild_setting SET schema_version = 9, data = '{"color": "red"}'`, [], role);
+
+      await alerts.deliver();
+
+      expect(sent.flatMap(({ lines }) => lines)).toMatchObject([
+        { key: 'core.alerts.settingSchema.changed', params: { module: 'lab', keys: 'color' } },
+      ]);
+    },
+  );
+
+  it('of a row removed and written again by web, whatever it holds', async () => {
+    await stored();
+    await web('DELETE FROM empirebot.guild_setting');
+    await web(`INSERT INTO empirebot.guild_setting (guild_id, module_id, schema_version, data) VALUES (1, 'lab', 9, '{}')`);
+
+    await alerts.deliver();
+
+    expect(keys()).toEqual(['core.alerts.settingSchema.removed', 'core.alerts.settingSchema.added']);
+  });
 });
 
 describe('a flood', () => {

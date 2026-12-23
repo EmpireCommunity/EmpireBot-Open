@@ -119,7 +119,10 @@ export interface CountedNotices {
   readonly groups: readonly NoticeCount[];
 }
 
-/** Whose notices, by what rule. A change by any role but `botRole` counts even when no setting key changed. */
+/**
+ * Whose notices, by what rule. A changed schema version of a setting counts whatever else changed, and so does, from
+ * any role but `botRole`, a setting created or removed, or rewritten without a change of keys.
+ */
 export interface NoticeScope {
   readonly guildId: string;
   readonly declared: DeclaredNames;
@@ -143,12 +146,14 @@ const JUDGED = `
    CROSS JOIN LATERAL (
      SELECT CASE
        WHEN d.declared IS NULL OR n.table_name <> 'guild_setting' THEN d.declared
-       -- A rewrite that changed no key: the schema version alone decides how the rest is read.
-       WHEN n.operation = 'update' AND (n.key -> 'changedKeys') = '[]'::jsonb AND n.db_role <> $4
-         THEN jsonb_build_array(n.key ->> 'moduleId')
        ELSE (SELECT coalesce(jsonb_agg((n.key ->> 'moduleId') || '.' || a.name), '[]'::jsonb)
                FROM jsonb_array_elements_text(d.declared) AS a (name)
               WHERE (n.key -> 'changedKeys') ? a.name)
+         -- The module itself, when the schema version may have changed: it alone decides how the rest is read. A row
+         -- deleted and written again can change it, and the notice of neither half can tell.
+         || CASE WHEN n.key -> 'versionChanged' = 'true'::jsonb
+                   OR (n.db_role <> $4 AND (n.operation <> 'update' OR (n.key -> 'changedKeys') = '[]'::jsonb))
+                 THEN jsonb_build_array(n.key ->> 'moduleId') ELSE '[]'::jsonb END
      END AS names
    ) j
    WHERE n.guild_id = $1 AND n.id > $2`;
