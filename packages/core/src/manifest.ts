@@ -1,8 +1,25 @@
-import { type ModuleManifest, SUPPORTED_LOCALES } from '@empirecommunity/bot-contracts';
+import { type CommandDeclaration, type ModuleManifest, SUPPORTED_LOCALES } from '@empirecommunity/bot-contracts';
 import { z } from 'zod';
 
 /** What a server stores for the core: its language, when staff chose one. */
 export const coreSettingsSchema = z.object({ locale: z.enum(SUPPORTED_LOCALES).optional() });
+
+/** The choices of /bot block, in seconds; null lasts until staff unblock. */
+export const BLOCK_DURATIONS = { '1h': 3600, '1d': 86_400, '7d': 604_800, '30d': 2_592_000, permanent: null } as const;
+
+const staffCommand = <Key extends string>(key: Key, capability: string) =>
+  ({ key, capability, defer: 'ephemeral' }) as const satisfies CommandDeclaration;
+
+const member = { name: 'member', type: 'user', required: true } as const;
+
+// Every component updates the screen it is on, and obeys the rules of the command that opened it.
+const screen = (command: string, capability: string, type: 'button' | 'select', actions: readonly string[]) =>
+  actions.map((action) => ({ action, type, capability, command, defer: 'update' }) as const);
+
+const modules = ['core.modules', 'core.modules.manage'] as const;
+const language = ['core.language', 'core.modules.manage'] as const;
+const alerts = ['core.alerts', 'core.permissions.manage'] as const;
+const permissions = ['core.permissions', 'core.permissions.manage'] as const;
 
 /**
  * The core's own queues and intents are declared like those of a module. The id "core" is reserved; its slash command
@@ -11,6 +28,8 @@ export const coreSettingsSchema = z.object({ locale: z.enum(SUPPORTED_LOCALES).o
 export const coreManifest = {
   id: 'core',
   intents: ['Guilds', 'GuildMembers'],
+  // To post the change alerts in the channel staff chose.
+  botPermissions: ['ViewChannel', 'SendMessages'],
   capabilities: [
     { key: 'core.setup', sensitive: false },
     { key: 'core.modules.manage', sensitive: false },
@@ -30,6 +49,38 @@ export const coreManifest = {
         { name: 'gender', type: 'string', choices: ['female', 'male', 'none'] },
       ],
     },
+    staffCommand(...modules),
+    staffCommand(...language),
+    staffCommand(...permissions),
+    staffCommand(...alerts),
+    {
+      ...staffCommand('core.block', 'core.members.block'),
+      options: [
+        member,
+        { name: 'reason', type: 'string', required: true, maxLength: 512 },
+        { name: 'duration', type: 'string', choices: Object.keys(BLOCK_DURATIONS) },
+      ],
+    },
+    { ...staffCommand('core.unblock', 'core.members.block'), options: [member] },
+  ],
+  components: [
+    ...screen(...modules, 'select', ['module-pick']),
+    ...screen(...modules, 'button', ['module-page']),
+    ...screen(...language, 'button', ['language-set']),
+    ...screen(...alerts, 'select', ['alerts-channel']),
+    ...screen(...alerts, 'button', ['alerts-off']),
+    ...screen(...permissions, 'button', ['perm-home', 'perm-page', 'perm-open', 'perm-clean', 'perm-cooldown']),
+    ...screen(...permissions, 'select', [
+      'perm-capability',
+      'perm-command',
+      'perm-allow',
+      'perm-deny',
+      'perm-allow-channel',
+      'perm-deny-channel',
+      'perm-seconds',
+      'perm-cooldown-role',
+      'perm-cooldown-channel',
+    ]),
   ],
   settings: {
     version: 1,

@@ -52,12 +52,14 @@ function start() {
         failures.set(method, left - 1);
         if (left > 0) throw Object.assign(new Error(), { code: '57P01' });
         calls.push(typeof first === 'string' ? `${method} ${first}` : method);
+        // A removal answers with the commands it left with nothing: none here.
+        return [];
       }),
     ]),
   ) as unknown as MirrorStore;
   const requestMembers = vi.fn<(shardId: number, guildId: string, nonce: string) => void>();
   const { logger, entries } = recordingLogger();
-  const mirror = createMirror({ store, logger, signal: abort.signal, isAllowedGuild: () => true, requestMembers });
+  const mirror = createMirror({ store, logger, signal: abort.signal, isAllowedGuild: () => true, requestMembers, lost: () => undefined });
   open.push(mirror);
   const send = async (type: string, data: unknown, shardId = 0) => {
     mirror.dispatch(type, data, shardId);

@@ -25,5 +25,6 @@
   "unknown_entry": "Esse cargo, canal, comando ou capacidade não existe neste servidor.",
   "rule_not_allowed": "Esse comando não aceita regras.",
   "unknown_module": "Não existe módulo com esse nome que possa ser ligado ou desligado.",
-  "not_blocked": "Essa pessoa não está bloqueada."
+  "not_blocked": "Essa pessoa não está bloqueada.",
+  "alerts_too_often": "O canal de alertas mudou vezes demais agora há pouco. Tente de novo mais tarde."
 }

@@ -2,6 +2,8 @@ import { setTimeout as sleep } from 'node:timers/promises';
 
 import type { MirrorStore } from '@empirecommunity/bot-contracts';
 import {
+  type AlertSender,
+  type AlertService,
   ConfigError,
   coreManifest,
   errorSummary,
@@ -11,6 +13,7 @@ import {
 import type { Translator } from '@empirecommunity/bot-i18n';
 import { Client, type ClientOptions, Events, GatewayOpcodes, RESTEvents, Routes, Status } from 'discord.js';
 
+import { alertMessages, sendAlert as postAlert } from './alert-sender.js';
 import { coreBotPart, type CoreServices } from './core-commands.js';
 import { intentsOf } from './intents.js';
 import { createMirror } from './mirror.js';
@@ -30,6 +33,8 @@ export interface BotAppOptions {
   readonly ports: GatewayPorts;
   /** What the core's commands call. */
   readonly services: CoreServices;
+  /** Asked to post what waits while connected, and told what the mirror removed. */
+  readonly alerts: Pick<AlertService, 'deliver' | 'lost'>;
   readonly logger: Logger;
   readonly token: Secret;
   /** Empty means every server. */
@@ -46,6 +51,8 @@ export interface BotApp {
   isConnected(): boolean;
   /** The bot's own user id, undefined until Discord said it. */
   botUserId(): string | undefined;
+  /** Posts one alert. Rejects for a server the bot is not in, or does not serve. */
+  readonly sendAlert: AlertSender['send'];
   /**
    * Rejects when the process must end: with a ConfigError when only a change by the operator can help, and with an
    * ordinary error when it should be started again, clean. After stop() the caller exits the process.
@@ -61,6 +68,8 @@ const DRAIN_MS = 5000;
 const MAX_DELIVERED = 1000;
 /** The contract asks for one at least every 20 s. */
 export const HEARTBEAT_MS = 15_000;
+/** How often the change notices are read. */
+export const ALERT_POLL_MS = 15_000;
 /** A shard in one of these has a connection: Discord sends the servers before the library calls it ready. */
 const SENDING: ReadonlySet<Status> = new Set([Status.Ready, Status.WaitingForGuilds]);
 
@@ -137,6 +146,7 @@ export function createBotApp(options: BotAppOptions): BotApp {
     logger,
     isAllowedGuild,
     signal: stopWaiting.signal,
+    lost: (guildId, commands) => options.alerts.lost(guildId, commands),
     requestMembers(shardId, guildId, nonce) {
       const shard = client?.ws.shards.get(shardId);
       // The library drops the promise of a send: without a connection it would end the process.
@@ -146,6 +156,20 @@ export function createBotApp(options: BotAppOptions): BotApp {
     },
   });
   let heartbeat: NodeJS.Timeout | undefined;
+  let alertPoll: NodeJS.Timeout | undefined;
+  let delivering: Promise<void> = Promise.resolve();
+  const directChannels = new Map<string, string>();
+
+  const sendAlert: AlertSender['send'] = async (guildId, to, lines) => {
+    const guild = client?.guilds.cache.get(guildId);
+    if (!client || !guild || !isAllowedGuild(guildId)) throw new Error('the bot is not in that server');
+    // A channel reads the language of the server; the owner, by direct message, their own.
+    const userId = 'ownerId' in to ? to.ownerId : '0';
+    const query = { guildId, userId, userLocale: '', guildLocale: guild.preferredLocale };
+    const locales = await options.ports.resolveLocale(query);
+    const locale = 'ownerId' in to ? locales.member : locales.guild;
+    await postAlert(client.rest, to, alertMessages(translator, locale, lines), directChannels);
+  };
 
   const enforceAllowList = async (guildIds: Iterable<string>) => {
     for (const guildId of guildIds) {
@@ -220,12 +244,16 @@ export function createBotApp(options: BotAppOptions): BotApp {
 
   return {
     fatal,
+    sendAlert,
     async start() {
       logger.info('guild.allow_list', { mode: allowed.size === 0 ? 'open' : 'list', allowed: allowed.size });
       await mirror.markAllStale();
       heartbeat = setInterval(() => {
         if (isConnected()) void mirror.heartbeat();
       }, HEARTBEAT_MS).unref();
+      alertPoll = setInterval(() => {
+        if (isConnected()) delivering = options.alerts.deliver();
+      }, ALERT_POLL_MS).unref();
       for (let wait = FIRST_RETRY_MS; !stopping && !isFatal; wait = Math.min(wait * 2, MAX_RETRY_MS)) {
         try {
           await attempt();
@@ -246,8 +274,10 @@ export function createBotApp(options: BotAppOptions): BotApp {
       stopping = true;
       stopWaiting.abort();
       clearInterval(heartbeat);
+      clearInterval(alertPoll);
       client?.removeAllListeners(Events.InteractionCreate);
-      await Promise.race([Promise.all([router.idle(), mirror.stop()]), sleep(DRAIN_MS, undefined, { ref: false })]);
+      const drained = Promise.all([router.idle(), mirror.stop(), delivering]);
+      await Promise.race([drained, sleep(DRAIN_MS, undefined, { ref: false })]);
       await client?.destroy();
     },
   };

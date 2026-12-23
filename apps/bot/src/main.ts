@@ -38,7 +38,18 @@ await runProcess('bot', async () => {
     app = createBotApp({
       modules: installed,
       translator: createTranslator(readCatalogs(catalogTrees), (key) => logger.warn('i18n.missing', { key })),
-      ...composeBot({ pool, authorizer, manifests, logger }),
+      ...composeBot({
+        pool,
+        authorizer,
+        manifests,
+        logger,
+        alerts: {
+          ...config.alerts,
+          sender: {
+            send: (...alert) => app?.sendAlert(...alert) ?? Promise.reject(new Error('the bot has not started')),
+          },
+        },
+      }),
       logger,
       token: config.discordBotToken,
       allowedGuildIds: config.allowedGuildIds,

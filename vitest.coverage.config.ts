@@ -29,6 +29,10 @@ const CRITICAL = [
     'gateway/src/member-sync.ts',
     'gateway/src/limit.ts',
   ],
+  // Change alerts: what is announced, and the notices and channel they use.
+  ['core/src/alerts/*.ts', 'db/src/alerts.ts', 'gateway/src/alert-sender.ts'],
+  // The screens of /bot that change permissions, modules and alerts.
+  ['gateway/src/core-*.ts'],
   // Configuration and secrets.
   ['core/src/config/*.ts', 'core/src/secret.ts'],
   // Job data checks.
@@ -61,7 +65,10 @@ export default defineConfig({
     ],
   },
   test: {
-    include: ['packages/{contracts,core,db,gateway,i18n}/src/**/*.test.ts', 'tools/{authorization,mirror}/*.test.ts'],
+    include: [
+      'packages/{contracts,core,db,gateway,i18n}/src/**/*.test.ts',
+      'tools/{authorization,configuration,mirror}/*.test.ts',
+    ],
     fileParallelism: false,
     testTimeout: 60_000,
     hookTimeout: 60_000,

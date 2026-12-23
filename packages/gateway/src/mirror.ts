@@ -1,4 +1,10 @@
-import type { MirrorChannel, MirrorGuild, MirrorRole, MirrorStore } from '@empirecommunity/bot-contracts';
+import type {
+  LostCommand,
+  MirrorChannel,
+  MirrorGuild,
+  MirrorRole,
+  MirrorStore,
+} from '@empirecommunity/bot-contracts';
 import { errorSummary, type Logger } from '@empirecommunity/bot-core';
 import type { z } from 'zod';
 
@@ -21,6 +27,8 @@ export interface MirrorDependencies {
   /** Ends the retries: the process is stopping. */
   readonly signal: AbortSignal;
   isAllowedGuild(guildId: string): boolean;
+  /** A removal just left these commands with nothing they allow. */
+  lost(guildId: string, commands: readonly LostCommand[]): void;
   /** Sends Request Guild Members for all members; throws when it cannot. */
   requestMembers(shardId: number, guildId: string, nonce: string): void;
 }
@@ -90,6 +98,14 @@ function enqueue(context: Context, server: Server, write: (store: MirrorStore) =
     });
 }
 
+// A removal that leaves a command with nothing it allows is told at once: afterwards it cannot be told apart.
+function removal(context: Context, server: Server, write: (store: MirrorStore) => Promise<readonly LostCommand[]>) {
+  enqueue(context, server, async (store) => {
+    const lost = await write(store);
+    if (lost.length > 0) context.deps.lost(server.guildId, lost);
+  });
+}
+
 function saveAll(context: Context, server: Server): void {
   server.dirty = false;
   const guild: MirrorGuild = {
@@ -98,7 +114,7 @@ function saveAll(context: Context, server: Server): void {
     roles: [...server.roles.values()],
     channels: [...server.channels.values()],
   };
-  enqueue(context, server, (store) => store.saveGuild(guild));
+  removal(context, server, (store) => store.saveGuild(guild));
   context.sync.schedule(server.guildId);
 }
 
@@ -188,14 +204,14 @@ const HANDLERS: Readonly<Record<string, Handler>> = {
   GUILD_ROLE_UPDATE: saveRole,
   GUILD_ROLE_DELETE: within(payloads.roleDelete, byGuildId, (context, server, { role_id: roleId }) => {
     server.roles.delete(roleId);
-    enqueue(context, server, (store) => store.deleteRole(server.guildId, roleId));
+    removal(context, server, (store) => store.deleteRole(server.guildId, roleId));
   }),
   CHANNEL_CREATE: saveChannel,
   CHANNEL_UPDATE: saveChannel,
   CHANNEL_DELETE: within(payloads.channel, byGuildId, (context, server, _, raw) => {
     const { channelId } = payloads.channelBody.parse(raw);
     server.channels.delete(channelId);
-    enqueue(context, server, (store) => store.deleteChannel(server.guildId, channelId));
+    removal(context, server, (store) => store.deleteChannel(server.guildId, channelId));
   }),
   GUILD_MEMBER_ADD: saveMember,
   GUILD_MEMBER_UPDATE: saveMember,
