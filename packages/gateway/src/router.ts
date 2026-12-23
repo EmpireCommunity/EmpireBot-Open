@@ -1,10 +1,11 @@
 import { randomBytes } from 'node:crypto';
 
-import type { AutocompleteChoice, HandlerContext, Locale, MessageParams } from '@empirecommunity/bot-contracts';
-import { errorSummary, type Logger } from '@empirecommunity/bot-core';
+import type { AutocompleteChoice, HandlerContext, MessageParams } from '@empirecommunity/bot-contracts';
+import { errorSummary, type Locales, type Logger, skipsBlockAndModuleSwitch } from '@empirecommunity/bot-core';
 import { toLocale, type Translator } from '@empirecommunity/bot-i18n';
 import { type Interaction, RESTJSONErrorCodes } from 'discord.js';
 
+import type { CoreContext } from './core-commands.js';
 import type { GatewayPorts } from './ports.js';
 import type { Registry } from './registry.js';
 import { createRenderer, escapeParams } from './render.js';
@@ -39,8 +40,6 @@ export interface Router {
   idle(): Promise<void>;
 }
 
-type Locales = { readonly member: Locale; readonly guild: Locale };
-
 interface Exchange {
   readonly interaction: HandledInteraction;
   readonly delivered: DeliveredChannel | undefined;
@@ -72,6 +71,17 @@ function deadline(milliseconds: number) {
   };
 }
 
+// The fixed list of the core, and only for the core: a command that merely looks like one of these gets nothing.
+const isExempt = ({ moduleId, access }: Target) =>
+  moduleId === 'core' && access.command !== undefined && skipsBlockAndModuleSwitch(access.command);
+
+const localeQuery = ({ interaction }: Exchange, guildId: string) => ({
+  guildId,
+  userId: interaction.user.id,
+  userLocale: interaction.locale,
+  guildLocale: interaction.guildLocale,
+});
+
 // Steps 2 to 5. Each answer of a port is awaited under the same deadline.
 async function runGates(exchange: Exchange, deps: RouterDependencies, guildId: string): Promise<Verdict> {
   const { interaction } = exchange;
@@ -79,22 +89,23 @@ async function runGates(exchange: Exchange, deps: RouterDependencies, guildId: s
   const userId = interaction.user.id;
   const { within, clear } = deadline(GATE_TIMEOUT_MS);
   try {
-    if (await within(ports.isBlocked({ guildId, userId }))) return 'silent';
-    exchange.locales = await within(
-      ports.resolveLocale({ guildId, userId, userLocale: interaction.locale, guildLocale: interaction.guildLocale }),
-    );
+    // Looked up first, only to know whether the block applies. Nothing is answered before it.
     const target = findTarget(interaction, registry);
+    const exempt = target !== null && isExempt(target);
+    if (!exempt && (await within(ports.isBlocked({ guildId, userId })))) return 'silent';
+    exchange.locales = await within(ports.resolveLocale(localeQuery(exchange, guildId)));
     if (!target) {
       deps.logger.warn('interaction.unknown', { guildId, ...unknownFields(interaction) });
       return refused('unknown');
     }
     exchange.about = target.fields;
-    if (!(await within(ports.isModuleEnabled({ guildId, moduleId: target.moduleId })))) {
+    if (!exempt && !(await within(ports.isModuleEnabled({ guildId, moduleId: target.moduleId })))) {
       return refused('module_disabled');
     }
     const actorRoleIds = roleIdsOf(interaction.member);
     if (!actorRoleIds) throw new Error('the interaction carries no member');
-    const roles = { actorRoleIds, ...target.targetMember, ...threadParentOf(interaction.channel, exchange.delivered) };
+    const thread = threadParentOf(interaction.channel, exchange.delivered);
+    const roles = { actorRoleIds, ...target.targetMember, ...thread };
     const actor = { kind: 'member', userId } as const;
     const channelId = interaction.channelId;
     const decision = await within(
@@ -102,10 +113,13 @@ async function runGates(exchange: Exchange, deps: RouterDependencies, guildId: s
     );
     if (!decision.allowed) return refused('denied', decision.reasonKey);
     if (target.cooldown) {
-      const wait = await within(ports.checkCooldown({ guildId, userId, ...target.cooldown }));
+      const wait = await within(
+        ports.checkCooldown({ guildId, userId, ...target.cooldown, channelId, actorRoleIds, ...thread }),
+      );
       if (!wait.allowed) return refused('cooldown', 'errors.cooldown', { seconds: Math.ceil(wait.retryAfterSeconds) });
     }
-    const context = { guildId, channelId, actor, interaction: roles, locales: exchange.locales };
+    const { member, guild } = exchange.locales;
+    const context = { guildId, channelId, actor, interaction: roles, locales: { member, guild } };
     return { target, context };
   } finally {
     clear();
@@ -123,6 +137,10 @@ function openResponder(exchange: Exchange, deps: RouterDependencies, moduleId: s
   return createResponder(interaction, renderer, () => exchange.locales);
 }
 
+// A text of the router's own, in the voice of the member.
+const say = ({ locales }: Exchange, deps: RouterDependencies, key: string, params?: MessageParams) =>
+  deps.translator.translate(locales.member, key, params, locales.gender ?? undefined);
+
 const isChoiceValue = (value: string | number) =>
   typeof value === 'number' ? Number.isFinite(value) : value.length > 0 && value.length <= MAX_CHOICE;
 
@@ -132,7 +150,7 @@ async function sendChoices(exchange: Exchange, deps: RouterDependencies, choices
   const label = (choice: AutocompleteChoice) =>
     'label' in choice
       ? choice.label
-      : deps.translator.translate(exchange.locales.member, choice.labelKey, choice.params);
+      : say(exchange, deps, choice.labelKey, choice.params);
   // Choice names are plain text: nothing to escape. One choice Discord would refuse costs the whole answer.
   const sendable = choices
     .map((choice) => ({ name: label(choice).slice(0, MAX_CHOICE), value: choice.value }))
@@ -144,13 +162,18 @@ async function sendChoices(exchange: Exchange, deps: RouterDependencies, choices
 async function tell(exchange: Exchange, deps: RouterDependencies, key: string, params?: MessageParams) {
   if (exchange.interaction.isAutocomplete()) return sendChoices(exchange, deps, []);
   exchange.responder ??= openResponder(exchange, deps, 'errors');
-  await exchange.responder?.notice(deps.translator.translate(exchange.locales.member, key, escapeParams(params)));
+  await exchange.responder?.notice(say(exchange, deps, key, escapeParams(params)));
 }
 
 async function runHandler(exchange: Exchange, deps: RouterDependencies, { target, context }: Passed) {
   const responder = openResponder(exchange, deps, target.moduleId);
   exchange.responder = responder;
-  const run = target.prepare(context, {
+  const core: CoreContext = {
+    async refreshLocales() {
+      exchange.locales = await deps.ports.resolveLocale(localeQuery(exchange, context.guildId));
+    },
+  };
+  const run = target.prepare(target.moduleId === 'core' ? { ...context, ...core } : context, {
     responder,
     respondChoices: (choices) => sendChoices(exchange, deps, choices),
   });
@@ -210,7 +233,7 @@ export function createRouter(deps: RouterDependencies): Router {
   const serve = async (interaction: HandledInteraction, delivered: DeliveredChannel | undefined) => {
     const member = toLocale(interaction.locale);
     const guild = toLocale(interaction.guildLocale);
-    const locales = { member, guild };
+    const locales = { member, guild, gender: null };
     const exchange: Exchange = { interaction, delivered, locales, responder: null, about: {} };
     try {
       await pipeline(exchange, deps);

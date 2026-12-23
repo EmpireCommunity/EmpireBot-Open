@@ -3,6 +3,7 @@ import { z } from 'zod';
 import {
   type CapabilityDeclaration,
   capabilityDeclarationSchema,
+  capabilityKeySchema,
   type CommandDeclaration,
   commandDeclarationSchema,
   type ComponentDeclaration,
@@ -55,7 +56,36 @@ function queueProblem(moduleId: string, queues: readonly QueueDeclaration[], que
   return null;
 }
 
+/**
+ * The settings a server may keep for a module. `schema` is an object schema, `defaults` is what a server without a row
+ * has, and `upgrade` brings data of an older `version` to this one; what it returns is validated.
+ */
+export const settingsDeclarationSchema = z.strictObject({
+  version: z.number().int().min(1),
+  schema: z.instanceof(z.ZodObject),
+  defaults: z.record(z.string(), z.unknown()),
+  upgrade: z.custom<(data: unknown, fromVersion: number) => unknown>((value) => typeof value === 'function'),
+  /** One of the module's own capabilities: it reads and writes the settings. */
+  capability: capabilityKeySchema,
+  /** Top-level keys of the schema whose change is announced to staff. */
+  announce: z.array(z.string()).optional(),
+});
+
+export type SettingsDeclaration = z.infer<typeof settingsDeclarationSchema>;
+
 type Issue = readonly [path: (string | number)[], message: string];
+
+function settingsIssues({ settings, capabilities = [] }: ModuleManifestInput): Issue[] {
+  if (!settings) return [];
+  const { schema, defaults, capability, announce = [] } = settings;
+  const problems = [
+    ...(capabilities.some(({ key }) => key === capability) ? [] : [`${capability} is used but not declared`]),
+    ...announce.filter((name) => !Object.hasOwn(schema.shape, name)).map((name) => `${name} is not in the schema`),
+    ...repeated(announce).map((name) => `${name} announced twice`),
+    ...(schema.safeParse(defaults).success ? [] : ['the defaults do not match the schema']),
+  ];
+  return problems.map((message): Issue => [['settings'], message]);
+}
 
 function queueIssues(manifest: ModuleManifestInput): Issue[] {
   const queues = manifest.queues ?? [];
@@ -120,11 +150,15 @@ export const moduleManifestSchema = z
     capabilities: z.array(capabilityDeclarationSchema).optional(),
     commands: z.array(commandDeclarationSchema).optional(),
     components: z.array(componentDeclarationSchema).optional(),
+    /** Permissions the features need, for the install link and the diagnostics. */
+    botPermissions: permissionNames.optional(),
+    settings: settingsDeclarationSchema.optional(),
     /** Who sees /<module> by default. It only hides the command: the runtime check is the one that counts. */
     defaultMemberPermissions: permissionNames.optional(),
   })
   .superRefine((manifest, context) => {
-    const issues = [queueIssues, keyIssues, treeIssues, referenceIssues].flatMap((check) => check(manifest));
+    const checks = [queueIssues, keyIssues, treeIssues, referenceIssues, settingsIssues];
+    const issues = checks.flatMap((check) => check(manifest));
     for (const [path, message] of issues) context.addIssue({ code: 'custom', path, message });
   });
 
@@ -134,6 +168,7 @@ type ModuleManifestInput = {
   capabilities?: CapabilityDeclaration[] | undefined;
   commands?: CommandDeclaration[] | undefined;
   components?: ComponentDeclaration[] | undefined;
+  settings?: SettingsDeclaration | undefined;
 };
 
 export interface ModuleManifest {
@@ -143,5 +178,7 @@ export interface ModuleManifest {
   readonly capabilities?: readonly CapabilityDeclaration[];
   readonly commands?: readonly CommandDeclaration[];
   readonly components?: readonly ComponentDeclaration[];
+  readonly botPermissions?: readonly string[];
+  readonly settings?: SettingsDeclaration;
   readonly defaultMemberPermissions?: readonly string[];
 }

@@ -1,6 +1,7 @@
 import type { BotPart, CommandDeclaration, ModuleManifest } from '@empirecommunity/bot-contracts';
 import { createTranslator } from '@empirecommunity/bot-i18n';
 import { describe, expect, it } from 'vitest';
+import { z } from 'zod';
 
 import { buildCommandPayloads } from './payloads.js';
 import { createRegistry } from './registry.js';
@@ -21,6 +22,16 @@ function catalogsWith(locale: string, change: (lab: Record<string, never>) => vo
   change(catalogs.get(locale)?.get('lab') as Record<string, never>);
   return catalogs;
 }
+
+const settings = {
+  version: 1,
+  schema: z.object({ limit: z.number() }),
+  defaults: { limit: 1 },
+  upgrade: (data: unknown) => data,
+  capability: 'lab.manage',
+};
+const withSettings = (change: Partial<typeof settings> & { announce?: string[] }) =>
+  boot({ ...labManifest, settings: { ...settings, ...change } });
 
 const without = <T>(record: Readonly<Record<string, T>>, name: string) =>
   Object.fromEntries(Object.entries(record).filter(([key]) => key !== name));
@@ -57,6 +68,16 @@ describe('boot checks', () => {
       () => createRegistry([{ manifest: labManifest, bot }, { manifest: labManifest, bot }], translator),
       /installed twice/,
     ],
+    ['the id of the slash command of the core', () => boot({ id: 'bot' }, { moduleId: 'bot' }), /reserved/],
+    [
+      'a bot permission Discord does not have',
+      () => boot({ ...labManifest, botPermissions: ['FlyAway'] }),
+      /unknown permission FlyAway/,
+    ],
+    ['defaults the settings schema refuses', () => withSettings({ defaults: {} as never }), /defaults do not match/],
+    ['settings of a capability nobody declares', () => withSettings({ capability: 'lab.other' }), /not declared/],
+    ['an announced key the schema lacks', () => withSettings({ announce: ['nope'] }), /nope is not in the schema/],
+    ['a key announced twice', () => withSettings({ announce: ['limit', 'limit'] }), /announced twice/],
     [
       'a command with neither a capability nor public',
       () => boot(withCommand({ key: 'lab.open' })),

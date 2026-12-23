@@ -14,7 +14,25 @@ export { insertDeniedAttempt } from './audit.js';
 export { loadAuthorizationFacts } from './authorization.js';
 export { createPool, DatabaseRejectedError, errorCode, pingDatabase, waitForDatabase } from './connection.js';
 export type { Client, ConnectionSettings, Pool, WaitOptions } from './connection.js';
+export {
+  loadCooldownFacts,
+  loadModuleSwitch,
+  loadSetting,
+  saveModuleSwitch,
+  saveSetting,
+} from './guild-config.js';
+export type { NewSetting } from './guild-config.js';
 export { grantJobsRights, JOBS_SCHEMA } from './jobs-rights.js';
+export {
+  isMemberBlocked,
+  loadLocaleFacts,
+  removeMemberBlock,
+  saveMemberBlock,
+  saveMemberPreferences,
+} from './member-state.js';
+export type { NewBlock } from './member-state.js';
+export { changePermissionSet, loadPermissionSet } from './permission-set.js';
+export type { PermissionOutcome, PermissionPlan } from './permission-set.js';
 export { runMigrations, withOwnerSession } from './migrate.js';
 export type { OwnerSession } from './migrate.js';
 export { createMirrorStore, markMirrorStale } from './mirror.js';

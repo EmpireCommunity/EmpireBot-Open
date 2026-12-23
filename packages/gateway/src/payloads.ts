@@ -8,7 +8,7 @@ import {
   PermissionFlagsBits,
 } from 'discord.js';
 
-import { commandTextKey, optionTextKey } from './command-names.js';
+import { commandTextKey, optionTextKey, slashRoot } from './command-names.js';
 
 /**
  * Command definitions as Discord receives them, built from the manifests and the catalogs: English is the base text,
@@ -130,7 +130,8 @@ function optionPayload(translator: Translator, commandKey: string, option: Comma
 const optionsOf = (translator: Translator, command: CommandDeclaration) =>
   (command.options ?? []).map((option) => optionPayload(translator, command.key, option));
 
-function permissionBits(names: readonly string[]): string {
+/** The bitfield of permission names; a name Discord does not have throws. */
+export function permissionBits(names: readonly string[]): string {
   const bits = names.map((name) => {
     if (!Object.hasOwn(PermissionFlagsBits, name)) throw new Error(`unknown permission ${name}`);
     return PermissionFlagsBits[name as keyof typeof PermissionFlagsBits];
@@ -168,7 +169,7 @@ function chatCommands(translator: Translator, manifest: ModuleManifest): Command
   return [
     {
       type: ApplicationCommandType.ChatInput,
-      ...slashName(translator, manifest.id, textKey),
+      ...slashName(translator, slashRoot(manifest.id), textKey),
       ...describe(translator, textKey),
       options: root ? optionsOf(translator, root) : subcommands(translator, chat, manifest.id),
       ...permissionsOf(manifest.defaultMemberPermissions),

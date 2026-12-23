@@ -3,9 +3,10 @@
 // because it joins several packages and the testkits of two.
 import { afterAll, beforeAll, beforeEach, describe, expect, it, vi } from 'vitest';
 
-import { createPorts } from '../../apps/bot/src/ports.js';
+import { composeBot } from '../../apps/bot/src/compose.js';
 import { createAuthorizer } from '../../packages/core/src/authorization/authorizer.js';
 import { coreManifest } from '../../packages/core/src/manifest.js';
+import { createBlockService } from '../../packages/core/src/services/blocking.js';
 import {
   createTestDatabase,
   runMigrate,
@@ -123,6 +124,21 @@ const rule = (subjectType: 'role' | 'channel', subjectId: string, effect: 'allow
     [GUILD, subjectType, subjectId, effect],
   );
 
+const switchLab = (enabled: boolean) =>
+  query(
+    `INSERT INTO empirebot.guild_module (guild_id, module_id, enabled) VALUES ($1, 'lab', $2)
+     ON CONFLICT (guild_id, module_id) DO UPDATE SET enabled = excluded.enabled`,
+    [GUILD, enabled],
+  );
+
+// The manifest gives lab.echo a cooldown; an override of 0 for @everyone lets one member send it again and again.
+const cooldown = (seconds: number) =>
+  query(
+    `INSERT INTO empirebot.command_rule (guild_id, command_key, subject_type, subject_id, cooldown_seconds)
+     VALUES ($1, 'lab.echo', 'role', $1, $2)`,
+    [GUILD, seconds],
+  );
+
 const grant = (capability: string) =>
   query(
     `INSERT INTO empirebot.permission_grant (guild_id, role_id, capability, effect) VALUES ($1, $2, $3, 'allow')`,
@@ -147,7 +163,7 @@ beforeAll(async () => {
   app = createBotApp({
     modules: [{ manifest: labManifest, bot: labBot() }],
     translator,
-    ports: createPorts(authorizer.authorize),
+    ...composeBot({ pool, authorizer, manifests: [coreManifest, labManifest], logger }),
     logger,
     token: new Secret('synthetic-token'),
     allowedGuildIds: [],
@@ -164,6 +180,7 @@ beforeAll(async () => {
   cacheChannel(client, { id: THREAD_ELSEWHERE, type: 11, parent_id: ELSEWHERE });
   dispatch('READY', { guilds: [{ id: GUILD }] });
   await synchronize();
+  await switchLab(true);
 });
 
 afterAll(async () => {
@@ -175,6 +192,7 @@ afterAll(async () => {
 beforeEach(async () => {
   await query('DELETE FROM empirebot.command_rule');
   await query('DELETE FROM empirebot.permission_grant');
+  await cooldown(0);
 });
 
 describe('the same command, allowed and denied', () => {
@@ -260,6 +278,60 @@ describe('what a role carries and where it stands', () => {
         ),
       ).toContainEqual({ actor_id: 'lab.join', target_kind: 'member', target_id: OTHER, detail: { roleId: COLOR } }),
     );
+  });
+});
+
+describe('the other steps of the pipeline', () => {
+  it('refuse a module the server has switched off', async () => {
+    await switchLab(false);
+
+    expect(await send('echo')).toBe(said('errors.module_disabled'));
+
+    await switchLab(true);
+  });
+
+  it('answer a blocked member nothing at all', async () => {
+    await database.pool('empirebot_web').query(
+      `INSERT INTO empirebot.staff_verification VALUES ($1, now())
+         ON CONFLICT (user_id) DO UPDATE SET verified_at = now()`,
+      [OWNER],
+    );
+    const blocks = createBlockService({ pool: database.pool('empirebot_bot'), authorize: authorizer.authorize });
+    const staff = { actor: { kind: 'member', userId: OWNER } } as const;
+    expect(await blocks.block({ guildId: GUILD, userId: USER, reason: 'spam', staff })).toEqual({ ok: true });
+    const before = discord.calls.length;
+
+    discord.build({ ...slash('echo', [{ type: 3, name: 'text', value: 'x' }]), member: member(USER, [ROLE]) });
+    // The next member's reply shows the first one has been through the pipeline.
+    await send('echo', CHANNEL, [ROLE], OTHER);
+
+    expect(discord.calls.length).toBe(before + 1);
+    expect(await blocks.unblock({ guildId: GUILD, userId: USER, staff })).toEqual({ ok: true });
+    expect(await send('echo')).toBe(DONE);
+  });
+
+  it('let a member choose with /bot preferences the language and gender of what comes after', async () => {
+    const before = textsOf(discord.calls).length;
+    const options = [
+      { type: 3, name: 'language', value: 'pt-BR' },
+      { type: 3, name: 'gender', value: 'female' },
+    ];
+    const payload = slash('preferences', options);
+    discord.build({ ...payload, data: { ...payload.data, name: 'bot' }, member: member(OTHER, []) });
+    await vi.waitFor(() => expect(textsOf(discord.calls).length).toBeGreaterThan(before), { timeout: 5000 });
+
+    // The confirmation is already in the new language and gender, and so is what the module says next.
+    expect(textsOf(discord.calls).at(-1)).toBe(translator.translate('pt-BR', 'core.preferences.saved', {}, 'female'));
+    expect(await send('echo', CHANNEL, [], OTHER)).toBe(translator.translate('pt-BR', 'lab.done'));
+    await query('UPDATE empirebot.member SET locale = NULL, gender = NULL');
+  });
+
+  it('refuse a second use within the cooldown of the server', async () => {
+    await query('DELETE FROM empirebot.command_rule');
+    await cooldown(60);
+
+    expect(await send('echo', CHANNEL, [], OTHER)).toBe(DONE);
+    expect(await send('echo', CHANNEL, [], OTHER)).toBe(translator.translate('en', 'errors.cooldown', { seconds: 60 }));
   });
 });
 

@@ -104,6 +104,10 @@ Created by whoever operates the database (a Compose init script when self-hostin
 | Blocks, outbox, privacy requests, tombstones | read, write | none |
 | Module tables with member data | per module | none, unless a panel page declares it |
 
+A trigger on `permission_revision` accepts an insert only with revision 0, and an update only when it keeps the value or
+adds 1 and keeps the server: an update never takes a revision back. `bot` can still delete the row, to remove a
+server's data; `web` cannot.
+
 ## Audit functions
 
 | Function | Does | Refuses |

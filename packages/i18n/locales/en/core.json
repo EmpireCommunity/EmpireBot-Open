@@ -1,0 +1,33 @@
+{
+  "commands": {
+    "description": "This bot and your settings in it",
+    "preferences": {
+      "name": "preferences",
+      "description": "Choose the language and form of address of the replies you get",
+      "options": {
+        "language": {
+          "name": "language",
+          "description": "Language of the replies to you",
+          "choices": {
+            "pt-BR": "Português (Brasil)",
+            "en": "English",
+            "auto": "Same as my Discord"
+          }
+        },
+        "gender": {
+          "name": "gender",
+          "description": "Grammatical gender used to address you",
+          "choices": {
+            "female": "Feminine",
+            "male": "Masculine",
+            "none": "No preference"
+          }
+        }
+      }
+    }
+  },
+  "preferences": {
+    "saved": "Done, your preferences are saved.",
+    "nothing": "Nothing changed. Use the options of this command to choose a language, a form of address or both."
+  }
+}

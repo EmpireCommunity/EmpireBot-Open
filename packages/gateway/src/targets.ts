@@ -37,7 +37,7 @@ export interface Target {
   /** For logs: what names it. Never the short id, which may be personal data, or the whole custom id. */
   readonly fields: Readonly<Record<string, string>>;
   readonly access: Access;
-  /** Seconds, and the command they count for; null when there is none. */
+  /** The command and what its manifest declares, which an override may change; null where there is no cooldown. */
   readonly cooldown: { readonly command: string; readonly seconds: number } | null;
   /** The one member the command is about, when it can be only one and Discord sent their member data. */
   readonly targetMember: { readonly targetUserId: string; readonly targetRoleIds: readonly string[] } | null;
@@ -94,7 +94,7 @@ function commandTarget(interaction: CommandInteraction, registry: Registry): Tar
     moduleId: entry.moduleId,
     fields: { module: entry.moduleId, command: key },
     access: access(entry.declaration, key),
-    cooldown: cooldownSeconds > 0 ? { command: key, seconds: cooldownSeconds } : null,
+    cooldown: { command: key, seconds: cooldownSeconds },
     targetMember: commandTargetMember(interaction, entry),
     defer,
     prepare(context, tools) {

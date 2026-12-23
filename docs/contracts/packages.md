@@ -98,11 +98,11 @@ or lockfile. A linked package resolves its own dependencies, so check peer warni
 ## 5. Composition and module hosts
 
 ```ts
-createBotApp({ modules, translator, ports, logger, token, allowedGuildIds, mirror })
+createBotApp({ modules, translator, ports, logger, token, allowedGuildIds, mirror, services })
 createWebApp({ modules, catalogs, pages, config })
 ```
 
-For the bot, every port is mandatory and has no default. It takes no migrations (`migrate` runs them), and the host
+For the bot, every port and service is mandatory and has no default. It takes no migrations (`migrate` runs them), and the host
 builds the `translator` from the catalog trees, its own downstream ones included.
 
 A **host** is a process that loads module parts. Shipped: `bot` and `web`. A downstream project may define more (for

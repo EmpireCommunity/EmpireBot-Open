@@ -1,4 +1,5 @@
 import type { MessageSpec, ModalSpec, ReplySpec } from '@empirecommunity/bot-contracts';
+import type { Locales } from '@empirecommunity/bot-core';
 import { MessageFlags, type RepliableInteraction } from 'discord.js';
 
 import type { Renderer } from './render.js';
@@ -35,10 +36,16 @@ export interface Responder {
 export function createResponder(
   interaction: RepliableInteraction,
   renderer: Renderer,
-  locales: () => { readonly member: string; readonly guild: string },
+  locales: () => Locales,
 ): Responder {
   let deferred: DeferMode | null = null;
   let sent = false;
+
+  // A public text is in the language of the server; its gender is still that of who is answered.
+  const voice = (isPublic: boolean) => {
+    const { member, guild, gender } = locales();
+    return { locale: isPublic ? guild : member, gender };
+  };
 
   const send = async (content: string, components: object[], isPublic: boolean) => {
     const message = { content, components: components as never[], allowedMentions: NO_MENTIONS };
@@ -71,7 +78,7 @@ export function createResponder(
       if (fixed && !sent && isPublic !== (deferred === 'public')) {
         throw new Error('the reply does not match the visibility the declaration deferred with');
       }
-      const { content, components } = renderer.message(spec, isPublic ? locales().guild : locales().member);
+      const { content, components } = renderer.message(spec, voice(isPublic));
       await send(content, components, isPublic);
     },
 
@@ -81,7 +88,7 @@ export function createResponder(
         throw new Error('the message can be updated only once, and not after a reply');
       }
       const isPrivate = component.message.flags.has(MessageFlags.Ephemeral);
-      const { content, components } = renderer.message(spec, isPrivate ? locales().member : locales().guild);
+      const { content, components } = renderer.message(spec, voice(!isPrivate));
       const message = { content, components: components as never[], allowedMentions: NO_MENTIONS, ...NO_PREVIEW };
       if (deferred === 'update') await component.editReply(message);
       else await component.update(message);
@@ -91,7 +98,7 @@ export function createResponder(
     async showModal(spec) {
       if (interaction.isModalSubmit()) throw new Error('a modal cannot open another one');
       if (deferred !== null || sent) throw new Error('a modal is the first response: nothing before it');
-      await interaction.showModal(renderer.modal(spec.action, spec.shortId, locales().member) as never);
+      await interaction.showModal(renderer.modal(spec.action, spec.shortId, voice(false)) as never);
       sent = true;
     },
 

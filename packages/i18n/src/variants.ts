@@ -3,7 +3,9 @@
  * (docs/contracts/packages.md, section 7). The suffixes are reserved.
  */
 
-export type Gender = 'female' | 'male';
+import type { Gender } from '@empirecommunity/bot-contracts';
+
+export type { Gender };
 
 /** `base` is the key without its suffixes; '' stands for no gender (the neutral form) and no category. */
 export interface Variant {

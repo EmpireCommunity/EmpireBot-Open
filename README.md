@@ -9,9 +9,10 @@ Licensed under GPL-3.0.
 ## Status
 
 **Early development: there are no features yet.** `migrate` prepares the database, and `bot` and `web` start, connect to
-it and answer a health check. `bot` connects to Discord and has only a sample command; it needs the Server Members Intent
-turned on, and its commands are registered by a separate step ([gateway](packages/gateway/README.md)). The web process
-serves no panel. The phase 0 contracts were approved by the maintainers on 2026-12-08. The development plan and roadmap are in [docs/plan.md](docs/plan.md).
+it and answer a health check. `bot` connects to Discord and has `/bot preferences` and a sample command, whose module is
+off in a server until switched on. It needs the Server Members Intent turned on, and its commands are registered by a
+separate step ([gateway](packages/gateway/README.md)). The web process serves no panel. The phase 0 contracts were
+approved by the maintainers on 2026-12-08. The development plan and roadmap are in [docs/plan.md](docs/plan.md).
 
 ## Quick start (development)
 

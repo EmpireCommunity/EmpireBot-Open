@@ -1,6 +1,7 @@
 import type { MirrorChannel, MirrorMember, MirrorRole, MirrorStore } from '@empirecommunity/bot-contracts';
 
 import type { Client, Pool } from './connection.js';
+import { bumpRevision, lockRevision, transaction } from './transaction.js';
 
 /**
  * Called before the gateway login and after every new Identify: events may have been missed, so no server is fresh
@@ -8,22 +9,6 @@ import type { Client, Pool } from './connection.js';
  */
 export async function markMirrorStale(pool: Pick<Pool, 'query'>): Promise<void> {
   await pool.query("UPDATE empirebot.guild_sync SET state = 'stale' WHERE state <> 'stale'");
-}
-
-async function transaction(pool: Pool, work: (client: Client) => Promise<void>): Promise<void> {
-  const client = await pool.connect();
-  let broken: Error | undefined;
-  try {
-    await client.query('BEGIN');
-    await work(client);
-    await client.query('COMMIT');
-  } catch (error) {
-    // A connection that cannot roll back does not return to the pool.
-    await client.query('ROLLBACK').catch((failure: Error) => (broken = failure));
-    throw error;
-  } finally {
-    client.release(broken);
-  }
 }
 
 async function upsertRoles(client: Client, guildId: string, roles: readonly MirrorRole[]): Promise<void> {
@@ -61,14 +46,6 @@ const ROLE_ROWS = [
   ['command_rule', 'subject_id', "AND subject_type = 'role' AND effect IS DISTINCT FROM 'allow'"],
 ] as const;
 
-// Taken before the grants and rules, the order every writer of them follows, so that two of them cannot deadlock.
-async function lockRevision(client: Client, guildId: string): Promise<void> {
-  await client.query('INSERT INTO empirebot.permission_revision (guild_id) VALUES ($1) ON CONFLICT DO NOTHING', [
-    guildId,
-  ]);
-  await client.query('SELECT 1 FROM empirebot.permission_revision WHERE guild_id = $1 FOR UPDATE', [guildId]);
-}
-
 // Removes what names the roles that match: "= $2" for one, "<> ALL($2)" for those not listed. A role that is gone
 // changes the permission revision, so that a writer that read it before is refused.
 async function removeRoles(client: Client, guildId: string, match: string, roles: unknown): Promise<void> {
@@ -81,8 +58,7 @@ async function removeRoles(client: Client, guildId: string, match: string, roles
     );
     removed += rowCount ?? 0;
   }
-  if (removed === 0) return;
-  await client.query('UPDATE empirebot.permission_revision SET revision = revision + 1 WHERE guild_id = $1', [guildId]);
+  if (removed > 0) await bumpRevision(client, guildId);
 }
 
 // Whoever is not in the list left; the list replaces every mirrored role.

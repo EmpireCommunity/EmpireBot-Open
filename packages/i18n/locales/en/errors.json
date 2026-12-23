@@ -20,5 +20,10 @@
   "role_above_you": "That role is not below your highest role.",
   "role_above_bot": "That role is not below the bot's highest role. A server administrator can move the bot's role up.",
   "role_not_assignable": "That role cannot be given or removed.",
-  "role_permissions": "That role carries permissions that cannot be given this way."
+  "role_permissions": "That role carries permissions that cannot be given this way.",
+  "stale_revision": "Someone else changed this in the meantime. Read it again and retry.",
+  "unknown_entry": "That role, channel, command or capability does not exist in this server.",
+  "rule_not_allowed": "That command takes no rules.",
+  "unknown_module": "There is no module with that name that can be switched.",
+  "not_blocked": "That member is not blocked."
 }

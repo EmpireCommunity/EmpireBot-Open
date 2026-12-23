@@ -38,8 +38,9 @@ server.listen(0, '127.0.0.1', () => {
       isModuleEnabled: async () => true,
       authorize: async () => ({ allowed: false, reasonKey: 'errors.denied' }),
       checkCooldown: async () => ({ allowed: true }),
-      resolveLocale: async () => ({ member: 'en', guild: 'en' }),
+      resolveLocale: async () => ({ member: 'en', guild: 'en', gender: null }),
     },
+    services: { preferences: { save: async () => undefined } },
     logger: {
       debug: nothing,
       info: nothing,

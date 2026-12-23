@@ -20,5 +20,10 @@
   "role_above_you": "Esse cargo não está abaixo do seu cargo mais alto.",
   "role_above_bot": "Esse cargo não está abaixo do cargo mais alto do bot. A administração do servidor pode subir o cargo do bot.",
   "role_not_assignable": "Esse cargo não pode ser dado nem removido.",
-  "role_permissions": "Esse cargo tem permissões que não podem ser dadas desta forma."
+  "role_permissions": "Esse cargo tem permissões que não podem ser dadas desta forma.",
+  "stale_revision": "Outra pessoa mudou isto nesse meio-tempo. Leia de novo e tente outra vez.",
+  "unknown_entry": "Esse cargo, canal, comando ou capacidade não existe neste servidor.",
+  "rule_not_allowed": "Esse comando não aceita regras.",
+  "unknown_module": "Não existe módulo com esse nome que possa ser ligado ou desligado.",
+  "not_blocked": "Essa pessoa não está bloqueada."
 }

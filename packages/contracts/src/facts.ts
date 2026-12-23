@@ -3,6 +3,8 @@
  * queries are in bot-db and the decision in bot-core. Ids and permission bits are strings.
  */
 
+import type { AuditEntry } from './records.js';
+
 export interface AuthorizationQuery {
   readonly guildId: string;
   /** Whose two-factor record is read; null when work the bot starts itself asks. */
@@ -54,9 +56,11 @@ export interface DeniedAttempt {
   readonly actorKind: 'member' | 'panel' | 'system';
   readonly actorId: string;
   readonly capability: string;
-  readonly target: { readonly kind: 'member' | 'role'; readonly id: string } | null;
+  readonly target: { readonly kind: AuditEntry['targetKind']; readonly id: string } | null;
   /** The role of a change on a member, who is then the target. */
   readonly roleId?: string;
+  /** What the refused change was, as in the row of an applied one. */
+  readonly detail?: AuditEntry['detail'];
   readonly reason: string;
   readonly repeats?: number;
 }

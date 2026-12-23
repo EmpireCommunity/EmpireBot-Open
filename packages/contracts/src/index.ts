@@ -65,5 +65,19 @@ export {
   moduleManifestSchema,
   queueDeclarationSchema,
   queueOptionsSchema,
+  settingsDeclarationSchema,
 } from './module.js';
-export type { ModuleManifest, QueueDeclaration, QueueOptions } from './module.js';
+export type { ModuleManifest, QueueDeclaration, QueueOptions, SettingsDeclaration } from './module.js';
+export type {
+  AuditEntry,
+  CooldownFacts,
+  Gender,
+  LocaleFacts,
+  MemberPreferences,
+  PermissionChanges,
+  PermissionSnapshot,
+  StaffAudit,
+  StoredSetting,
+} from './records.js';
+export { commandRuleSchema, grantSchema, MAX_RULE_ENTRIES, permissionSetSchema } from './permission-set.js';
+export type { CommandRuleEntry, GrantEntry, PermissionSet } from './permission-set.js';

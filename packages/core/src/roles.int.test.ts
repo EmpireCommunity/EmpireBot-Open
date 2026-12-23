@@ -192,6 +192,36 @@ describe('rights of the application roles', () => {
   });
 });
 
+describe('the permission revision', () => {
+  const ROW = 'empirebot.permission_revision';
+  beforeAll(async () => {
+    await run('postgres', "INSERT INTO empirebot.guild (id, name, owner_id) VALUES (900, 'g', 1), (901, 'h', 1)");
+    await run('postgres', `INSERT INTO ${ROW} (guild_id) VALUES (900)`);
+    await run('postgres', `UPDATE ${ROW} SET revision = revision + 1 WHERE guild_id = 900`);
+  });
+  afterAll(async () => {
+    await run('postgres', `DELETE FROM ${ROW} WHERE guild_id IN (900, 901)`);
+    await run('postgres', 'DELETE FROM empirebot.guild WHERE id IN (900, 901)');
+  });
+
+  // A writer is refused when the revision moved: whoever can move it back revives what someone read before.
+  it.each([
+    ['lower it', `UPDATE ${ROW} SET revision = 0 WHERE guild_id = 900`],
+    ['jump ahead, which could exhaust it', `UPDATE ${ROW} SET revision = 2147483647 WHERE guild_id = 900`],
+    ['move the row to another server', `UPDATE ${ROW} SET guild_id = 901 WHERE guild_id = 900`],
+    ['create it already advanced', `INSERT INTO ${ROW} (guild_id, revision) VALUES (901, 7)`],
+  ])('does not let web %s', async (_, sql) => {
+    await expect(run('empirebot_web', sql)).rejects.toMatchObject({ code: '23000' });
+  });
+
+  it('lets web create it and add one', async () => {
+    await run('empirebot_web', `INSERT INTO ${ROW} (guild_id) VALUES (901)`);
+    const next = `UPDATE ${ROW} SET revision = revision + 1 WHERE guild_id = 901 RETURNING revision`;
+
+    expect((await run('empirebot_web', next)).rows).toEqual([{ revision: 1 }]);
+  });
+});
+
 describe('change records', () => {
   const records = async () => {
     const audit = await run(

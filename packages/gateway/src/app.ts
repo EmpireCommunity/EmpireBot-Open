@@ -11,6 +11,7 @@ import {
 import type { Translator } from '@empirecommunity/bot-i18n';
 import { Client, type ClientOptions, Events, GatewayOpcodes, RESTEvents, Routes, Status } from 'discord.js';
 
+import { coreBotPart, type CoreServices } from './core-commands.js';
 import { intentsOf } from './intents.js';
 import { createMirror } from './mirror.js';
 import { pause } from './pause.js';
@@ -27,6 +28,8 @@ export interface BotAppOptions {
   readonly modules: readonly InstalledModule[];
   readonly translator: Translator;
   readonly ports: GatewayPorts;
+  /** What the core's commands call. */
+  readonly services: CoreServices;
   readonly logger: Logger;
   readonly token: Secret;
   /** Empty means every server. */
@@ -80,7 +83,7 @@ const FATAL_CLOSE = new Map([
 
 export function createBotApp(options: BotAppOptions): BotApp {
   const { logger, translator, allowedGuildIds } = options;
-  const modules = [{ manifest: coreManifest }, ...options.modules];
+  const modules = [{ manifest: coreManifest, bot: coreBotPart(options.services) }, ...options.modules];
   const intents = intentsOf(modules.map(({ manifest }) => manifest));
   const allowed = new Set(allowedGuildIds);
   const isAllowedGuild = (guildId: string) => allowed.size === 0 || allowed.has(guildId);

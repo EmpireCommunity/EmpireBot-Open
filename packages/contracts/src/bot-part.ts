@@ -1,4 +1,5 @@
 import type { InteractionContext, MemberActor } from './authorization.js';
+import type { Gender } from './records.js';
 
 /**
  * What the bot part of a module exports and what its handlers are given (docs/contracts/module.md). Narrow on purpose:
@@ -21,6 +22,8 @@ export interface MessageSpec {
   /** Escaped before they are placed in the text. */
   readonly params?: MessageParams;
   readonly buttons?: readonly ButtonSpec[];
+  /** The grammatical gender of the text; absent uses that of the member who is answered, null the neutral form. */
+  readonly gender?: Gender | null;
 }
 
 export interface ReplySpec extends MessageSpec {

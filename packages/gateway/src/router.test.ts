@@ -53,6 +53,8 @@ describe('interaction pipeline', () => {
       userId: USER,
       command: 'lab.echo',
       seconds: 5,
+      channelId: expect.any(String),
+      actorRoleIds: [ROLE],
     });
     expect(test.texts()).toEqual(['done']);
     expect(isEphemeral(test.calls[0]?.body)).toBe(true);
@@ -171,7 +173,7 @@ describe('interaction pipeline', () => {
 
   it('answers refusals in the language the port gives for the member', async () => {
     const test = harness();
-    test.ports.resolveLocale.mockResolvedValue({ member: 'pt-BR', guild: 'en' });
+    test.ports.resolveLocale.mockResolvedValue({ member: 'pt-BR', guild: 'en', gender: null });
     test.ports.isModuleEnabled.mockResolvedValue(false);
 
     await test.send(echo());
@@ -524,7 +526,7 @@ describe('replies', () => {
     ['after the declared defer', 'tap', [6]],
   ])('updates the message of a component %s, mentioning nobody', async (_, action, types) => {
     const test = harness();
-    test.ports.resolveLocale.mockResolvedValue({ member: 'en', guild: 'pt-BR' });
+    test.ports.resolveLocale.mockResolvedValue({ member: 'en', guild: 'pt-BR', gender: null });
     vi.mocked(present(test.bot.components[action])).mockImplementation((context) =>
       context.update({ key: 'errors.denied' }),
     );

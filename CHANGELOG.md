@@ -8,6 +8,10 @@ All notable changes to this project are documented here. The format follows
 
 ### Changed
 
+- **A module is now off in every server until staff turn it on**, the sample module included. The command that turns it
+  on comes in a later change.
+- `createBotApp` takes `services`, `checkCooldown` and `resolveLocale` take and return more, and a module id `bot` is
+  refused: the core's slash command is `/bot`.
 - Contracts: `AuthorizationRequest` is a union, so a request with neither or both of `capability` and `public` does not
   compile (actors `panel` and `system` added); `InteractionRoles` is now `InteractionContext`. A public component must
   name its `command`, or the boot fails.
@@ -15,6 +19,17 @@ All notable changes to this project are documented here. The format follows
 
 ### Added
 
+- Blocks, module switches, cooldowns with per-role and per-channel overrides, and the language and gender of each member
+  are enforced and used by `bot`; the temporary stand-ins are gone. A blocked member or a disabled module still leaves
+  the core's member data commands usable, and no command of a module can claim that.
+- `/bot preferences`: a member chooses the language and the form of address of the replies they get.
+- Services that write grants, command rules, blocks, module switches, settings and the server language, each with its
+  audit row in the same transaction. Grants and rules are written only against the revision that was read, and nobody
+  gives, takes or restricts what they do not hold or a role not below their own.
+- Module manifests take `botPermissions` and `settings`, checked at boot.
+- Migration 0004: the permission revision of a server only grows by one.
+- A refused change of grants or command rules is recorded with the role or channel, and the capability or command, that
+  was attempted. A panel actor's roles come from the mirror only.
 - Permission check (`createAuthorizer` in `bot-core`), used by `bot` for every interaction: capabilities granted to
   roles, command rules by role, channel, thread and category, hierarchy between actor, target and bot, what a role
   carries when it is given, and a two-factor verification of the last 30 days for sensitive capabilities. It reads the
