@@ -1,6 +1,7 @@
+import type { REST } from 'discord.js';
 import { describe, expect, it } from 'vitest';
 
-import { alertMessages } from './alert-sender.js';
+import { alertMessages, sendAlert } from './alert-sender.js';
 import { pageButtons, pageNumber, pageOf } from './core-screen.js';
 import { labTranslator } from './testkit/discord.testkit.js';
 
@@ -36,6 +37,21 @@ describe('an alert message', () => {
 
     expect(text).toContain(String.raw`\<@1>`);
     expect(text).toContain(String.raw`\*\*web\*\*`);
+  });
+});
+
+describe('a post', () => {
+  it('can be aborted in every request it makes', async () => {
+    const signals: unknown[] = [];
+    const post = (_: string, { signal }: { signal?: AbortSignal }) => {
+      signals.push(signal);
+      return Promise.resolve({ id: '9' });
+    };
+    const { signal } = new AbortController();
+
+    await sendAlert({ post } as unknown as REST, { ownerId: '1' }, ['one', 'two'], new Map(), signal);
+
+    expect(signals.map((one) => one === signal)).toEqual([true, true, true]);
   });
 });
 

@@ -160,7 +160,7 @@ export function createBotApp(options: BotAppOptions): BotApp {
   let delivering: Promise<void> = Promise.resolve();
   const directChannels = new Map<string, string>();
 
-  const sendAlert: AlertSender['send'] = async (guildId, to, lines) => {
+  const sendAlert: AlertSender['send'] = async (guildId, to, lines, signal) => {
     const guild = client?.guilds.cache.get(guildId);
     if (!client || !guild || !isAllowedGuild(guildId)) throw new Error('the bot is not in that server');
     // A channel reads the language of the server; the owner, by direct message, their own.
@@ -170,7 +170,7 @@ export function createBotApp(options: BotAppOptions): BotApp {
     const locale = 'ownerId' in to ? locales.member : locales.guild;
     // An owner of several servers has to know which one a direct message is about.
     const about = 'ownerId' in to ? [{ key: 'core.alerts.server', params: { server: guildId } }, ...lines] : lines;
-    await postAlert(client.rest, to, alertMessages(translator, locale, about), directChannels);
+    await postAlert(client.rest, to, alertMessages(translator, locale, about), directChannels, signal);
   };
 
   const enforceAllowList = async (guildIds: Iterable<string>) => {

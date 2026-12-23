@@ -1,6 +1,7 @@
 // Change alerts against a real PostgreSQL: the triggers write the notices, whatever role made the change, and the
 // service reads them with the rights of bot.
 import type { ModuleManifest } from '@empirecommunity/bot-contracts';
+import type { Client } from '@empirecommunity/bot-db';
 import { afterAll, beforeAll, beforeEach, describe, expect, it } from 'vitest';
 import { z } from 'zod';
 
@@ -50,6 +51,9 @@ const unreachable = new Set<string>();
 /** Every target asked, whether it took the message or not. */
 const tried: string[] = [];
 const logged: string[] = [];
+/** The time limit of the posts of a test, ended by hand. */
+let limit = new AbortController();
+const limits: (AbortSignal | undefined)[] = [];
 let whileSending: () => Promise<unknown> = async () => undefined;
 
 const targetOf = (to: AlertTarget) => ('channelId' in to ? to.channelId : 'owner');
@@ -103,8 +107,10 @@ beforeAll(async () => {
     threshold: 3,
     windowMinutes: 10,
     now: () => time,
+    postLimit: () => limit.signal,
     sender: {
-      async send(_, to, lines) {
+      async send(_, to, lines, signal) {
+        limits.push(signal);
         await whileSending();
         tried.push(targetOf(to));
         if (unreachable.has(targetOf(to))) throw Object.assign(new Error('Missing Access'), { code: 50001 });
@@ -131,6 +137,8 @@ beforeEach(async () => {
   tried.length = 0;
   logged.length = 0;
   unreachable.clear();
+  limit = new AbortController();
+  limits.length = 0;
   whileSending = async () => undefined;
 });
 
@@ -208,6 +216,46 @@ describe('a flood', () => {
 
     expect(sent[0]?.lines[0]).toMatchObject({ params: { count: 4 } });
     expect(await notices()).toBe(1);
+  });
+});
+
+describe('a summary that is slow to post', () => {
+  it('survives the database ending its session meanwhile, and keeps the notices', async () => {
+    await grants('lab.manage', 1, 4);
+    const pool = database.pool('empirebot_bot');
+    let held: Client | undefined;
+    const hold = (client: Client) => (held = client);
+    pool.on('acquire', hold);
+    whileSending = async () => {
+      // Once the client has heard of it: nothing listening then would end the process.
+      const ended = new Promise((resolve) => held?.once('end', resolve));
+      await query(`SELECT pg_terminate_backend(pid) FROM pg_stat_activity
+                    WHERE datname = current_database() AND state = 'idle in transaction'`);
+      await ended;
+    };
+
+    await alerts.deliver();
+    pool.off('acquire', hold);
+
+    expect(sent).toHaveLength(1);
+    expect(await notices()).toBe(4);
+    expect(logged.join()).toContain('alerts.failed');
+  });
+
+  it('is given up at one time limit for channel and owner together, and keeps the notices', async () => {
+    await alertChannel(FIRST);
+    await grants('lab.manage', 1, 4);
+    // Neither post ever ends.
+    whileSending = () => {
+      limit.abort();
+      return new Promise(() => undefined);
+    };
+
+    await alerts.deliver();
+
+    expect(limits).toEqual([limit.signal, limit.signal]);
+    expect(await notices()).toBe(4);
+    expect(logged.join()).toContain('alerts.owner_failed');
   });
 });
 

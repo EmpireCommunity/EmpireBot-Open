@@ -250,8 +250,8 @@ export async function deleteNotices(pool: Pick<Pool, 'query'>, ids: readonly str
 }
 
 /**
- * A notice is kept at most 7 days (docs/contracts/data.md). Those of a server the bot is no longer in are nobody's to
- * be told of; the number of each server is returned.
+ * Those of a server the bot is no longer in are nobody's to be told of: past 7 days they are dropped without an attempt
+ * (docs/contracts/jobs.md, "Change alerts"). The number of each server is returned.
  */
 export async function deleteAbandonedNotices(
   pool: Pick<Pool, 'query'>,

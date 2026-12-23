@@ -30,12 +30,20 @@ const MANAGE = 'core.permissions.manage';
 export const ALERT_CHANNEL_TYPES: readonly number[] = [0, 5];
 /** Lost commands kept while a server cannot be told: best effort. */
 const MAX_LOST = 100;
+/**
+ * What the channel and then the owner get to take a post. A summary is posted inside a transaction, which PostgreSQL
+ * ends after 60 s idle, and what is posted after that would be posted again.
+ */
+const POST_LIMIT_MS = 30_000;
 
 export type AlertTarget = { readonly channelId: string } | { readonly ownerId: string };
 
 export interface AlertSender {
-  /** These lines, in as many messages as they take, mentioning nobody. Rejects when one cannot be posted. */
-  send(guildId: string, to: AlertTarget, lines: readonly AlertLine[]): Promise<void>;
+  /**
+   * These lines, in as many messages as they take, mentioning nobody. Rejects when one cannot be posted. Nothing is
+   * posted once `signal` aborts.
+   */
+  send(guildId: string, to: AlertTarget, lines: readonly AlertLine[], signal?: AbortSignal): Promise<void>;
 }
 
 export interface AlertService {
@@ -65,6 +73,8 @@ export interface AlertOptions {
   readonly threshold: number;
   readonly windowMinutes: number;
   readonly now?: () => number;
+  /** Ends a post that takes too long; after 30 s when absent. */
+  readonly postLimit?: () => AbortSignal;
 }
 
 interface Window {
@@ -92,9 +102,26 @@ interface Context {
   readonly moves: Map<string, { readonly until: number; count: number }>;
 }
 
-async function trySend(context: Context, guildId: string, to: AlertTarget, lines: readonly AlertLine[]) {
+// Rejects at the abort too: the library waits out a rate limit before it looks at the signal.
+function within(work: Promise<void>, signal: AbortSignal): Promise<void> {
+  return new Promise((resolve, reject) => {
+    const abort = () => reject(signal.reason as Error);
+    if (signal.aborted) abort();
+    else signal.addEventListener('abort', abort, { once: true });
+    void work.then(resolve, reject).finally(() => signal.removeEventListener('abort', abort));
+  });
+}
+
+async function trySend(
+  context: Context,
+  guildId: string,
+  to: AlertTarget,
+  lines: readonly AlertLine[],
+  signal?: AbortSignal,
+) {
   try {
-    await context.options.sender.send(guildId, to, lines);
+    const sending = context.options.sender.send(guildId, to, lines, signal);
+    await (signal ? within(sending, signal) : sending);
     return true;
   } catch (error) {
     const event = 'channelId' in to ? 'alerts.channel_failed' : 'alerts.owner_failed';
@@ -106,12 +133,13 @@ async function trySend(context: Context, guildId: string, to: AlertTarget, lines
 // The channel, or the owner by direct message when there is none or posting there failed.
 async function post(context: Context, guildId: string, to: AlertDestination, window: Window, lines: AlertLine[]) {
   const { channelId, ownerId } = to;
+  const signal = context.options.postLimit?.() ?? AbortSignal.timeout(POST_LIMIT_MS);
   if (channelId !== null && !window.channelFailed) {
-    if (await trySend(context, guildId, { channelId }, lines)) return true;
+    if (await trySend(context, guildId, { channelId }, lines, signal)) return true;
     // Not tried again in this window: a refused request counts against the bot's address.
     window.channelFailed = true;
   }
-  return trySend(context, guildId, { ownerId }, lines);
+  return trySend(context, guildId, { ownerId }, lines, signal);
 }
 
 function logExpired(context: Context, guildId: string, count: number): void {
