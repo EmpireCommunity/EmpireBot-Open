@@ -203,6 +203,31 @@ describe('writing grants and command rules', () => {
     ).toMatchObject([row]);
   });
 
+  it.each([
+    ['a grant to it', { grants: [{ ...grant, roleId: OTHER }] }, 'unknown_entry'],
+    [
+      'a rule of a command that takes none',
+      {
+        commandRules: [
+          { commandKey: 'core.preferences', subjectType: 'role', subjectId: OTHER, effect: 'deny', cooldownSeconds: null },
+        ],
+      },
+      'rule_not_allowed',
+    ],
+  ])('keeps no id nobody verified when %s is refused', async (_, set, code) => {
+    // The id of a member, sent as that of a role.
+    const fresh = createAuthorizer(authorizerOptions);
+    const service = createPermissionService({ pool: authorizerOptions.pool as never, authorizer: fresh, manifests });
+
+    const request = { guildId: GUILD, revision: await revision(), set: { grants: [], commandRules: [], ...set } };
+    expect(await service.replace({ ...request, staff: owner })).toEqual({ ok: false, reasonKey: `errors.${code}` });
+    await fresh.close();
+
+    const recorded = await query("SELECT * FROM empirebot.audit_event WHERE outcome = 'denied'");
+    expect(recorded).toMatchObject([{ actor_id: OWNER, reason: code, target_kind: null, target_id: null }]);
+    expect(JSON.stringify(recorded[0]?.['detail'])).not.toContain(OTHER);
+  });
+
   it('takes no role from what a panel actor sends along', async () => {
     // BOTS is above the actor and holds lab.ban.
     await query(`INSERT INTO empirebot.permission_grant VALUES (${GUILD}, ${BOTS}, 'lab.ban', 'allow')`);
@@ -311,6 +336,13 @@ describe('blocking a member', () => {
     expect(await block(OTHER, owner, { reason: 'a\r\nb' })).toEqual({ ok: true });
   });
 
+  it('is refused, not a failure, for a reason with half of a character', async () => {
+    const result = await block(OTHER, owner, { reason: 'a\ud800b' });
+
+    expect(result).toEqual({ ok: false, reasonKey: 'errors.invalid_input' });
+    expect(await query('SELECT 1 FROM empirebot.member_block')).toEqual([]);
+  });
+
   it('is not lifted without the capability', async () => {
     await grantBlock();
     await block(OTHER);
@@ -399,6 +431,36 @@ describe('module switches, settings and language', () => {
     // Broken settings of the core must not silence the server.
     await query(`UPDATE empirebot.guild_setting SET data = '{"locale": "xx"}' WHERE module_id = 'core'`);
     expect(await ask()).toMatchObject({ guild: 'en' });
+  });
+});
+
+describe('reading for a screen', () => {
+  it('shows settings, permissions and modules only to who may change them', async () => {
+    const at = await revision();
+    await replace(owner, { grants: [grant] }, at);
+    const subject = { kind: 'capability', key: 'lab.ban' } as const;
+    const read = (staff: Staff) => ({
+      settings: configuration.viewSettings({ guildId: GUILD, moduleId: 'lab', staff }),
+      permissions: permissions.view({ guildId: GUILD, staff, subject }),
+      modules: configuration.listModules({ guildId: GUILD, staff }),
+    });
+
+    for (const answer of Object.values(read(stranger))) expect(await answer).toEqual(denied);
+
+    const allowed = read(owner);
+    expect(await allowed.settings).toMatchObject({ ok: true, value: { limit: 3 } });
+    expect(await allowed.permissions).toMatchObject({ ok: true, entries: [{ subjectId: MEMBERS, effect: 'allow' }] });
+    expect(await allowed.modules).toMatchObject({ ok: true, modules: [{ moduleId: 'lab' }] });
+  });
+
+  it('does not write a menu choice for who may not', async () => {
+    const edit = { list: 'role', effect: 'allow', ids: [MEMBERS] } as const;
+    const subject = { kind: 'capability', key: 'lab.ban' } as const;
+
+    const result = await permissions.edit({ guildId: GUILD, revision: await revision(), staff: stranger, subject, edit });
+
+    expect(result).toEqual(denied);
+    expect(await query('SELECT 1 FROM empirebot.permission_grant')).toEqual([]);
   });
 });
 

@@ -163,7 +163,13 @@ beforeAll(async () => {
   app = createBotApp({
     modules: [{ manifest: labManifest, bot: labBot() }],
     translator,
-    ...composeBot({ pool, authorizer, manifests: [coreManifest, labManifest], logger }),
+    ...composeBot({
+      pool,
+      authorizer,
+      manifests: [coreManifest, labManifest],
+      logger,
+      alerts: { threshold: 10, windowMinutes: 10, sender: { send: async () => undefined } },
+    }),
     logger,
     token: new Secret('synthetic-token'),
     allowedGuildIds: [],

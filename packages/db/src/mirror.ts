@@ -1,4 +1,10 @@
-import type { MirrorChannel, MirrorMember, MirrorRole, MirrorStore } from '@empirecommunity/bot-contracts';
+import type {
+  LostCommand,
+  MirrorChannel,
+  MirrorMember,
+  MirrorRole,
+  MirrorStore,
+} from '@empirecommunity/bot-contracts';
 
 import type { Client, Pool } from './connection.js';
 import { bumpRevision, lockRevision, transaction } from './transaction.js';
@@ -46,19 +52,62 @@ const ROLE_ROWS = [
   ['command_rule', 'subject_id', "AND subject_type = 'role' AND effect IS DISTINCT FROM 'allow'"],
 ] as const;
 
+// The commands left with allow rules of which none names something that still exists, among those that named one of
+// the just removed. Read after the removal, in its transaction: what was lost before is not reported again.
+async function lostCommands(
+  client: Client,
+  guildId: string,
+  subjectType: LostCommand['subjectType'],
+  removed: readonly string[],
+): Promise<LostCommand[]> {
+  if (removed.length === 0) return [];
+  const [table, column] = subjectType === 'role' ? ['guild_role', 'role_id'] : ['guild_channel', 'channel_id'];
+  const { rows } = await client.query<{ commandKey: string; subjectIds: string[] }>(
+    `SELECT r.command_key AS "commandKey",
+            array_agg(r.subject_id::text ORDER BY r.subject_id) FILTER (WHERE r.subject_id = ANY($3::bigint[]))
+              AS "subjectIds"
+       FROM empirebot.command_rule r
+      WHERE r.guild_id = $1 AND r.subject_type = $2 AND r.effect = 'allow'
+      GROUP BY r.command_key
+     HAVING bool_or(r.subject_id = ANY($3::bigint[]))
+        AND NOT bool_or(EXISTS (SELECT 1 FROM empirebot.${table} s
+                                 WHERE s.guild_id = $1 AND s.${column} = r.subject_id))
+      ORDER BY r.command_key`,
+    [guildId, subjectType, removed],
+  );
+  return rows.map((row) => ({ ...row, subjectType }));
+}
+
 // Removes what names the roles that match: "= $2" for one, "<> ALL($2)" for those not listed. A role that is gone
 // changes the permission revision, so that a writer that read it before is refused.
-async function removeRoles(client: Client, guildId: string, match: string, roles: unknown): Promise<void> {
+async function removeRoles(client: Client, guildId: string, match: string, roles: unknown): Promise<LostCommand[]> {
   await lockRevision(client, guildId);
   let removed = 0;
+  let gone: string[] = [];
   for (const [table, column, condition] of ROLE_ROWS) {
-    const { rowCount } = await client.query(
-      `DELETE FROM empirebot.${table} WHERE guild_id = $1 AND ${column} ${match} ${condition}`,
+    const returning = table === 'guild_role' ? 'RETURNING role_id::text AS id' : '';
+    const { rowCount, rows } = await client.query<{ id: string }>(
+      `DELETE FROM empirebot.${table} WHERE guild_id = $1 AND ${column} ${match} ${condition} ${returning}`,
       [guildId, roles],
     );
     removed += rowCount ?? 0;
+    if (table === 'guild_role') gone = rows.map(({ id }) => id);
   }
   if (removed > 0) await bumpRevision(client, guildId);
+  return lostCommands(client, guildId, 'role', gone);
+}
+
+async function removeChannels(client: Client, guildId: string, match: string, channels: unknown) {
+  const { rows } = await client.query<{ id: string }>(
+    `DELETE FROM empirebot.guild_channel WHERE guild_id = $1 AND channel_id ${match} RETURNING channel_id::text AS id`,
+    [guildId, channels],
+  );
+  return lostCommands(
+    client,
+    guildId,
+    'channel',
+    rows.map(({ id }) => id),
+  );
 }
 
 // Whoever is not in the list left; the list replaces every mirrored role.
@@ -104,18 +153,18 @@ function saveGuild(pool: Pool): ServerWrites['saveGuild'] {
            SET name = excluded.name, owner_id = excluded.owner_id, joined_at = excluded.joined_at, left_at = NULL`,
         [guild.guildId, guild.name, guild.ownerId, guild.joinedAt],
       );
-      await removeRoles(client, guild.guildId, '<> ALL($2::bigint[])', guild.roles.map(({ roleId }) => roleId));
+      const roleIds = guild.roles.map(({ roleId }) => roleId);
+      const lostRoles = await removeRoles(client, guild.guildId, '<> ALL($2::bigint[])', roleIds);
       await upsertRoles(client, guild.guildId, guild.roles);
-      await client.query('DELETE FROM empirebot.guild_channel WHERE guild_id = $1 AND channel_id <> ALL($2::bigint[])', [
-        guild.guildId,
-        guild.channels.map(({ channelId }) => channelId),
-      ]);
+      const channelIds = guild.channels.map(({ channelId }) => channelId);
+      const lostChannels = await removeChannels(client, guild.guildId, '<> ALL($2::bigint[])', channelIds);
       await upsertChannels(client, guild.guildId, guild.channels);
       await client.query(
         `INSERT INTO empirebot.guild_sync (guild_id, state) VALUES ($1, 'syncing')
          ON CONFLICT (guild_id) DO UPDATE SET state = 'syncing'`,
         [guild.guildId],
       );
+      return [...lostRoles, ...lostChannels];
     });
 }
 
@@ -160,12 +209,8 @@ function partWrites(pool: Pool): PartWrites {
     saveRole: (guildId, role) => transaction(pool, (client) => upsertRoles(client, guildId, [role])),
     deleteRole: (guildId, roleId) => transaction(pool, (client) => removeRoles(client, guildId, '= $2', roleId)),
     saveChannel: (guildId, channel) => transaction(pool, (client) => upsertChannels(client, guildId, [channel])),
-    async deleteChannel(guildId, channelId) {
-      await pool.query('DELETE FROM empirebot.guild_channel WHERE guild_id = $1 AND channel_id = $2', [
-        guildId,
-        channelId,
-      ]);
-    },
+    deleteChannel: (guildId, channelId) =>
+      transaction(pool, (client) => removeChannels(client, guildId, '= $2', channelId)),
     saveMember: (guildId, { userId, joinedAt, roleIds }) =>
       transaction(pool, async (client) => {
         await client.query(

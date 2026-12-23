@@ -34,3 +34,21 @@ describe('the gender of a text', () => {
     expect(renderer.message({ key: 'lab.done', ...named }, voice).content).toBe(expected);
   });
 });
+
+describe('a message Discord would refuse', () => {
+  const renderer = createRenderer(translator, 'lab', (action) => ({ action, type: 'select', public: true }));
+  const select = (options: number) => ({
+    kind: 'string' as const,
+    action: 'pick',
+    shortId: 'x',
+    placeholderKey: 'lab.items_other',
+    options: Array.from({ length: options }, (_, index) => ({ value: String(index), label: 'one' })),
+  });
+
+  it.each([
+    ['more than 25 options', { key: 'lab.items_other', selects: [select(26)] }],
+    ['more than 5 rows', { key: 'lab.items_other', selects: Array.from({ length: 6 }, () => select(1)) }],
+  ])('is not built: %s', (_, spec) => {
+    expect(() => renderer.message(spec, { locale: 'en', gender: null })).toThrow(/more than/);
+  });
+});

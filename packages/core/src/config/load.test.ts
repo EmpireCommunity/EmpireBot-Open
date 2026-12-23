@@ -139,6 +139,21 @@ describe('configuration', () => {
     expect(keys(refused)).toEqual(['MEMBER_GRACE_DAYS']);
   });
 
+  it.each([
+    [{}, { threshold: 10, windowMinutes: 10 }],
+    [{ ALERT_SUMMARY_THRESHOLD: '1', ALERT_WINDOW_MINUTES: '1440' }, { threshold: 1, windowMinutes: 1440 }],
+  ])('reads the volume of change alerts: %o', (env, alerts) => {
+    expect(loadBotConfig({ ...bot, ...env }).alerts).toEqual(alerts);
+  });
+
+  it.each(['0', '1441', '-1', '10m'])('refuses a volume of change alerts of %s', (value) => {
+    const refused = failure(() =>
+      loadBotConfig({ ...bot, ALERT_SUMMARY_THRESHOLD: value, ALERT_WINDOW_MINUTES: value }),
+    );
+
+    expect(keys(refused)).toEqual(['ALERT_SUMMARY_THRESHOLD', 'ALERT_WINDOW_MINUTES']);
+  });
+
   it('treats an empty variable as not set', () => {
     expect(keys(failure(() => loadMigrateConfig({ ...database, DATABASE_HOST: '' })))).toEqual(['DATABASE_HOST']);
   });

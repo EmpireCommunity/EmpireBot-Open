@@ -24,6 +24,57 @@
           }
         }
       }
+    },
+    "modules": {
+      "name": "módulos",
+      "description": "Ligue ou desligue os recursos deste servidor"
+    },
+    "language": {
+      "name": "idioma",
+      "description": "Escolha o idioma deste servidor"
+    },
+    "permissions": {
+      "name": "permissões",
+      "description": "Quem pode usar cada comando e capacidade"
+    },
+    "alerts": {
+      "name": "alertas",
+      "description": "Onde as mudanças de configuração são avisadas"
+    },
+    "block": {
+      "name": "bloquear",
+      "description": "Impeça um membro de usar o bot",
+      "options": {
+        "member": {
+          "name": "membro",
+          "description": "Quem bloquear"
+        },
+        "reason": {
+          "name": "motivo",
+          "description": "Fica para a staff. Não escreva dados pessoais aqui"
+        },
+        "duration": {
+          "name": "duração",
+          "description": "Por quanto tempo; permanente se não escolher",
+          "choices": {
+            "1h": "1 hora",
+            "1d": "1 dia",
+            "7d": "7 dias",
+            "30d": "30 dias",
+            "permanent": "Até desbloquear"
+          }
+        }
+      }
+    },
+    "unblock": {
+      "name": "desbloquear",
+      "description": "Deixe um membro bloqueado usar o bot de novo",
+      "options": {
+        "member": {
+          "name": "membro",
+          "description": "Quem desbloquear"
+        }
+      }
     }
   },
   "preferences": {
@@ -31,5 +82,100 @@
     "saved_female": "Pronto, você está configurada.",
     "saved_male": "Pronto, você está configurado.",
     "nothing": "Nada mudou. Use as opções deste comando para escolher o idioma, o tratamento ou os dois."
+  },
+  "screen": {
+    "back": "Voltar",
+    "previous": "Anterior",
+    "next": "Próxima"
+  },
+  "modules": {
+    "none": "Não há módulo que possa ser ligado ou desligado.",
+    "screen": "Módulos ligados: {{on}}\nMódulos desligados: {{off}}",
+    "pick": "Ligar ou desligar um módulo",
+    "turnOn": "Ligar: {{module}}",
+    "turnOff": "Desligar: {{module}}"
+  },
+  "language": {
+    "current": {
+      "en": "O bot escreve em inglês neste servidor.",
+      "pt-BR": "O bot escreve em português neste servidor."
+    },
+    "choose": {
+      "en": "English",
+      "pt-BR": "Português (Brasil)"
+    }
+  },
+  "permissions": {
+    "home": "Escolha uma capacidade para dizer quais cargos a têm, ou um comando para dizer onde e por quem ele pode ser usado.",
+    "capability": "Capacidade {{name}}: o primeiro menu lista os cargos que a têm, o segundo os cargos a que ela é negada.",
+    "capabilityGone": "Capacidade {{name}}: o primeiro menu lista os cargos que a têm, o segundo os cargos a que ela é negada.\nEntradas de cargos apagados: {{gone}}.",
+    "command": "Comando {{name}}: cargos permitidos, cargos negados, canais permitidos e canais negados. Eles só restringem: com a lista de permitidos vazia, vale para todos que podem usá-lo.",
+    "commandGone": "Comando {{name}}: cargos permitidos, cargos negados, canais permitidos e canais negados.\nEntradas de cargos ou canais apagados: {{gone}}. Uma lista de permitidos só com apagados recusa todo mundo.",
+    "cooldown": "Comando {{name}}: escolha um tempo de espera e depois a quem ele vale.",
+    "cooldownFor": "Comando {{name}}: cargos e canais que esperam {{seconds}} s entre usos.",
+    "cooldowns": "Tempo de espera",
+    "clean": "Remover entradas apagadas",
+    "tooMany": "Itens demais para editar aqui",
+    "seconds": "{{seconds}} s",
+    "pick": {
+      "capability": "Escolha uma capacidade",
+      "command": "Escolha um comando",
+      "allow_role": "Cargos permitidos",
+      "deny_role": "Cargos negados",
+      "allow_channel": "Canais permitidos",
+      "deny_channel": "Canais negados",
+      "cooldown_role": "Cargos com este tempo de espera",
+      "cooldown_channel": "Canais com este tempo de espera",
+      "seconds": "Escolha um tempo de espera"
+    },
+    "cleared": {
+      "role": "Retirado deste menu: cargo de ID {{ids}}.",
+      "channel": "Retirado deste menu: canal de ID {{ids}}."
+    }
+  },
+  "alerts": {
+    "screen": "As mudanças de configuração são avisadas no canal escolhido abaixo.",
+    "screenNone": "Sem canal de alertas: o dono do servidor recebe os avisos por mensagem direta.",
+    "pick": "Canal de alertas",
+    "off": "Remover o canal",
+    "notDelivered": "Salvo, mas não consegui postar nesse canal. Confira se posso vê-lo e enviar mensagens nele.",
+    "moved": "Os alertas de mudança agora vão para o canal de ID {{channel}}. Alterado pelo usuário de ID {{by}}.",
+    "removed": "O canal de alertas foi removido: o dono do servidor recebe os avisos por mensagem direta. Alterado pelo usuário de ID {{by}}.",
+    "unreachable": "Não consigo postar no novo canal de alertas, ID {{channel}}.",
+    "summary_one": "{{count}} mudança sensível em {{minutes}} minutos. Veja o registro de auditoria.",
+    "summary_many": "{{count}} de mudanças sensíveis em {{minutes}} minutos. Veja o registro de auditoria.",
+    "summary_other": "{{count}} mudanças sensíveis em {{minutes}} minutos. Veja o registro de auditoria.",
+    "summaryItem": "{{name}}: {{times}} (por {{by}})",
+    "grant": {
+      "added": "Concessão criada: capacidade {{capability}}, cargo de ID {{role}}, por {{by}}.",
+      "changed": "Concessão alterada: capacidade {{capability}}, cargo de ID {{role}}, por {{by}}.",
+      "removed": "Concessão removida: capacidade {{capability}}, cargo de ID {{role}}, por {{by}}."
+    },
+    "roleRule": {
+      "added": "Regra de comando criada: comando {{command}}, cargo de ID {{id}}, por {{by}}.",
+      "changed": "Regra de comando alterada: comando {{command}}, cargo de ID {{id}}, por {{by}}.",
+      "removed": "Regra de comando removida: comando {{command}}, cargo de ID {{id}}, por {{by}}."
+    },
+    "channelRule": {
+      "added": "Regra de comando criada: comando {{command}}, canal de ID {{id}}, por {{by}}.",
+      "changed": "Regra de comando alterada: comando {{command}}, canal de ID {{id}}, por {{by}}.",
+      "removed": "Regra de comando removida: comando {{command}}, canal de ID {{id}}, por {{by}}."
+    },
+    "setting": "Configurações alteradas: módulo {{module}}, chaves {{keys}}, por {{by}}.",
+    "module": "Módulo ligado ou desligado: {{module}}, por {{by}}.",
+    "lost": {
+      "role": "O comando {{command}} agora recusa todos a quem as regras valem: os cargos permitidos foram apagados (ID {{ids}}).",
+      "channel": "O comando {{command}} agora recusa todos a quem as regras valem: os canais permitidos foram apagados (ID {{ids}})."
+    },
+    "summaryUnknown": "Nomes que nada declara: {{times}} (por {{by}})",
+    "ownerUnreachable": "Removido, mas não consegui mandar mensagem direta ao dono do servidor: os avisos não têm para onde ir.",
+    "server": "Sobre o servidor de ID {{server}}:",
+    "settingVersion": "Configurações regravadas sem mudança de chaves: módulo {{module}}, por {{by}}."
+  },
+  "block": {
+    "done": "Membro de ID {{member}} bloqueado."
+  },
+  "unblock": {
+    "done": "Membro de ID {{member}} desbloqueado."
   }
 }

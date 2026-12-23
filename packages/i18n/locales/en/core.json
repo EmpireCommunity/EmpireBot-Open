@@ -24,10 +24,155 @@
           }
         }
       }
+    },
+    "modules": {
+      "name": "modules",
+      "description": "Turn the features of this server on or off"
+    },
+    "language": {
+      "name": "language",
+      "description": "Choose the language of this server"
+    },
+    "permissions": {
+      "name": "permissions",
+      "description": "Who may use each command and capability"
+    },
+    "alerts": {
+      "name": "alerts",
+      "description": "Where changes of configuration are announced"
+    },
+    "block": {
+      "name": "block",
+      "description": "Stop a member from using the bot",
+      "options": {
+        "member": {
+          "name": "member",
+          "description": "Who to block"
+        },
+        "reason": {
+          "name": "reason",
+          "description": "Kept for staff. Do not write personal data here"
+        },
+        "duration": {
+          "name": "duration",
+          "description": "How long; permanent when not chosen",
+          "choices": {
+            "1h": "1 hour",
+            "1d": "1 day",
+            "7d": "7 days",
+            "30d": "30 days",
+            "permanent": "Until unblocked"
+          }
+        }
+      }
+    },
+    "unblock": {
+      "name": "unblock",
+      "description": "Let a blocked member use the bot again",
+      "options": {
+        "member": {
+          "name": "member",
+          "description": "Who to unblock"
+        }
+      }
     }
   },
   "preferences": {
     "saved": "Done, your preferences are saved.",
     "nothing": "Nothing changed. Use the options of this command to choose a language, a form of address or both."
+  },
+  "screen": {
+    "back": "Back",
+    "previous": "Previous",
+    "next": "Next"
+  },
+  "modules": {
+    "none": "No module can be switched here.",
+    "screen": "Modules on: {{on}}\nModules off: {{off}}",
+    "pick": "Turn a module on or off",
+    "turnOn": "Turn on: {{module}}",
+    "turnOff": "Turn off: {{module}}"
+  },
+  "language": {
+    "current": {
+      "en": "The bot writes in English in this server.",
+      "pt-BR": "The bot writes in Portuguese in this server."
+    },
+    "choose": {
+      "en": "English",
+      "pt-BR": "Português (Brasil)"
+    }
+  },
+  "permissions": {
+    "home": "Choose a capability to say which roles hold it, or a command to say where and by whom it may be used.",
+    "capability": "Capability {{name}}: the first menu lists the roles that hold it, the second the roles that are denied it.",
+    "capabilityGone": "Capability {{name}}: the first menu lists the roles that hold it, the second the roles that are denied it.\nEntries of deleted roles: {{gone}}.",
+    "command": "Command {{name}}: allowed roles, denied roles, allowed channels and denied channels. These only restrict: with an empty allowed list, everyone who may use it can.",
+    "commandGone": "Command {{name}}: allowed roles, denied roles, allowed channels and denied channels.\nEntries of deleted roles or channels: {{gone}}. An allowed list of only deleted ones refuses everyone.",
+    "cooldown": "Command {{name}}: choose a waiting time, then who it applies to.",
+    "cooldownFor": "Command {{name}}: roles and channels that wait {{seconds}} s between uses.",
+    "cooldowns": "Waiting time",
+    "clean": "Remove deleted entries",
+    "tooMany": "Too many to edit here",
+    "seconds": "{{seconds}} s",
+    "pick": {
+      "capability": "Choose a capability",
+      "command": "Choose a command",
+      "allow_role": "Allowed roles",
+      "deny_role": "Denied roles",
+      "allow_channel": "Allowed channels",
+      "deny_channel": "Denied channels",
+      "cooldown_role": "Roles with this waiting time",
+      "cooldown_channel": "Channels with this waiting time",
+      "seconds": "Choose a waiting time"
+    },
+    "cleared": {
+      "role": "Removed from this menu: role ID {{ids}}.",
+      "channel": "Removed from this menu: channel ID {{ids}}."
+    }
+  },
+  "alerts": {
+    "screen": "Changes of configuration are announced in the channel chosen below.",
+    "screenNone": "No alert channel: the server owner gets the alerts by direct message.",
+    "pick": "Alert channel",
+    "off": "Remove the channel",
+    "notDelivered": "Saved, but I could not post in that channel. Check that I can see it and send messages there.",
+    "moved": "Change alerts now go to the channel with ID {{channel}}. Changed by user ID {{by}}.",
+    "removed": "The alert channel was removed: the server owner gets the alerts by direct message. Changed by user ID {{by}}.",
+    "unreachable": "I cannot post in the new alert channel, ID {{channel}}.",
+    "summary_one": "{{count}} sensitive change in {{minutes}} minutes. See the audit log.",
+    "summary_other": "{{count}} sensitive changes in {{minutes}} minutes. See the audit log.",
+    "summaryItem": "{{name}}: {{times}} (by {{by}})",
+    "grant": {
+      "added": "Grant added: capability {{capability}}, role ID {{role}}, by {{by}}.",
+      "changed": "Grant changed: capability {{capability}}, role ID {{role}}, by {{by}}.",
+      "removed": "Grant removed: capability {{capability}}, role ID {{role}}, by {{by}}."
+    },
+    "roleRule": {
+      "added": "Command rule added: command {{command}}, role ID {{id}}, by {{by}}.",
+      "changed": "Command rule changed: command {{command}}, role ID {{id}}, by {{by}}.",
+      "removed": "Command rule removed: command {{command}}, role ID {{id}}, by {{by}}."
+    },
+    "channelRule": {
+      "added": "Command rule added: command {{command}}, channel ID {{id}}, by {{by}}.",
+      "changed": "Command rule changed: command {{command}}, channel ID {{id}}, by {{by}}.",
+      "removed": "Command rule removed: command {{command}}, channel ID {{id}}, by {{by}}."
+    },
+    "setting": "Settings changed: module {{module}}, keys {{keys}}, by {{by}}.",
+    "module": "Module switch changed: {{module}}, by {{by}}.",
+    "lost": {
+      "role": "Command {{command}} now refuses everyone its rules apply to: its allowed roles were deleted (ID {{ids}}).",
+      "channel": "Command {{command}} now refuses everyone its rules apply to: its allowed channels were deleted (ID {{ids}})."
+    },
+    "summaryUnknown": "Names that nothing declares: {{times}} (by {{by}})",
+    "ownerUnreachable": "Removed, but I could not send the server owner a direct message: alerts have nowhere to go.",
+    "server": "About the server with ID {{server}}:",
+    "settingVersion": "Settings rewritten without a change of keys: module {{module}}, by {{by}}."
+  },
+  "block": {
+    "done": "Blocked the member with ID {{member}}."
+  },
+  "unblock": {
+    "done": "Unblocked the member with ID {{member}}."
   }
 }

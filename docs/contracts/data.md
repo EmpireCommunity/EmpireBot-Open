@@ -33,7 +33,7 @@ Sections changed for the module system are **proposed** until the maintainers ap
 | `permission_revision` | server, revision of its grants and command rules | none |
 | `retention_setting` | grace days of the installation | none |
 | `audit_event` | producer (database role), actor, action, target, outcome, reason, time | accountability; 1 year; pseudonymize on erase |
-| `change_notice` | table, key, server, database role, time | alerts; deleted once handled, at most 7 days |
+| `change_notice` | table, key, server, database role, time | alerts; deleted once posted; expiry: [jobs.md](jobs.md#change-alerts) |
 | `guild_alert_channel` | server, channel | none |
 | `action_request` | created with the first action type, not in F0 ([jobs.md](jobs.md#action_request)) | execute and report; 7 days after the end |
 | `panel_session`, `oauth_flow` | hashes, user, times, two-factor flag | login; 7 days after expiry; delete |

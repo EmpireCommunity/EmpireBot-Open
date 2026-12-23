@@ -40,7 +40,11 @@ server.listen(0, '127.0.0.1', () => {
       checkCooldown: async () => ({ allowed: true }),
       resolveLocale: async () => ({ member: 'en', guild: 'en', gender: null }),
     },
-    services: { preferences: { save: async () => undefined } },
+    // No interaction and no notice reaches a bot that never connects.
+    services: /** @type {import('../../packages/gateway/src/core-commands.js').CoreServices} */ (
+      /** @type {unknown} */ ({ preferences: { save: async () => undefined } })
+    ),
+    alerts: { deliver: async () => undefined, lost: () => undefined },
     logger: {
       debug: nothing,
       info: nothing,

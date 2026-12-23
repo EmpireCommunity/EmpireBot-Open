@@ -108,6 +108,9 @@ services:
       HEALTH_PORT: '8081'
       # Optional: server ids separated by commas. The bot leaves every other server. Empty means no list.
       ALLOWED_GUILD_IDS: ${ALLOWED_GUILD_IDS:-}
+      # Sensitive configuration changes in one server before the alerts become one summary, and in how long.
+      ALERT_SUMMARY_THRESHOLD: ${ALERT_SUMMARY_THRESHOLD:-10}
+      ALERT_WINDOW_MINUTES: ${ALERT_WINDOW_MINUTES:-10}
     secrets:
       - source: db_bot_password
         target: database_password

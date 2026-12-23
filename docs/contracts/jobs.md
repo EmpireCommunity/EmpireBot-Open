@@ -116,6 +116,12 @@ switches, settings keys a module declares sensitive, and a change of the alert c
 
 - The alert channel (`guild_alert_channel`) is written **only by `bot`**, by a command that needs
   `core.permissions.manage`; the panel cannot change it. A change is announced in the previous channel too.
+- A server gets at most as many changes of the alert channel in one window as the volume threshold below:
+  further ones are refused and nothing is written, so that every change made is announced and the messages of the moves
+  stay bounded. The server owner is never refused, so they can always take the alerts back. Changes of one server are
+  made one at a time, each announced in the channel the one before it set.
+- An update of a module's settings by a role other than `bot` that changed no key is announced too: the schema version
+  alone decides how the rest is read. A direct message says which server it is about.
 - With no channel configured, or when posting fails, the `bot` sends the server owner a direct message and the setup
   diagnostics report it.
 - Alerts are part of the core, not a module: no switch turns them off. Ids and capability names only, no mentions.
@@ -128,8 +134,9 @@ switches, settings keys a module declares sensitive, and a change of the alert c
   never a panel or server setting), the `bot` posts **one summary per window** instead of one message per change: each
   distinct capability, module and settings key once, with its count and the database role, and "see the audit log". The
   same limit applies to the direct messages to the owner.
-- A notice is deleted once it is in a posted message, and at the latest after 7 days. Notices wait while the bot is
-  offline.
+- A notice is deleted once it is in a posted message. One older than 7 days is deleted at a failed attempt to post it,
+  never before one, so it can outlast 7 days; of a server the bot left, without an attempt. What is dropped unannounced
+  is counted in the log. Notices wait while the bot is offline.
 
 ## Results
 

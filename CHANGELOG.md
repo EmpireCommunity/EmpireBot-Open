@@ -8,14 +8,15 @@ All notable changes to this project are documented here. The format follows
 
 ### Changed
 
-- **A module is now off in every server until staff turn it on**, the sample module included. The command that turns it
-  on comes in a later change.
+- **A module is now off in every server until staff turn it on**, the sample module included, with `/bot modules`.
 - `createBotApp` takes `services`, `checkCooldown` and `resolveLocale` take and return more, and a module id `bot` is
   refused: the core's slash command is `/bot`.
 - Contracts: `AuthorizationRequest` is a union, so a request with neither or both of `capability` and `public` does not
   compile (actors `panel` and `system` added); `InteractionRoles` is now `InteractionContext`. A public component must
   name its `command`, or the boot fails.
 - Job and schedule data, and their keys, refuse network addresses by the rule the logger applies.
+- `createBotApp` also takes `alerts`, and the mirror store's `saveGuild`, `deleteRole` and `deleteChannel` return the
+  commands a removal left with no allowed role or channel.
 
 ### Added
 
@@ -23,6 +24,12 @@ All notable changes to this project are documented here. The format follows
   are enforced and used by `bot`; the temporary stand-ins are gone. A blocked member or a disabled module still leaves
   the core's member data commands usable, and no command of a module can claim that.
 - `/bot preferences`: a member chooses the language and the form of address of the replies they get.
+- `/bot modules`, `language`, `permissions`, `alerts`, `block` and `unblock`: staff configure a server from Discord,
+  with menus and buttons. `permissions`, `alerts`, `block` and `unblock` need a recent two-factor confirmation.
+- Change alerts: sensitive changes of configuration, and a command left with no allowed role or channel by a deletion,
+  are posted in the staff alert channel or sent to the server owner, as one summary above a volume set by
+  `ALERT_SUMMARY_THRESHOLD` and `ALERT_WINDOW_MINUTES`.
+- Replies can carry select menus.
 - Services that write grants, command rules, blocks, module switches, settings and the server language, each with its
   audit row in the same transaction. Grants and rules are written only against the revision that was read, and nobody
   gives, takes or restricts what they do not hold or a role not below their own.

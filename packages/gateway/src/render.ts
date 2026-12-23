@@ -6,6 +6,8 @@ import {
   type MessageParams,
   type MessageSpec,
   type ModalFieldDeclaration,
+  type SelectOption,
+  type SelectSpec,
 } from '@empirecommunity/bot-contracts';
 import type { Translator } from '@empirecommunity/bot-i18n';
 import { ButtonStyle, ComponentType, escapeMarkdown, TextInputStyle } from 'discord.js';
@@ -16,6 +18,10 @@ const MAX_CONTENT = 2000;
 const MAX_BUTTONS = 25;
 const BUTTONS_PER_ROW = 5;
 const MAX_LABEL = 80;
+const MAX_ROWS = 5;
+const MAX_CHOICES = 25;
+const MAX_CHOICE_LABEL = 100;
+const MAX_PLACEHOLDER = 150;
 const STYLES = {
   primary: ButtonStyle.Primary,
   secondary: ButtonStyle.Secondary,
@@ -58,7 +64,7 @@ export function createRenderer(
   moduleId: string,
   component: (action: string) => ComponentDeclaration | undefined,
 ): Renderer {
-  const declared = (action: string, type: 'button' | 'modal') => {
+  const declared = (action: string, type: 'button' | 'select' | 'modal') => {
     const declaration = component(action);
     if (declaration?.type !== type) throw new Error(`module ${moduleId} declares no ${type} "${action}"`);
     return declaration;
@@ -87,6 +93,52 @@ export function createRenderer(
     }));
   };
 
+  // Plain text to Discord: nothing to escape.
+  const option = (spec: SelectOption, voice: Voice) => ({
+    label: ('label' in spec ? spec.label : say(voice, spec.labelKey, { ...spec.params })).slice(0, MAX_CHOICE_LABEL),
+    value: spec.value,
+    ...(spec.selected && { default: true }),
+  });
+
+  const chosen = (type: 'role' | 'channel', ids: readonly string[] | undefined) =>
+    ids && ids.length > 0 ? { default_values: ids.map((id) => ({ id, type })) } : {};
+
+  const choices = (spec: SelectSpec, voice: Voice) => {
+    if (spec.kind === 'string') {
+      if (spec.options.length > MAX_CHOICES) throw new Error(`more than ${MAX_CHOICES} options`);
+      return { type: ComponentType.StringSelect, options: spec.options.map((one) => option(one, voice)) };
+    }
+    if (spec.kind === 'role') return { type: ComponentType.RoleSelect, ...chosen('role', spec.selected) };
+    const types = spec.channelTypes && { channel_types: spec.channelTypes };
+    return { type: ComponentType.ChannelSelect, ...types, ...chosen('channel', spec.selected) };
+  };
+
+  const select = (spec: SelectSpec, voice: Voice) => {
+    declared(spec.action, 'select');
+    const { min = 1, max = 1, disabled = false } = spec;
+    return {
+      type: ComponentType.ActionRow,
+      components: [
+        {
+          ...choices(spec, voice),
+          custom_id: buildCustomId({ module: moduleId, action: spec.action, shortId: spec.shortId }),
+          placeholder: say(voice, spec.placeholderKey).slice(0, MAX_PLACEHOLDER),
+          min_values: min,
+          max_values: max,
+          // Discord: min_values may be 0 only when nothing is required.
+          ...(min === 0 && { required: false }),
+          ...(disabled && { disabled }),
+        },
+      ],
+    };
+  };
+
+  const layout = ({ selects = [], buttons = [] }: MessageSpec, voice: Voice) => {
+    const all = [...selects.map((spec) => select(spec, voice)), ...rows(buttons, voice)];
+    if (all.length > MAX_ROWS) throw new Error(`more than ${MAX_ROWS} rows of components`);
+    return all;
+  };
+
   const textInput = (action: string, field: ModalFieldDeclaration, voice: Voice) => ({
     type: ComponentType.Label,
     label: say(voice, `${moduleId}.components.${action}.fields.${field.id}`),
@@ -105,7 +157,7 @@ export function createRenderer(
       const voice = spec.gender === undefined ? answered : { ...answered, gender: spec.gender };
       const content = say(voice, spec.key, escapeParams(spec.params));
       if (content.length > MAX_CONTENT) throw new Error(`message ${spec.key} is over ${MAX_CONTENT} characters`);
-      return { content, components: rows(spec.buttons ?? [], voice) };
+      return { content, components: layout(spec, voice) };
     },
     modal(action, shortId, voice) {
       const declaration = declared(action, 'modal');

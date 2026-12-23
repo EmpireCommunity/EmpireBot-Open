@@ -3,6 +3,8 @@
  * part reads the gateway, bot-db writes the rows. Ids and permission bits are strings.
  */
 
+import type { LostCommand } from './alerts.js';
+
 export interface MirrorRole {
   readonly roleId: string;
   readonly name: string;
@@ -58,13 +60,13 @@ export interface MirrorStore {
   /** Events may have been missed: no server is fresh until synchronized again. */
   markAllStale(): Promise<void>;
   /** The bot is in this server. Replaces its roles and channels, and leaves it synchronizing. */
-  saveGuild(guild: MirrorGuild): Promise<void>;
+  saveGuild(guild: MirrorGuild): Promise<readonly LostCommand[]>;
   updateGuild(guildId: string, details: MirrorGuildDetails): Promise<void>;
   saveRole(guildId: string, role: MirrorRole): Promise<void>;
   /** With its member roles, grants and command rules, except the allow rules. */
-  deleteRole(guildId: string, roleId: string): Promise<void>;
+  deleteRole(guildId: string, roleId: string): Promise<readonly LostCommand[]>;
   saveChannel(guildId: string, channel: MirrorChannel): Promise<void>;
-  deleteChannel(guildId: string, channelId: string): Promise<void>;
+  deleteChannel(guildId: string, channelId: string): Promise<readonly LostCommand[]>;
   saveMember(guildId: string, member: MirrorMember): Promise<void>;
   removeMember(guildId: string, userId: string): Promise<void>;
   /** Only ever the complete list: whoever is not in it has left, and the server becomes fresh. */

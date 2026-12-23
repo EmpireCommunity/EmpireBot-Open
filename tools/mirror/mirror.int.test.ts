@@ -31,6 +31,7 @@ function start(overrides: Partial<MirrorDependencies> = {}) {
     signal: new AbortController().signal,
     isAllowedGuild: () => true,
     requestMembers: (_, guildId, nonce) => void requests.push({ guildId, nonce }),
+    lost: () => undefined,
     ...overrides,
   });
   open.push(mirror);

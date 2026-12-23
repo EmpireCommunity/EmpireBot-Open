@@ -4,6 +4,10 @@ import type { Client, Pool } from './connection.js';
 export async function transaction<T>(pool: Pick<Pool, 'connect'>, work: (client: Client) => Promise<T>): Promise<T> {
   const client = await pool.connect();
   let broken: Error | undefined;
+  // The pool stops listening while a client is in use, so a connection the server drops while no statement runs would
+  // end the process; the next statement fails instead. One drop can be reported twice.
+  const dropped = (error: Error) => (broken = error);
+  client.on('error', dropped);
   try {
     await client.query('BEGIN');
     const result = await work(client);
@@ -14,6 +18,7 @@ export async function transaction<T>(pool: Pick<Pool, 'connect'>, work: (client:
     await client.query('ROLLBACK').catch((failure: Error) => (broken = failure));
     throw error;
   } finally {
+    client.removeListener('error', dropped);
     client.release(broken);
   }
 }

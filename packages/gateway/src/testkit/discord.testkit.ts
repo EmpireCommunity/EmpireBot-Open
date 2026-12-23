@@ -159,8 +159,16 @@ export function openPorts() {
   };
 }
 
-export function openServices() {
-  return { preferences: { save: vi.fn<CoreServices['preferences']['save']>(async () => undefined) } };
+// Every core service refuses but the preferences: what the screens do is tested against the real services.
+export function openServices(): CoreServices {
+  const refused = async () => ({ ok: false, reasonKey: 'errors.denied' }) as const;
+  return {
+    preferences: { save: vi.fn<CoreServices['preferences']['save']>(async () => undefined) },
+    permissions: { catalog: () => ({ capabilities: [], commands: [] }), view: refused, edit: refused },
+    configuration: { listModules: refused, setModuleEnabled: refused, setServerLocale: refused },
+    blocks: { block: refused, unblock: refused },
+    alerts: { channel: refused, setChannel: refused },
+  };
 }
 
 const user = (id: string) => ({ id, username: `user${id.slice(-2)}`, discriminator: '0', avatar: null });

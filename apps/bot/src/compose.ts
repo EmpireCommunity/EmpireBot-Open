@@ -1,9 +1,14 @@
 import type { ModuleManifest } from '@empirecommunity/bot-contracts';
 import {
+  type AlertSender,
+  type AlertService,
+  type AlertVolume,
   type Authorizer,
+  createAlertService,
   createBlockService,
   createConfigurationService,
   createCooldownService,
+  createPermissionService,
   createPreferenceService,
   type Logger,
 } from '@empirecommunity/bot-core';
@@ -13,18 +18,23 @@ import type { CoreServices, GatewayPorts } from '@empirecommunity/bot-gateway';
 /** What the gateway asks of the rest of the bot, built from the services of bot-core. */
 export function composeBot(options: {
   readonly pool: Pool;
-  readonly authorizer: Pick<Authorizer, 'authorize'>;
+  readonly authorizer: Pick<Authorizer, 'authorize' | 'recordDenied'>;
+  /** How alerts are posted, and how many before a summary. */
+  readonly alerts: AlertVolume & { readonly sender: AlertSender; readonly now?: () => number };
   /** The core's and those of every installed module. */
   readonly manifests: readonly ModuleManifest[];
   readonly logger: Logger;
-}): { readonly ports: GatewayPorts; readonly services: CoreServices } {
+}): { readonly ports: GatewayPorts; readonly services: CoreServices; readonly alerts: AlertService } {
   const { pool, manifests, logger } = options;
   const { authorize } = options.authorizer;
   const blocks = createBlockService({ pool, authorize });
   const configuration = createConfigurationService({ pool, authorize, manifests, logger });
   const cooldowns = createCooldownService({ pool });
   const preferences = createPreferenceService({ pool, logger });
+  const permissions = createPermissionService({ pool, authorizer: options.authorizer, manifests });
+  const alerts = createAlertService({ pool, authorize, manifests, logger, ...options.alerts });
   return {
+    alerts,
     ports: {
       authorize,
       isBlocked: blocks.isBlocked,
@@ -32,6 +42,6 @@ export function composeBot(options: {
       checkCooldown: cooldowns.check,
       resolveLocale: preferences.resolveLocale,
     },
-    services: { preferences },
+    services: { preferences, permissions, configuration, blocks, alerts },
   };
 }
