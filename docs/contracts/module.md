@@ -94,7 +94,9 @@ manifest exactly. A handler gets a narrow context and never a library object or 
 otherwise**; a public one uses the server language, and its visibility must match a declared `defer`. Parameters are
 escaped by the context. Buttons are `{ action, shortId, labelKey, style }` and select menus `{ kind: 'string' | 'role' | 'channel', action,
 shortId, placeholderKey, min?, max?, disabled? }`, each menu on its own row, five rows in all: the context builds the
-`custom_id` with the id of the handler's own module. A reply uses the gender of the member who is answered, public ones included; a
+`custom_id` with the id of the handler's own module. A `string` menu takes `options`, each `{ value, selected? }` with a
+`labelKey` (and `params?`) or a `label` shown as it is; a `role` or `channel` menu takes `selected`, the ids chosen
+when it opens, and a `channel` one `channelTypes`, the Discord types it offers. A reply uses the gender of the member who is answered, public ones included; a
 message about someone else sets `gender` (`null` for neutral).
 
 ## Folder layout (enforced by lint)
