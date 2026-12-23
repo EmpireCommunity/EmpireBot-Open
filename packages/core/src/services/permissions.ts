@@ -6,6 +6,7 @@ import { acceptsNoCommandRule } from '../authorization/exemptions.js';
 import { catalogOf, planPermissionChange } from './permission-changes.js';
 import {
   applyEdit,
+  clearedBy,
   entriesOf,
   type PermissionEdit,
   type PermissionSubject,
@@ -37,14 +38,17 @@ export interface PermissionService {
     readonly staff: Staff;
     readonly subject: PermissionSubject;
   }): Promise<Outcome<{ revision: number; entries: readonly SubjectEntry[]; gone: number }>>;
-  /** One choice of a menu, over the revision the menu showed: written by `replace`, with its checks. */
+  /**
+   * One choice of a menu, over the revision the menu showed: written by `replace`, with its checks. `cleared` are the
+   * roles or channels the menu had and no longer has.
+   */
   edit(request: {
     readonly guildId: string;
     readonly revision: number;
     readonly staff: Staff;
     readonly subject: PermissionSubject;
     readonly edit: PermissionEdit;
-  }): Promise<Outcome<{ revision: number }>>;
+  }): Promise<Outcome<{ revision: number; cleared: readonly string[] }>>;
 }
 
 export function createPermissionService(deps: {
@@ -82,8 +86,11 @@ export function createPermissionService(deps: {
       const current = await read({ guildId, staff });
       if (!current.ok) return current;
       if (current.revision !== revision) return refuse('stale_revision');
-      const set = applyEdit(current, subject, edit, await loadGuildSubjects(pool, guildId));
-      return set ? service.replace({ guildId, revision, set, staff }) : refuse('invalid_input');
+      const existing = await loadGuildSubjects(pool, guildId);
+      const set = applyEdit(current, subject, edit, existing);
+      if (!set) return refuse('invalid_input');
+      const written = await service.replace({ guildId, revision, set, staff });
+      return written.ok ? { ...written, cleared: clearedBy(current, subject, edit, existing) } : written;
     },
 
     async replace({ guildId, revision, set, staff }) {

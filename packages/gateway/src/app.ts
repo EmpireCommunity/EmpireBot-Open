@@ -168,7 +168,9 @@ export function createBotApp(options: BotAppOptions): BotApp {
     const query = { guildId, userId, userLocale: '', guildLocale: guild.preferredLocale };
     const locales = await options.ports.resolveLocale(query);
     const locale = 'ownerId' in to ? locales.member : locales.guild;
-    await postAlert(client.rest, to, alertMessages(translator, locale, lines), directChannels);
+    // An owner of several servers has to know which one a direct message is about.
+    const about = 'ownerId' in to ? [{ key: 'core.alerts.server', params: { server: guildId } }, ...lines] : lines;
+    await postAlert(client.rest, to, alertMessages(translator, locale, about), directChannels);
   };
 
   const enforceAllowList = async (guildIds: Iterable<string>) => {

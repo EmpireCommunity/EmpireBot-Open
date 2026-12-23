@@ -1,8 +1,9 @@
-import type { ChangeNotice, ModuleManifest } from '@empirecommunity/bot-contracts';
+import type { ModuleManifest } from '@empirecommunity/bot-contracts';
+import type { DeclaredNames, WaitingNotice } from '@empirecommunity/bot-db';
 
 /**
- * Which recorded changes are announced, and with what words (docs/contracts/jobs.md, "Change alerts"). Pure. What a
- * notice holds was written by whoever made the change, a compromised process included: only identifiers are repeated.
+ * What is announced and with what words (docs/contracts/jobs.md, "Change alerts"). Pure. What a notice holds was
+ * written by whoever made the change, a compromised process included: only identifiers are repeated.
  */
 
 export interface AlertLine {
@@ -11,33 +12,18 @@ export interface AlertLine {
   readonly params?: Readonly<Record<string, string | number>>;
 }
 
-export interface AlertCatalog {
-  /** Capability to whether it is sensitive. */
-  readonly capabilities: ReadonlyMap<string, boolean>;
-  /** Command to the capability it declares; null for a public one. */
-  readonly commands: ReadonlyMap<string, string | null>;
-  /** Module to the settings keys whose change it wants announced. */
-  readonly settings: ReadonlyMap<string, ReadonlySet<string>>;
-}
-
-export interface Classified {
-  readonly sensitive: boolean;
-  /**
-   * What a summary counts it under: declared names only. None for what nobody declares, so that made-up names cannot
-   * grow a summary.
-   */
-  readonly names: readonly string[];
-  readonly by: string;
-  readonly line: AlertLine;
-}
-
-export function alertCatalogOf(manifests: readonly ModuleManifest[]): AlertCatalog {
+/** Sensitive capabilities, the commands that declare one, every module, and the settings keys each announces. */
+export function declaredNames(manifests: readonly ModuleManifest[]): DeclaredNames {
   const capabilities = manifests.flatMap((manifest) => manifest.capabilities ?? []);
   const commands = manifests.flatMap((manifest) => manifest.commands ?? []);
+  const sensitive = new Set(capabilities.filter((one) => one.sensitive).map(({ key }) => key));
+  const namesOf = (capability: string | undefined) =>
+    capability !== undefined && sensitive.has(capability) ? [capability] : [];
   return {
-    capabilities: new Map(capabilities.map(({ key, sensitive }) => [key, sensitive])),
-    commands: new Map(commands.map(({ key, capability }) => [key, capability ?? null])),
-    settings: new Map(manifests.map(({ id, settings }) => [id, new Set(settings?.announce ?? [])])),
+    permission_grant: Object.fromEntries(capabilities.map(({ key }) => [key, namesOf(key)])),
+    command_rule: Object.fromEntries(commands.map(({ key, capability }) => [key, namesOf(capability)])),
+    guild_module: Object.fromEntries(manifests.map(({ id }) => [id, [id]])),
+    guild_setting: Object.fromEntries(manifests.map(({ id, settings }) => [id, [...(settings?.announce ?? [])]])),
   };
 }
 
@@ -55,53 +41,28 @@ const CHANGES: ReadonlyMap<string, string> = new Map([
   ['delete', 'removed'],
 ]);
 
-type Judged = Omit<Classified, 'by'>;
-
-function grant({ key }: ChangeNotice, change: string, by: string, catalog: AlertCatalog): Judged {
-  const capability = identifier(key['capability']);
-  return {
-    // One nobody declares is announced: it is not known to be harmless.
-    sensitive: catalog.capabilities.get(capability) !== false,
-    names: catalog.capabilities.has(capability) ? [capability] : [],
-    line: { key: `core.alerts.grant.${change}`, params: { capability, role: identifier(key['roleId']), by } },
-  };
-}
-
-function rule({ key }: ChangeNotice, change: string, by: string, catalog: AlertCatalog): Judged {
-  const command = identifier(key['commandKey']);
-  const capability = catalog.commands.get(command);
-  const subject = key['subjectType'] === 'channel' ? 'channelRule' : 'roleRule';
-  return {
-    sensitive: capability === undefined || (capability !== null && catalog.capabilities.get(capability) !== false),
-    names: capability === undefined ? [] : [capability ?? command],
-    line: { key: `core.alerts.${subject}.${change}`, params: { command, id: identifier(key['subjectId']), by } },
-  };
-}
-
-function setting({ key }: ChangeNotice, by: string, catalog: AlertCatalog): Judged {
+function settingLine({ key, names }: WaitingNotice, by: string): AlertLine {
   const module = identifier(key['moduleId']);
-  const changed = Array.isArray(key['changedKeys']) ? key['changedKeys'].slice(0, 25).map(identifier) : [];
-  const announced = changed.filter((name) => catalog.settings.get(module)?.has(name));
-  const shown = announced.length > 0 ? announced : changed;
-  return {
-    sensitive: !catalog.settings.has(module) || announced.length > 0,
-    names: announced.map((name) => `${module}.${name}`),
-    line: { key: 'core.alerts.setting', params: { module, keys: listed(shown, 10), by } },
-  };
+  const changed = Array.isArray(key['changedKeys']) ? key['changedKeys'].map(identifier) : [];
+  if (changed.length === 0) return { key: 'core.alerts.settingVersion', params: { module, by } };
+  // Of a declared module the announced keys; of one nobody declares, all of them.
+  const shown = names?.map((name) => identifier(name.slice(module.length + 1))) ?? changed;
+  return { key: 'core.alerts.setting', params: { module, keys: listed(shown, 10), by } };
 }
 
-function judge(notice: ChangeNotice, by: string, catalog: AlertCatalog): Judged {
-  const change = CHANGES.get(notice.operation) ?? 'changed';
-  if (notice.table === 'permission_grant') return grant(notice, change, by, catalog);
-  if (notice.table === 'command_rule') return rule(notice, change, by, catalog);
-  if (notice.table === 'guild_setting') return setting(notice, by, catalog);
-  const module = identifier(notice.key['moduleId']);
-  const names = catalog.settings.has(module) ? [module] : [];
-  return { sensitive: true, names, line: { key: 'core.alerts.module', params: { module, by } } };
-}
-
-/** The same whoever wrote it, `bot` or a direct write: the line says which database role it was. */
-export function classify(notice: ChangeNotice, catalog: AlertCatalog): Classified {
+export function lineOf(notice: WaitingNotice): AlertLine {
+  const { table, operation, key } = notice;
   const by = identifier(notice.dbRole);
-  return { ...judge(notice, by, catalog), by };
+  const change = CHANGES.get(operation) ?? 'changed';
+  if (table === 'permission_grant') {
+    const params = { capability: identifier(key['capability']), role: identifier(key['roleId']), by };
+    return { key: `core.alerts.grant.${change}`, params };
+  }
+  if (table === 'command_rule') {
+    const subject = key['subjectType'] === 'channel' ? 'channelRule' : 'roleRule';
+    const params = { command: identifier(key['commandKey']), id: identifier(key['subjectId']), by };
+    return { key: `core.alerts.${subject}.${change}`, params };
+  }
+  if (table === 'guild_setting') return settingLine(notice, by);
+  return { key: 'core.alerts.module', params: { module: identifier(key['moduleId']), by } };
 }

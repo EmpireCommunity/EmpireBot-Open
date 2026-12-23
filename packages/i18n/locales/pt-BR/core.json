@@ -127,6 +127,10 @@
       "cooldown_role": "Cargos com este tempo de espera",
       "cooldown_channel": "Canais com este tempo de espera",
       "seconds": "Escolha um tempo de espera"
+    },
+    "cleared": {
+      "role": "Retirado deste menu: cargo de ID {{ids}}.",
+      "channel": "Retirado deste menu: canal de ID {{ids}}."
     }
   },
   "alerts": {
@@ -164,7 +168,9 @@
       "channel": "O comando {{command}} agora recusa todos a quem as regras valem: os canais permitidos foram apagados (ID {{ids}})."
     },
     "summaryUnknown": "Nomes que nada declara: {{times}} (por {{by}})",
-    "ownerUnreachable": "Removido, mas não consegui mandar mensagem direta ao dono do servidor: os avisos não têm para onde ir."
+    "ownerUnreachable": "Removido, mas não consegui mandar mensagem direta ao dono do servidor: os avisos não têm para onde ir.",
+    "server": "Sobre o servidor de ID {{server}}:",
+    "settingVersion": "Configurações regravadas sem mudança de chaves: módulo {{module}}, por {{by}}."
   },
   "block": {
     "done": "Membro de ID {{member}} bloqueado."

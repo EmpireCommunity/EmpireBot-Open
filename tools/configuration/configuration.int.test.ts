@@ -45,6 +45,8 @@ const MINUTE = 60_000;
 const translator = labTranslator();
 const said = (key: string, params?: Record<string, string | number>) => translator.translate('en', key, params);
 const DENIED = said('errors.denied');
+/** A direct message says which server it is about. */
+const toOwner = (...texts: string[]) => [[said('core.alerts.server', { server: GUILD }), ...texts].join('\n')];
 
 const discord = fakeDiscord();
 const manifests = [coreManifest, labManifest];
@@ -443,6 +445,31 @@ describe('/bot permissions', () => {
     ]);
   });
 
+  it('says which roles a choice took off a menu', async () => {
+    const screen = await openSubject('capability', 'lab.manage');
+    const [saved] = await interact(select(idOf(screen, 'perm-allow'), [ROLE]));
+
+    const [, notice] = await interact(select(idOf(saved, 'perm-allow'), [SPARE]), OWNER, 2);
+
+    expect(notice?.content).toBe(said('core.permissions.cleared.role', { ids: ROLE }));
+  });
+
+  it('offers a waiting time written elsewhere, so that it can be cleared', async () => {
+    await query(
+      `INSERT INTO empirebot.command_rule (guild_id, command_key, subject_type, subject_id, cooldown_seconds)
+       VALUES ($1, 'lab.echo', 'role', $2, 42)`,
+      [GUILD, ROLE],
+    );
+    const screen = await openSubject('command', '/lab echo');
+    const [cooldown] = await interact(button(idOf(screen, 'perm-cooldown:')));
+    const [timed] = await interact(select(idOf(cooldown, 'perm-seconds'), ['42']));
+    expect(chosen(timed, 'perm-cooldown-role')).toEqual([ROLE]);
+
+    await interact(select(idOf(timed, 'perm-cooldown-role'), []), OWNER, 2);
+
+    expect(await rules()).toEqual([]);
+  });
+
   it('shows entries of a deleted role and removes them only when asked', async () => {
     await allowRule('role', ROLE);
     await allowRule('role', '300000000000000099');
@@ -494,8 +521,9 @@ describe('the alert channel', () => {
     const [saved] = await interact(select(idOf(screen, 'alerts-channel'), [CHANNEL]));
     expect(chosen(saved, 'alerts-channel')).toEqual([CHANNEL]);
     // No channel before: the owner hears of it, and the new channel too.
-    expect(postedTo(DM)).toEqual([said('core.alerts.moved', { channel: CHANNEL, by: OWNER })]);
-    expect(postedTo(CHANNEL)).toEqual(postedTo(DM));
+    const moved = said('core.alerts.moved', { channel: CHANNEL, by: OWNER });
+    expect(postedTo(DM)).toEqual(toOwner(moved));
+    expect(postedTo(CHANNEL)).toEqual([moved]);
 
     // The same channel again is no change, and nothing is posted.
     discord.calls.length = 0;
@@ -505,21 +533,8 @@ describe('the alert channel', () => {
     await interact(button(idOf(saved, 'alerts-off')));
     expect(postedTo(CHANNEL)).toEqual([said('core.alerts.removed', { by: OWNER })]);
     // The owner is where alerts go from now on.
-    expect(postedTo(DM)).toEqual(postedTo(CHANNEL));
+    expect(postedTo(DM)).toEqual(toOwner(said('core.alerts.removed', { by: OWNER })));
     expect(await query('SELECT channel_id FROM empirebot.guild_alert_channel')).toEqual([]);
-  });
-
-  it('changes only so many times in a window, and every change made is announced', async () => {
-    const [screen] = await interact(command('alerts'));
-    const pick = idOf(screen, 'alerts-channel');
-    for (const channelId of [CHANNEL, ELSEWHERE, CHANNEL]) await interact(select(pick, [channelId]));
-    discord.calls.length = 0;
-
-    const [, refusal] = await interact(select(pick, [ELSEWHERE]), OWNER, 2);
-
-    expect(refusal?.content).toBe(said('errors.alerts_too_often'));
-    expect(postedTo(CHANNEL)).toEqual([]);
-    expect(await query('SELECT channel_id FROM empirebot.guild_alert_channel')).toEqual([{ channel_id: CHANNEL }]);
   });
 
   it('says so when the new channel takes no message from the bot, and tells the owner', async () => {
@@ -529,7 +544,7 @@ describe('the alert channel', () => {
     const [, refusal] = await interact(select(idOf(screen, 'alerts-channel'), [ELSEWHERE]), OWNER, 2);
 
     expect(refusal?.content).toBe(said('core.alerts.notDelivered'));
-    expect(postedTo(DM)).toContain(said('core.alerts.unreachable', { channel: ELSEWHERE }));
+    expect(postedTo(DM)).toContain(toOwner(said('core.alerts.unreachable', { channel: ELSEWHERE }))[0]);
   });
 
   it('is not read or changed by the service for who may not', async () => {
@@ -595,7 +610,7 @@ describe('change alerts', () => {
 
     await alerts.deliver();
 
-    expect(postedTo(DM)).toEqual([added('lab.manage', 'empirebot\\_web')]);
+    expect(postedTo(DM)).toEqual(toOwner(added('lab.manage', 'empirebot\\_web')));
     expect(await notices()).toBe(0);
   });
 

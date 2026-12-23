@@ -29,6 +29,12 @@ const HASH = 12;
 // Kind, hash of the key (a key can be longer than a custom id allows), revision and, for the cooldown, its seconds.
 const STATE = new RegExp(`^([gc])([A-Za-z0-9_-]{${HASH}})([0-9]{1,10})(?:-([0-9]{1,5}))?$`);
 
+// A waiting time written elsewhere is offered too, so that it can be seen and cleared here.
+const offeredCooldowns = (entries: readonly SubjectEntry[]): number[] => {
+  const stored = entries.flatMap(({ cooldownSeconds }) => (cooldownSeconds === null ? [] : [cooldownSeconds]));
+  return [...new Set([...COOLDOWNS, ...stored])].sort((a, b) => a - b).slice(0, MAX_SELECTION);
+};
+
 const hashOf = (key: string) => createHash('sha256').update(key).digest('base64url').slice(0, HASH);
 const slashName = (command: string) => `/${slashPath(command).replaceAll('.', ' ')}`;
 const nameOf = ({ kind, key }: PermissionSubject) => (kind === 'command' ? slashName(key) : key);
@@ -129,7 +135,7 @@ async function cooldownScreen(
     action: 'perm-seconds',
     shortId: state,
     placeholderKey: 'core.permissions.pick.seconds',
-    options: COOLDOWNS.map((value) => ({
+    options: offeredCooldowns(entries).map((value) => ({
       value: String(value),
       labelKey: 'core.permissions.seconds',
       params: { seconds: value },
@@ -196,6 +202,10 @@ const editing = (
         ? await subjectScreen(services, context, subject)
         : await cooldownScreen(services, context, subject, seconds);
     await redraw(context, screen, outcome.ok ? null : outcome.reasonKey);
+    if (outcome.ok && 'list' in edit && outcome.cleared.length > 0) {
+      const ids = outcome.cleared.join(', ');
+      await context.reply({ key: `core.permissions.cleared.${edit.list}`, params: { ids } });
+    }
   });
 
 const effectEdit = (services: PermissionScreenServices, list: SubjectType, effect: 'allow' | 'deny') =>
@@ -203,7 +213,8 @@ const effectEdit = (services: PermissionScreenServices, list: SubjectType, effec
 
 const cooldownEdit = (services: PermissionScreenServices, list: SubjectType) =>
   editing(services, ({ values }, { seconds }) =>
-    seconds !== null && COOLDOWNS.includes(seconds) ? { list, cooldownSeconds: seconds, ids: values } : null,
+    // The writer bounds the value, as it does for any other.
+    seconds === null ? null : { list, cooldownSeconds: seconds, ids: values },
   );
 
 const picked = (services: PermissionScreenServices, kind: PermissionSubject['kind']): Component => {
@@ -239,7 +250,9 @@ export function permissionHandlers(services: PermissionScreenServices): Pick<Bot
         redraw(context, await cooldownScreen(services, context, subject, null)),
       ),
       'perm-seconds': onSubject(services, async (context, { subject }) => {
-        const seconds = COOLDOWNS.find((value) => String(value) === context.values[0]);
+        const current = await view(services, context, subject);
+        if (!current.ok) return context.reply({ key: current.reasonKey });
+        const seconds = offeredCooldowns(current.entries).find((value) => String(value) === context.values[0]);
         if (seconds === undefined) return context.reply({ key: 'errors.invalid_input' });
         await redraw(context, await cooldownScreen(services, context, subject, seconds));
       }),

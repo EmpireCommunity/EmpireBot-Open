@@ -1,7 +1,7 @@
 import type { PermissionSet } from '@empirecommunity/bot-contracts';
 import { describe, expect, it } from 'vitest';
 
-import { applyEdit, entriesOf, MAX_SELECTION, type PermissionSubject } from './permission-selection.js';
+import { applyEdit, clearedBy, entriesOf, MAX_SELECTION, type PermissionSubject } from './permission-selection.js';
 
 const ROLE = '1';
 const OTHER = '2';
@@ -74,6 +74,15 @@ describe('a choice of a menu', () => {
     const waiting = { list: 'role', cooldownSeconds: 5, ids: [ROLE] } as const;
     expect(applyEdit(before, capability, channels, existing)).toBeNull();
     expect(applyEdit(before, capability, waiting, existing)).toBeNull();
+  });
+
+  it('names what it no longer holds, of the list and value the menu shows', () => {
+    const before = set([rule(ROLE, 'allow', 30), rule(OTHER, 'deny'), rule(GONE, 'allow')]);
+
+    expect(clearedBy(before, command, { list: 'role', effect: 'allow', ids: [] }, existing)).toEqual([ROLE]);
+    expect(clearedBy(before, command, { list: 'role', cooldownSeconds: 30, ids: [] }, existing)).toEqual([ROLE]);
+    expect(clearedBy(before, command, { list: 'role', effect: 'allow', ids: [ROLE] }, existing)).toEqual([]);
+    expect(clearedBy(before, command, { removeGone: true }, existing)).toEqual([]);
   });
 
   it('is refused when more is stored than a menu shows', () => {

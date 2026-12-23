@@ -2,27 +2,32 @@ import type { Authorize, LostCommand, ModuleManifest } from '@empirecommunity/bo
 import {
   type AlertDestination,
   BOT_ROLE,
-  deleteExpiredNotices,
+  type DeclaredNames,
+  deleteAbandonedNotices,
   deleteNotices,
+  deleteOrdinaryNotices,
+  loadActiveGuilds,
   loadAlertDestination,
   loadChannelType,
   loadNoticeGuilds,
-  loadNotices,
+  loadWaitingNotices,
+  type NoticeCount,
+  type NoticeScope,
   type Pool,
   saveAlertChannel,
+  takeWaitingNotices,
+  type WaitingNotice,
 } from '@empirecommunity/bot-db';
 
 import { errorSummary, type Logger } from '../logger.js';
 import { auditOf, type Outcome, refuse, requestFor, type Staff } from '../services/staff.js';
-import { type AlertCatalog, alertCatalogOf, type AlertLine, classify, identifier, listed } from './classify.js';
+import { type AlertLine, declaredNames, identifier, lineOf, listed } from './classify.js';
 
 /** The staff alert channel and what is posted there (docs/contracts/jobs.md, "Change alerts"). */
 
 const MANAGE = 'core.permissions.manage';
 /** Discord's text and announcement channels. */
 export const ALERT_CHANNEL_TYPES: readonly number[] = [0, 5];
-/** Read at once of one server; what is left is read in a later round. */
-const BATCH = 1000;
 /** Lost commands kept while a server cannot be told: best effort. */
 const MAX_LOST = 100;
 
@@ -66,20 +71,21 @@ interface Window {
   readonly until: number;
   /** Changes posted one by one. */
   sent: number;
-  /** Nothing more is posted until the window ends: the summary went out, or nobody could be reached. */
-  closed: boolean;
+  /** Nothing is read until the window ends: the summary went out, or nobody could be reached. */
+  closed?: 'summary' | 'unreachable' | undefined;
   channelFailed: boolean;
 }
 
-interface Pending {
-  readonly names: readonly string[];
-  readonly by: string;
+interface Lost {
+  /** The command when one is declared, as a summary counts it. */
+  readonly name: string | null;
   readonly line: AlertLine;
-  done(): Promise<void>;
+  done(): void;
 }
 
 interface Context {
   readonly options: AlertOptions;
+  readonly declared: DeclaredNames;
   readonly windows: Map<string, Window>;
   readonly lost: Map<string, LostCommand[]>;
   /** Changes of the alert channel in the current window of each server. */
@@ -108,33 +114,35 @@ async function post(context: Context, guildId: string, to: AlertDestination, win
   return trySend(context, guildId, { ownerId }, lines);
 }
 
-function summaryOf(pending: readonly Pending[], minutes: number): AlertLine[] {
+function logExpired(context: Context, guildId: string, count: number): void {
+  if (count > 0) context.options.logger.warn('alerts.expired', { guildId, count });
+}
+
+function summaryOf(total: number, groups: readonly NoticeCount[], minutes: number): AlertLine[] {
   // '' stands for every change under a name nobody declares.
   const counted = new Map<string, { count: number; roles: Set<string> }>();
-  for (const { names, by } of pending) {
-    for (const name of new Set(names.length > 0 ? names : [''])) {
-      const entry = counted.get(name) ?? { count: 0, roles: new Set<string>() };
-      entry.count += 1;
-      entry.roles.add(by);
-      counted.set(name, entry);
-    }
+  for (const { name, dbRole, count } of groups) {
+    const label = name === null ? '' : identifier(name);
+    const entry = counted.get(label) ?? { count: 0, roles: new Set<string>() };
+    entry.count += count;
+    entry.roles.add(identifier(dbRole));
+    counted.set(label, entry);
   }
   const items = [...counted].map(([name, { count, roles }]) => ({
     key: `core.alerts.${name === '' ? 'summaryUnknown' : 'summaryItem'}`,
     params: { name, times: count, by: listed([...roles], 5) },
   }));
-  return [{ key: 'core.alerts.summary', params: { count: pending.length, minutes } }, ...items];
+  return [{ key: 'core.alerts.summary', params: { count: total, minutes } }, ...items];
 }
 
-const lostPending = (context: Context, guildId: string, catalog: AlertCatalog): Pending[] =>
+const lostPending = (context: Context, guildId: string): Lost[] =>
   (context.lost.get(guildId) ?? []).map((command) => {
     const commandKey = identifier(command.commandKey);
     const ids = listed(command.subjectIds.map(identifier), 20);
     return {
-      names: catalog.commands.has(commandKey) ? [commandKey] : [],
-      by: BOT_ROLE,
+      name: Object.hasOwn(context.declared.command_rule, commandKey) ? commandKey : null,
       line: { key: `core.alerts.lost.${command.subjectType}`, params: { command: commandKey, ids } },
-      async done() {
+      done() {
         const left = (context.lost.get(guildId) ?? []).filter((one) => one !== command);
         if (left.length > 0) context.lost.set(guildId, left);
         else context.lost.delete(guildId);
@@ -142,63 +150,97 @@ const lostPending = (context: Context, guildId: string, catalog: AlertCatalog): 
     };
   });
 
-// Notices of what is not announced are dropped at once; the rest wait to be posted.
-async function readPending(context: Context, guildId: string, catalog: AlertCatalog) {
-  const { pool } = context.options;
-  const notices = await loadNotices(pool, guildId, BATCH);
-  const judged = notices.map((notice) => ({ id: notice.id, ...classify(notice, catalog) }));
-  await deleteNotices(
-    pool,
-    judged.filter(({ sensitive }) => !sensitive).map(({ id }) => id),
-  );
-  const waiting = judged
-    .filter(({ sensitive }) => sensitive)
-    .map(({ id, names, by, line }): Pending => ({ names, by, line, done: () => deleteNotices(pool, [id]) }));
-  return [...waiting, ...lostPending(context, guildId, catalog)];
+interface Round {
+  readonly scope: NoticeScope;
+  readonly destination: AlertDestination;
+  readonly window: Window;
+  readonly waiting: readonly WaitingNotice[];
+  readonly lost: readonly Lost[];
 }
 
-// Up to the threshold each change has its message; past it, one summary stands for all that wait in the window.
-async function announce(context: Context, guildId: string, pending: readonly Pending[]) {
-  const { pool, threshold, windowMinutes, now = Date.now } = context.options;
-  const time = now();
-  let window = context.windows.get(guildId);
-  if (window && time >= window.until) window = undefined;
-  if (pending.length === 0 || window?.closed) return;
-  const destination = await loadAlertDestination(pool, guildId);
-  if (!destination) return;
-  window ??= { until: time + windowMinutes * 60_000, sent: 0, closed: false, channelFailed: false };
-  context.windows.set(guildId, window);
-  if (window.sent + pending.length > threshold) {
-    const posted = await post(context, guildId, destination, window, summaryOf(pending, windowMinutes));
-    window.closed = true;
-    if (posted) for (const item of pending) await item.done();
-    return;
-  }
-  for (const item of pending) {
+// One summary stands for everything that waits, however much that is.
+async function summarize(context: Context, { scope, destination, window, lost }: Round) {
+  const { pool, windowMinutes } = context.options;
+  const { guildId } = scope;
+  const expired = await takeWaitingNotices(pool, scope, async ({ total, groups }) => {
+    const counts = lost.map(({ name }) => ({ name, dbRole: BOT_ROLE, count: 1 }));
+    const lines = summaryOf(total + lost.length, [...groups, ...counts], windowMinutes);
+    const posted = await post(context, guildId, destination, window, lines);
+    window.closed = posted ? 'summary' : 'unreachable';
+    if (posted) for (const item of lost) item.done();
+    return posted;
+  });
+  logExpired(context, guildId, expired);
+}
+
+async function oneByOne(context: Context, { scope, destination, window, waiting, lost }: Round) {
+  const { pool } = context.options;
+  const { guildId } = scope;
+  const items = [
+    ...waiting.map((notice) => ({ line: lineOf(notice), done: () => deleteNotices(pool, [notice.id]) })),
+    ...lost,
+  ];
+  for (const [index, item] of items.entries()) {
     if (!(await post(context, guildId, destination, window, [item.line]))) {
-      window.closed = true;
-      return;
+      window.closed = 'unreachable';
+      // Past its time and tried: dropped.
+      const expired = waiting.slice(index).filter((notice) => notice.expired);
+      await deleteNotices(
+        pool,
+        expired.map(({ id }) => id),
+      );
+      return logExpired(context, guildId, expired.length);
     }
     window.sent += 1;
     await item.done();
   }
 }
 
+// Up to the threshold each change has its message; past it, one summary.
+async function announce(context: Context, guildId: string) {
+  const { pool, threshold, windowMinutes, now = Date.now } = context.options;
+  const time = now();
+  let window = context.windows.get(guildId);
+  if (window && time >= window.until) window = undefined;
+  // Nothing is read while the window is closed: what waits stays in the database.
+  if (window?.closed) return;
+  const scope = { guildId, declared: context.declared, botRole: BOT_ROLE };
+  await deleteOrdinaryNotices(pool, scope);
+  const destination = await loadAlertDestination(pool, guildId);
+  if (!destination) return;
+  const room = Math.max(0, threshold - (window?.sent ?? 0));
+  const waiting = await loadWaitingNotices(pool, scope, room + 1);
+  const lost = lostPending(context, guildId);
+  if (waiting.length + lost.length === 0) return;
+  window ??= { until: time + windowMinutes * 60_000, sent: 0, channelFailed: false };
+  context.windows.set(guildId, window);
+  const round = { scope, destination, window, waiting, lost };
+  await (waiting.length + lost.length > room ? summarize(context, round) : oneByOne(context, round));
+}
+
+// What the mirror lost in a server the bot has left is nobody's to be told of.
+async function lostGuilds(context: Context): Promise<string[]> {
+  const known = [...context.lost.keys()];
+  const active = await loadActiveGuilds(context.options.pool, known);
+  for (const guildId of known) if (!active.includes(guildId)) context.lost.delete(guildId);
+  return active;
+}
+
 function deliveryOf(context: Context): AlertService['deliver'] {
-  const { pool, logger, manifests } = context.options;
-  const catalog = alertCatalogOf(manifests);
+  const { pool, logger } = context.options;
   let running: Promise<void> | null = null;
   const round = async () => {
     try {
-      await deleteExpiredNotices(pool);
-      const guilds = new Set([...(await loadNoticeGuilds(pool)), ...context.lost.keys()]);
+      const guilds = new Set([...(await loadNoticeGuilds(pool)), ...(await lostGuilds(context))]);
       for (const guildId of guilds) {
         try {
-          await announce(context, guildId, await readPending(context, guildId, catalog));
+          await announce(context, guildId);
         } catch (error) {
           logger.warn('alerts.failed', { guildId, ...errorSummary(error) });
         }
       }
+      // Expiry comes after delivery: what waited has had its chance.
+      for (const { guildId, count } of await deleteAbandonedNotices(pool)) logExpired(context, guildId, count);
     } catch (error) {
       logger.warn('alerts.failed', errorSummary(error));
     }
@@ -207,6 +249,19 @@ function deliveryOf(context: Context): AlertService['deliver'] {
     (running ??= round().finally(() => {
       running = null;
     }));
+}
+
+// One at a time for each server: the limit on moves holds, and each move is told to the channel the one before it set.
+function perServer() {
+  const last = new Map<string, Promise<unknown>>();
+  return <Result>(guildId: string, work: () => Promise<Result>): Promise<Result> => {
+    const next = (last.get(guildId) ?? Promise.resolve()).then(work);
+    last.set(
+      guildId,
+      next.catch(() => undefined),
+    );
+    return next;
+  };
 }
 
 function channelOf(context: Context): Pick<AlertService, 'channel' | 'setChannel'> {
@@ -243,6 +298,34 @@ function channelOf(context: Context): Pick<AlertService, 'channel' | 'setChannel
     return started;
   };
 
+  const move: AlertService['setChannel'] = async ({ guildId, channelId, staff }) => {
+    const refused = await denied(guildId, staff);
+    if (refused) return refused;
+    // The bot posts there: never a channel of another server, whatever the menu sent.
+    const type = channelId === null ? null : await loadChannelType(pool, guildId, channelId);
+    if (channelId !== null && (type === null || !ALERT_CHANNEL_TYPES.includes(type))) return refuse('unknown_entry');
+    const before = await loadAlertDestination(pool, guildId);
+    if (!before) return refuse('permissions_unavailable');
+    const moves = movesOf(guildId);
+    // The owner is never held: they can always take the alerts back.
+    const held = staff.actor.userId !== before.ownerId && moves.count >= context.options.threshold;
+    if (held && channelId !== before.channelId) return refuse('alerts_too_often');
+    if (!(await saveAlertChannel(pool, auditOf(guildId, staff, MANAGE), channelId))) {
+      return { ok: true, delivered: true };
+    }
+    moves.count += 1;
+    const delivered = await tellOfMove(guildId, before, channelId, staff.actor.userId);
+    const window = context.windows.get(guildId);
+    if (window) {
+      // What failed was the channel before this one.
+      window.channelFailed = false;
+      // A channel that takes messages ends the silence of nobody being reachable, not that after a summary.
+      if (channelId !== null && delivered && window.closed === 'unreachable') window.closed = undefined;
+    }
+    return { ok: true, delivered };
+  };
+  const inTurn = perServer();
+
   return {
     async channel({ guildId, staff }) {
       const refused = await denied(guildId, staff);
@@ -250,30 +333,13 @@ function channelOf(context: Context): Pick<AlertService, 'channel' | 'setChannel
       return { ok: true, channelId: (await loadAlertDestination(pool, guildId))?.channelId ?? null };
     },
 
-    async setChannel({ guildId, channelId, staff }) {
-      const refused = await denied(guildId, staff);
-      if (refused) return refused;
-      // The bot posts there: never a channel of another server, whatever the menu sent.
-      const type = channelId === null ? null : await loadChannelType(pool, guildId, channelId);
-      if (channelId !== null && (type === null || !ALERT_CHANNEL_TYPES.includes(type))) return refuse('unknown_entry');
-      const before = await loadAlertDestination(pool, guildId);
-      if (!before) return refuse('permissions_unavailable');
-      const moves = movesOf(guildId);
-      if (moves.count >= context.options.threshold && channelId !== before.channelId) return refuse('alerts_too_often');
-      if (!(await saveAlertChannel(pool, auditOf(guildId, staff, MANAGE), channelId))) {
-        return { ok: true, delivered: true };
-      }
-      moves.count += 1;
-      // What failed was the channel before this one.
-      const window = context.windows.get(guildId);
-      if (window) window.channelFailed = false;
-      return { ok: true, delivered: await tellOfMove(guildId, before, channelId, staff.actor.userId) };
-    },
+    setChannel: (request) => inTurn(request.guildId, () => move(request)),
   };
 }
 
 export function createAlertService(options: AlertOptions): AlertService {
-  const context: Context = { options, windows: new Map(), lost: new Map(), moves: new Map() };
+  const declared = declaredNames(options.manifests);
+  const context: Context = { options, declared, windows: new Map(), lost: new Map(), moves: new Map() };
   return {
     ...channelOf(context),
     lost(guildId, commands) {

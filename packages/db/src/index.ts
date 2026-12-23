@@ -11,15 +11,25 @@ export const sharedMigrations: MigrationSeries = {
 };
 
 export {
-  deleteExpiredNotices,
+  deleteAbandonedNotices,
   deleteNotices,
+  deleteOrdinaryNotices,
+  loadActiveGuilds,
   loadAlertDestination,
   loadChannelType,
   loadNoticeGuilds,
-  loadNotices,
+  loadWaitingNotices,
   saveAlertChannel,
+  takeWaitingNotices,
 } from './alerts.js';
-export type { AlertDestination } from './alerts.js';
+export type {
+  AlertDestination,
+  CountedNotices,
+  DeclaredNames,
+  NoticeCount,
+  NoticeScope,
+  WaitingNotice,
+} from './alerts.js';
 export { insertDeniedAttempt } from './audit.js';
 export { loadAuthorizationFacts } from './authorization.js';
 export { createPool, DatabaseRejectedError, errorCode, pingDatabase, waitForDatabase } from './connection.js';

@@ -1,8 +1,7 @@
 // The root entry never loads pg-boss: queues are the subpath "bot-core/queues".
 export const PACKAGE_NAME = '@empirecommunity/bot-core';
 
-export { alertCatalogOf, classify } from './alerts/classify.js';
-export type { AlertCatalog, AlertLine, Classified } from './alerts/classify.js';
+export type { AlertLine } from './alerts/classify.js';
 export { ALERT_CHANNEL_TYPES, createAlertService } from './alerts/service.js';
 export type { AlertOptions, AlertSender, AlertService, AlertTarget } from './alerts/service.js';
 export { createAuthorizer } from './authorization/authorizer.js';

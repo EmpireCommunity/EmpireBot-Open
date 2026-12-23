@@ -125,6 +125,10 @@
       "cooldown_role": "Roles with this waiting time",
       "cooldown_channel": "Channels with this waiting time",
       "seconds": "Choose a waiting time"
+    },
+    "cleared": {
+      "role": "Removed from this menu: role ID {{ids}}.",
+      "channel": "Removed from this menu: channel ID {{ids}}."
     }
   },
   "alerts": {
@@ -161,7 +165,9 @@
       "channel": "Command {{command}} now refuses everyone its rules apply to: its allowed channels were deleted (ID {{ids}})."
     },
     "summaryUnknown": "Names that nothing declares: {{times}} (by {{by}})",
-    "ownerUnreachable": "Removed, but I could not send the server owner a direct message: alerts have nowhere to go."
+    "ownerUnreachable": "Removed, but I could not send the server owner a direct message: alerts have nowhere to go.",
+    "server": "About the server with ID {{server}}:",
+    "settingVersion": "Settings rewritten without a change of keys: module {{module}}, by {{by}}."
   },
   "block": {
     "done": "Blocked the member with ID {{member}}."

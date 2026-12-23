@@ -114,6 +114,25 @@ function editRules(
   return [...next, ...added];
 }
 
+/**
+ * The roles or channels a menu showed as chosen that the choice no longer holds. A menu can drop one its member cannot
+ * see, so none goes unsaid.
+ */
+export function clearedBy(
+  set: PermissionSet,
+  subject: PermissionSubject,
+  edit: PermissionEdit,
+  existing: ExistingSubjects,
+): string[] {
+  if ('removeGone' in edit) return [];
+  const chosen = new Set(edit.ids);
+  const shown = (entry: SubjectEntry) =>
+    entry.subjectType === edit.list &&
+    ('effect' in edit ? entry.effect === edit.effect : entry.cooldownSeconds === edit.cooldownSeconds);
+  const { entries } = entriesOf(set, subject, existing);
+  return entries.filter((entry) => shown(entry) && !chosen.has(entry.subjectId)).map(({ subjectId }) => subjectId);
+}
+
 /** The set as it would be, or null for a choice that cannot be applied. */
 export function applyEdit(
   { grants, commandRules }: PermissionSet,
