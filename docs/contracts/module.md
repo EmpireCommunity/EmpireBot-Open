@@ -92,8 +92,9 @@ manifest exactly. A handler gets a narrow context and never a library object or 
 `channelId`, `actor`, `interaction` (roles, [permissions.md](permissions.md#where-roles-and-permissions-come-from)),
 `locales: { member, guild }` and what was sent. It answers with i18n keys. Replies are **ephemeral unless asked
 otherwise**; a public one uses the server language, and its visibility must match a declared `defer`. Parameters are
-escaped by the context. Buttons are `{ action, shortId, labelKey, style }`: the context builds the `custom_id` with
-the id of the handler's own module. A reply uses the gender of the member who is answered, public ones included; a
+escaped by the context. Buttons are `{ action, shortId, labelKey, style }` and select menus `{ kind: 'string' | 'role' | 'channel', action,
+shortId, placeholderKey, min?, max?, disabled? }`, each menu on its own row, five rows in all: the context builds the
+`custom_id` with the id of the handler's own module. A reply uses the gender of the member who is answered, public ones included; a
 message about someone else sets `gender` (`null` for neutral).
 
 ## Folder layout (enforced by lint)
