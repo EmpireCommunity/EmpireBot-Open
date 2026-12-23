@@ -116,6 +116,9 @@ switches, settings keys a module declares sensitive, and a change of the alert c
 
 - The alert channel (`guild_alert_channel`) is written **only by `bot`**, by a command that needs
   `core.permissions.manage`; the panel cannot change it. A change is announced in the previous channel too.
+- A server gets at most as many changes of the alert channel in one window as the volume threshold below:
+  further ones are refused and nothing is written, so that every change made is announced and the messages of the moves
+  stay bounded.
 - With no channel configured, or when posting fails, the `bot` sends the server owner a direct message and the setup
   diagnostics report it.
 - Alerts are part of the core, not a module: no switch turns them off. Ids and capability names only, no mentions.
