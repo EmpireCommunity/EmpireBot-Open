@@ -1,6 +1,6 @@
 // The write services against a real PostgreSQL, with the rights of bot and the real permission check.
 import type { ModuleManifest } from '@empirecommunity/bot-contracts';
-import { afterAll, beforeAll, beforeEach, describe, expect, it } from 'vitest';
+import { afterAll, beforeAll, beforeEach, describe, expect, it, vi } from 'vitest';
 import { z } from 'zod';
 
 import { createAuthorizer } from '../authorization/authorizer.js';
@@ -33,7 +33,11 @@ const lab: ModuleManifest = {
     version: 2,
     schema: z.object({ limit: z.number().int().max(10) }),
     defaults: { limit: 3 },
-    upgrade: (data) => ({ limit: (data as { max: number }).max }),
+    upgrade: (data) => {
+      const { max } = data as { max?: number };
+      if (max === undefined) throw new TypeError('not the data of version 1');
+      return { limit: max };
+    },
     capability: 'lab.configure',
   },
 };
@@ -41,8 +45,12 @@ const manifests = [coreManifest, lab];
 
 const owner: Staff = { actor: { kind: 'member', userId: OWNER } };
 const mod: Staff = { actor: { kind: 'member', userId: MOD } };
+const stranger: Staff = { actor: { kind: 'member', userId: OTHER } };
+const denied = { ok: false, reasonKey: 'errors.denied' };
+const logger = silentLogger();
 
 let database: TestDatabase;
+let authorizerOptions: Parameters<typeof createAuthorizer>[0];
 let authorizer: ReturnType<typeof createAuthorizer>;
 let permissions: ReturnType<typeof createPermissionService>;
 let blocks: ReturnType<typeof createBlockService>;
@@ -79,8 +87,8 @@ beforeAll(async () => {
       (${GUILD}, ${MOD}, ${MODS}), (${GUILD}, ${BOT}, ${BOTS});
   `);
   const pool = database.pool('empirebot_bot');
-  const logger = silentLogger();
-  authorizer = createAuthorizer({ pool, manifests, requireTwoFactor: false, botUserId: () => BOT, logger });
+  authorizerOptions = { pool, manifests, requireTwoFactor: false, botUserId: () => BOT, logger };
+  authorizer = createAuthorizer(authorizerOptions);
   permissions = createPermissionService({ pool, authorizer, manifests });
   blocks = createBlockService({ pool, authorize: authorizer.authorize });
   configuration = createConfigurationService({ pool, authorize: authorizer.authorize, manifests, logger });
@@ -158,15 +166,90 @@ describe('writing grants and command rules', () => {
     expect(await audited()).toMatchObject([{ actor_id: MOD, outcome: 'denied', reason: 'denied' }]);
   });
 
-  it('refuses who lacks the capability to manage them, and a body that is not a permission set', async () => {
-    const stranger: Staff = { actor: { kind: 'member', userId: OTHER } };
+  it.each([
+    [
+      'a grant',
+      { grants: [grant] },
+      {
+        target_kind: 'role',
+        target_id: MEMBERS,
+        detail: { change: 'added', capability: 'lab.ban', effect: 'allow' },
+      },
+    ],
+    [
+      'a channel rule',
+      {
+        commandRules: [
+          { commandKey: 'lab.ban', subjectType: 'channel', subjectId: CHANNEL, effect: 'deny', cooldownSeconds: null },
+        ],
+      },
+      {
+        target_kind: 'channel',
+        target_id: CHANNEL,
+        detail: { change: 'added', commandKey: 'lab.ban', effect: 'deny' },
+      },
+    ],
+  ])('records what a refused escalation by %s named', async (_, set, row) => {
+    // Its own, so that no earlier refusal of this actor is still being counted.
+    const fresh = createAuthorizer(authorizerOptions);
+    const service = createPermissionService({ pool: authorizerOptions.pool as never, authorizer: fresh, manifests });
 
+    const request = { guildId: GUILD, revision: await revision(), set: { grants: [], commandRules: [], ...set } };
+    expect(await service.replace({ ...request, staff: mod })).toEqual(denied);
+    await fresh.close();
+
+    expect(
+      await query("SELECT target_kind, target_id, detail FROM empirebot.audit_event WHERE outcome = 'denied'"),
+    ).toMatchObject([row]);
+  });
+
+  it('takes no role from what a panel actor sends along', async () => {
+    // BOTS is above the actor and holds lab.ban.
+    await query(`INSERT INTO empirebot.permission_grant VALUES (${GUILD}, ${BOTS}, 'lab.ban', 'allow')`);
+    const held = { ...grant, roleId: BOTS };
+    const panel = { actor: { kind: 'panel', userId: MOD }, interaction: { actorRoleIds: [BOTS] } } as const;
+    const at = await revision();
+
+    // @ts-expect-error a panel actor carries no interaction
+    const result = await replace(panel, { grants: [held, grant] }, at);
+
+    expect(result).toEqual(denied);
+    expect(await revision()).toBe(at);
+  });
+
+  it('makes a writer wait for the one holding the revision, then refuses it', async () => {
+    await query(`INSERT INTO empirebot.permission_revision (guild_id) VALUES (${GUILD}) ON CONFLICT DO NOTHING`);
+    const at = await revision();
+    const holder = await database.pool('postgres').connect();
+    try {
+      await holder.query('BEGIN');
+      await holder.query('SELECT 1 FROM empirebot.permission_revision WHERE guild_id = $1 FOR UPDATE', [GUILD]);
+      const writing = replace(owner, { grants: [grant] }, at);
+      await vi.waitFor(async () => {
+        const waiting = await query(
+          "SELECT 1 FROM pg_stat_activity WHERE datname = current_database() AND wait_event_type = 'Lock'",
+        );
+        expect(waiting).toHaveLength(1);
+      }, 4000);
+      await holder.query('UPDATE empirebot.permission_revision SET revision = revision + 1 WHERE guild_id = $1', [
+        GUILD,
+      ]);
+      await holder.query('COMMIT');
+
+      expect(await writing).toEqual({ ok: false, reasonKey: 'errors.stale_revision' });
+    } finally {
+      // Nothing to undo after the commit above; after a failure it lets the writer go.
+      await holder.query('ROLLBACK');
+      holder.release();
+    }
+  });
+
+  it('refuses who lacks the capability to manage them, and a body that is not a permission set', async () => {
     expect(await replace(stranger, {}, 0)).toEqual({ ok: false, reasonKey: 'errors.denied' });
     expect(await permissions.read({ guildId: GUILD, staff: stranger })).toMatchObject({ ok: false });
-    expect(await replace(owner, { grants: [grant, grant] }, 0)).toEqual({
-      ok: false,
-      reasonKey: 'errors.invalid_input',
-    });
+    const invalid = { ok: false, reasonKey: 'errors.invalid_input' };
+    expect(await replace(owner, { grants: [grant, grant] }, 0)).toEqual(invalid);
+    expect(await replace(owner, {}, 2_147_483_648)).toEqual(invalid);
   });
 
   it('rolls everything back when the audit row cannot be written', async () => {
@@ -223,6 +306,18 @@ describe('blocking a member', () => {
     expect(await block(OTHER, owner, { reason: '  ' })).toEqual(invalid);
     expect(await block(OTHER, owner, { reason: 'x'.repeat(513) })).toEqual(invalid);
     expect(await block(OTHER, owner, { expiresAt: new Date(Date.now() - 1000) })).toEqual(invalid);
+    expect(await block(OTHER, owner, { reason: 'a\u0000b' })).toEqual(invalid);
+    expect(await block(OTHER, owner, { reason: 'a\tb' })).toEqual(invalid);
+    expect(await block(OTHER, owner, { reason: 'a\r\nb' })).toEqual({ ok: true });
+  });
+
+  it('is not lifted without the capability', async () => {
+    await grantBlock();
+    await block(OTHER);
+    await query('DELETE FROM empirebot.permission_grant');
+
+    expect(await blocks.unblock({ guildId: GUILD, userId: OTHER, staff: mod })).toEqual(denied);
+    expect(await blocks.isBlocked({ guildId: GUILD, userId: OTHER })).toBe(true);
   });
 });
 
@@ -254,9 +349,17 @@ describe('module switches, settings and language', () => {
     expect(await write(1, { limit: 7 })).toEqual({ ok: true, revision: 2 });
     expect(await write(1, { limit: 8 })).toEqual(stale);
     expect(await write(2, { limit: 99 })).toEqual({ ok: false, reasonKey: 'errors.invalid_input' });
+    expect(await write(2_147_483_648, { limit: 1 })).toEqual({ ok: false, reasonKey: 'errors.invalid_input' });
     expect(await write(2, { limit: 1 }, mod)).toEqual({ ok: false, reasonKey: 'errors.denied' });
     expect(await read()).toEqual({ revision: 2, value: { limit: 7 } });
     expect(await audited()).toHaveLength(2);
+  });
+
+  it('does not let who lacks the capability set the server language', async () => {
+    const set = await configuration.setServerLocale({ guildId: GUILD, locale: 'pt-BR', staff: stranger });
+
+    expect(set).toEqual(denied);
+    expect(await query('SELECT 1 FROM empirebot.guild_setting')).toEqual([]);
   });
 
   it('upgrades old data, and fails rather than replace what does not validate', async () => {
@@ -273,6 +376,12 @@ describe('module switches, settings and language', () => {
     await expect(read()).rejects.toBeInstanceOf(InvalidSettingsError);
     await stored(3, '{"limit": 1}');
     await expect(read()).rejects.toBeInstanceOf(InvalidSettingsError);
+    // The upgrade of this one throws.
+    const logged = vi.spyOn(logger, 'error');
+    await stored(1, '{}');
+    await expect(read()).rejects.toBeInstanceOf(InvalidSettingsError);
+    expect(logged).toHaveBeenCalledWith('settings.invalid', expect.objectContaining({ module: 'lab' }));
+    logged.mockRestore();
   });
 
   it('resolves a member by their choice over the language of the server, which staff set', async () => {
@@ -290,5 +399,55 @@ describe('module switches, settings and language', () => {
     // Broken settings of the core must not silence the server.
     await query(`UPDATE empirebot.guild_setting SET data = '{"locale": "xx"}' WHERE module_id = 'core'`);
     expect(await ask()).toMatchObject({ guild: 'en' });
+  });
+});
+
+describe('a change and its audit row are one transaction', () => {
+  const at = { guildId: GUILD, staff: owner };
+  const block = () => blocks.block({ ...at, userId: OTHER, reason: 'spam' });
+  const writes: [string, string, () => Promise<unknown>, () => Promise<unknown>][] = [
+    ['block', 'member_block', async () => {}, block],
+    ['unblock', 'member_block', block, () => blocks.unblock({ ...at, userId: OTHER })],
+    [
+      'setModuleEnabled',
+      'guild_module',
+      async () => {},
+      () => configuration.setModuleEnabled({ ...at, moduleId: 'lab', enabled: false }),
+    ],
+    [
+      'writeSettings',
+      'guild_setting',
+      async () => {},
+      () => configuration.writeSettings({ ...at, moduleId: 'lab', revision: 0, value: { limit: 5 } }),
+    ],
+  ];
+
+  it.each(writes)('for %s', async (_, table, arrange, act) => {
+    await arrange();
+    await query('TRUNCATE empirebot.audit_event');
+    const rows = () => query(`SELECT * FROM empirebot.${table}`);
+    const before = await rows();
+
+    // The audit row cannot be written: the change does not stay.
+    await query('REVOKE INSERT (reason) ON empirebot.audit_event FROM empirebot_bot');
+    try {
+      await expect(act()).rejects.toMatchObject({ code: '42501' });
+    } finally {
+      await query('GRANT INSERT (reason) ON empirebot.audit_event TO empirebot_bot');
+    }
+    expect(await rows()).toEqual(before);
+
+    // The change fails at commit, after its audit row: the row does not stay either.
+    await query(`
+      CREATE FUNCTION public.refuse() RETURNS trigger LANGUAGE plpgsql AS 'BEGIN RAISE ''refused''; END';
+      CREATE CONSTRAINT TRIGGER refuse_commit AFTER INSERT OR UPDATE OR DELETE ON empirebot.${table}
+        DEFERRABLE INITIALLY DEFERRED FOR EACH ROW EXECUTE FUNCTION public.refuse()`);
+    try {
+      await expect(act()).rejects.toMatchObject({ code: 'P0001' });
+    } finally {
+      await query('DROP FUNCTION public.refuse() CASCADE');
+    }
+    expect(await rows()).toEqual(before);
+    expect(await audited()).toEqual([]);
   });
 });

@@ -68,6 +68,20 @@ describe('a cooldown', () => {
     expect(await check(query)).toEqual({ allowed: true });
   });
 
+  it('takes the category of a thread from its parent', async () => {
+    // Only the parent channel is in a category, and that category has an override.
+    const overrides = [override('channel', 'category', 7)];
+    const pool = {
+      query: async (_: string, [, , channelId]: string[]) => ({
+        rows: [{ overrides, categoryId: channelId === 'parent' ? 'category' : null }],
+      }),
+    };
+    const { check } = createCooldownService({ pool: pool as never, now: () => 1000 });
+    await check(query);
+
+    expect(await check(query)).toEqual({ allowed: false, retryAfterSeconds: 7 });
+  });
+
   it('takes no override for a command that accepts none', async () => {
     const { check } = service(0);
     const preferences = { ...query, command: 'core.preferences', seconds: 3 };

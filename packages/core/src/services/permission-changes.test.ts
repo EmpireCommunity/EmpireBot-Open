@@ -95,6 +95,24 @@ const CASES: readonly [string, Case, string | null][] = [
   ['grant a capability nobody declares', { add: { grants: [grant(BELOW, 'lab.x')] } }, 'unknown_entry'],
   ['grant to a role above', { stored: holdsBan, add: { grants: [grant(ABOVE, 'lab.ban')] } }, 'role_above_you'],
   ['take away what they do not hold', { stored: { grants: [grant(BELOW, 'lab.ban')] }, drop: true }, 'denied'],
+  [
+    'turn a deny into an allow of what they do not hold',
+    {
+      stored: { grants: [grant(BELOW, 'lab.ban', 'deny')] },
+      drop: true,
+      add: { grants: [grant(BELOW, 'lab.ban')] },
+    },
+    'denied',
+  ],
+  [
+    'turn a deny into an allow for a role above',
+    {
+      stored: { commandRules: [rule('lab.hello', 'role', ABOVE, 'deny')] },
+      drop: true,
+      add: { commandRules: [rule('lab.hello', 'role', ABOVE, 'allow')] },
+    },
+    'role_above_you',
+  ],
   ['send an entry back unchanged', { stored: { grants: [grant(ABOVE, 'lab.ban')] } }, null],
   ['grant to a role that is gone', { stored: holdsBan, add: { grants: [grant(GONE, 'lab.ban')] } }, 'unknown_entry'],
   [
