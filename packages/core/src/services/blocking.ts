@@ -7,6 +7,8 @@ import { auditOf, type Outcome, refuse, requestFor, type Staff } from './staff.j
 
 const BLOCK = 'core.members.block';
 const MAX_REASON = 512;
+// Control characters other than line breaks: PostgreSQL does not store NUL.
+const CONTROL = /[^\P{Cc}\n\r]/u;
 
 export interface BlockRequest {
   readonly guildId: string;
@@ -34,7 +36,7 @@ export function createBlockService(deps: {
     async block({ guildId, userId, reason, expiresAt = null, staff }) {
       const text = reason.trim();
       const past = expiresAt !== null && !(expiresAt.getTime() > now().getTime());
-      if (text.length === 0 || text.length > MAX_REASON || past) return refuse('invalid_input');
+      if (text.length === 0 || text.length > MAX_REASON || CONTROL.test(text) || past) return refuse('invalid_input');
       // Refuses the actor, the owner, the bot and anyone not below both.
       const decision = await authorize(requestFor(guildId, staff, BLOCK, { userId }));
       if (!decision.allowed) return { ok: false, reasonKey: decision.reasonKey };

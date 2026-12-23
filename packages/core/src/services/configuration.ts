@@ -1,8 +1,8 @@
 import type { Authorize, Locale, ModuleManifest, SettingsDeclaration } from '@empirecommunity/bot-contracts';
 import { loadModuleSwitch, loadSetting, type Pool, saveModuleSwitch, saveSetting } from '@empirecommunity/bot-db';
 
-import type { Logger } from '../logger.js';
-import { auditOf, type Outcome, refuse, requestFor, type Staff } from './staff.js';
+import { errorSummary, type Logger } from '../logger.js';
+import { auditOf, isRevision, type Outcome, refuse, requestFor, type Staff } from './staff.js';
 
 /** Module switches, module settings and the server language (docs/contracts/module.md, "Settings and switches"). */
 
@@ -78,11 +78,18 @@ export function createConfigurationService(deps: {
       const stored = await loadSetting(pool, guildId, moduleId);
       if (!stored) return { revision: 0, value: schema.parse(defaults) };
       const { data, schemaVersion, revision } = stored;
-      const current = schemaVersion < version ? upgrade(data, schemaVersion) : data;
+      let failure: ReturnType<typeof errorSummary> | undefined;
       // Data of a later version is not known to this one.
-      const parsed = schemaVersion > version ? null : schema.safeParse(current);
-      if (parsed?.success) return { revision, value: parsed.data };
-      logger.error('settings.invalid', { guildId, module: moduleId });
+      if (schemaVersion <= version) {
+        try {
+          const parsed = schema.safeParse(schemaVersion < version ? upgrade(data, schemaVersion) : data);
+          if (parsed.success) return { revision, value: parsed.data };
+        } catch (error) {
+          // An upgrade that throws is stored data that does not validate.
+          failure = errorSummary(error);
+        }
+      }
+      logger.error('settings.invalid', { guildId, module: moduleId, ...failure });
       throw new InvalidSettingsError(moduleId);
     },
 
@@ -91,7 +98,7 @@ export function createConfigurationService(deps: {
       const denied = await allowed(guildId, staff, capability);
       if (denied) return denied;
       const parsed = schema.safeParse(value);
-      if (!parsed.success || !Number.isInteger(revision) || revision < 0) return refuse('invalid_input');
+      if (!parsed.success || !isRevision(revision)) return refuse('invalid_input');
       const setting = { moduleId, schemaVersion: version, data: parsed.data, expected: revision };
       const saved = await saveSetting(pool, auditOf(guildId, staff, capability), setting);
       return saved === null ? refuse('stale_revision') : { ok: true, revision: saved };
