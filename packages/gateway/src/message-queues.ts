@@ -14,8 +14,10 @@ export interface QueueLimit {
 export const MESSAGE_LIMITS = {
   /** Events waiting for the switches of their server to be read. */
   waiting: { total: 5000, perServer: 1000 },
-  /** New messages still with the guard or a consumer. */
+  /** New messages still with the guard. */
   handling: { total: 5000, perServer: 1000 },
+  /** New messages still with the consumers, apart so that a slow one never keeps a message from the guard. */
+  consuming: { total: 5000, perServer: 1000 },
   actions: { total: 500, perServer: 100 },
   records: { total: 5000, perServer: 1000 },
 } as const satisfies Record<string, QueueLimit>;
@@ -36,6 +38,7 @@ export function createShares({ total, perServer }: QueueLimit) {
       taken.set(guildId, own + 1);
       return true;
     },
+    held: (guildId: string): boolean => taken.has(guildId),
     release(guildId: string): void {
       const own = (taken.get(guildId) ?? 0) - 1;
       used -= 1;
@@ -48,6 +51,7 @@ export function createShares({ total, perServer }: QueueLimit) {
 export type DropKind =
   | 'waiting'
   | 'handling'
+  | 'consume'
   | 'action'
   | 'record'
   | 'unreadable'

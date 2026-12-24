@@ -53,14 +53,19 @@ export interface MessagePipeline {
   stop(): Promise<void>;
 }
 
-type Stage<S extends MessageHandler['stage']> = Extract<MessageHandler, { stage: S }> & { readonly moduleId: string };
+type Stage<S extends MessageHandler['stage']> = Extract<MessageHandler, { stage: S }> & {
+  readonly moduleId: string;
+  /** The host asked Discord for message content, and the module's own manifest declares that it reads it. */
+  readonly readsContent: boolean;
+};
 
 // Run at boot: a mistake stops the process.
-function stagesOf(modules: readonly InstalledModule[]) {
+function stagesOf(modules: readonly InstalledModule[], messageContent: boolean) {
   const handlers = modules.flatMap(({ manifest, bot }) => {
     if (!bot?.messages) return [];
     checkIntent(manifest);
-    return [{ ...bot.messages, moduleId: manifest.id }];
+    const readsContent = messageContent && (manifest.intents?.includes('MessageContent') ?? false);
+    return [{ ...bot.messages, moduleId: manifest.id, readsContent }];
   });
   const of = <S extends MessageHandler['stage']>(stage: S) =>
     handlers.filter((handler): handler is Stage<S> => handler.stage === stage);
@@ -86,10 +91,11 @@ interface Switches {
 }
 
 export function createMessagePipeline(deps: MessagePipelineDependencies): MessagePipeline {
-  const { guard, record, consumers, moduleIds } = stagesOf(deps.modules);
+  const { guard, record, consumers, moduleIds } = stagesOf(deps.modules, deps.messageContent);
   const drops = createDropCounter(deps.logger);
   const waiting = createShares(MESSAGE_LIMITS.waiting);
   const handling = createShares(MESSAGE_LIMITS.handling);
+  const consuming = createShares(MESSAGE_LIMITS.consuming);
   const actions = createActionQueue(drops);
   const records = createRecordQueue(async (events) => record?.record(events), drops);
   const running = new Set<Promise<void>>();
@@ -131,7 +137,8 @@ export function createMessagePipeline(deps: MessagePipelineDependencies): Messag
   const withSwitches = (guildId: string, go: (on: Modules) => void) => {
     let entry = switches.get(guildId);
     if (!entry || (entry.on && Date.now() - entry.readAt >= SWITCH_CACHE_MS)) entry = readSwitches(guildId);
-    if (entry.on) return go(entry.on);
+    // Not past what still waits: the switches can be set a moment before the waiting events run.
+    if (entry.on && !waiting.held(guildId)) return go(entry.on);
     if (!waiting.take(guildId)) return drops.add(guildId, 'waiting');
     const { read } = entry;
     track(
@@ -143,16 +150,7 @@ export function createMessagePipeline(deps: MessagePipelineDependencies): Messag
     );
   };
 
-  const check = async (message: GuardedMessage, on: Modules) => {
-    const { content, ...consumed }: GuardedMessage = message;
-    if (guard && on.has(guard.moduleId)) {
-      const action = await guard.check({ ...consumed, content });
-      if (action) return actions.push(message.guildId, action);
-    }
-    await consume(consumed, on);
-  };
-
-  const consume = async (message: ConsumedMessage, on: Modules) => {
+  const runConsumers = async (message: ConsumedMessage, on: Modules) => {
     for (const consumer of consumers) {
       if (!on.has(consumer.moduleId)) continue;
       try {
@@ -161,6 +159,28 @@ export function createMessagePipeline(deps: MessagePipelineDependencies): Messag
         drops.add(message.guildId, 'consume_failed', error);
       }
     }
+  };
+
+  // Places of their own: a slow consumer never keeps a message from the guard.
+  const consume = (message: ConsumedMessage, on: Modules) => {
+    const { guildId } = message;
+    if (!consumers.some(({ moduleId }) => on.has(moduleId))) return;
+    if (!consuming.take(guildId)) return drops.add(guildId, 'consume');
+    track(runConsumers(message, on).finally(() => consuming.release(guildId)));
+  };
+
+  // The guard's place is held until it has decided. A guard that fails leaves the message unconsumed.
+  const check = (stage: Stage<'guard'>, message: GuardedMessage, on: Modules) => {
+    const { guildId } = message;
+    if (!handling.take(guildId)) return drops.add(guildId, 'handling');
+    const { content, ...consumed }: GuardedMessage = message;
+    track(
+      stage
+        .check({ ...consumed, content })
+        .then((action) => (action ? actions.push(guildId, action) : consume(consumed, on)))
+        .catch((error: unknown) => drops.add(guildId, 'check_failed', error))
+        .finally(() => handling.release(guildId)),
+    );
   };
 
   const created = (data: z.output<typeof messagePayloads.create>, place: ChannelPlace | null, on: Modules) => {
@@ -179,7 +199,7 @@ export function createMessagePipeline(deps: MessagePipelineDependencies): Messag
     // The text of a forward is another person's.
     const content = data.forwarded ? '' : data.content;
     // Queued before the guard is asked anything: its delete cannot come first.
-    if (record && on.has(record.moduleId) && deps.messageContent && !privateThread) {
+    if (record?.readsContent && on.has(record.moduleId) && !privateThread) {
       records.push({
         ...message,
         kind: 'created',
@@ -189,18 +209,9 @@ export function createMessagePipeline(deps: MessagePipelineDependencies): Messag
         forwarded: data.forwarded,
       });
     }
-    if (!(guard && on.has(guard.moduleId)) && !consumers.some(({ moduleId }) => on.has(moduleId))) return;
-    if (!handling.take(guildId)) return drops.add(guildId, 'handling');
-    const guarded = {
-      ...message,
-      authorRoleIds: data.member?.roles ?? null,
-      content: deps.messageContent ? content : null,
-    };
-    track(
-      check(guarded, on)
-        .catch((error: unknown) => drops.add(guildId, 'check_failed', error))
-        .finally(() => handling.release(guildId)),
-    );
+    const seen = { ...message, authorRoleIds: data.member?.roles ?? null };
+    if (!(guard && on.has(guard.moduleId))) return consume(seen, on);
+    check(guard, { ...seen, content: guard.readsContent ? content : null }, on);
   };
 
   const recorded = (event: RecordedEvent) =>
@@ -229,12 +240,19 @@ export function createMessagePipeline(deps: MessagePipelineDependencies): Messag
     },
     MESSAGE_UPDATE(guildId, raw) {
       const data = read(messagePayloads.update, guildId, raw);
-      if (!data || !deps.messageContent || data.author?.bot || data.webhook_id) return;
+      if (!data || !record?.readsContent || data.author?.bot || data.webhook_id) return;
       if (data.type !== undefined && !MEMBER_MESSAGE_TYPES.has(data.type)) return;
       const { content, edited_timestamp: editedAt } = data;
       // Without an edit time Discord only added an embed or the like.
-      if (content === undefined || !editedAt || deps.channelPlace(data.channel_id)?.privateThread) return;
-      recorded({ kind: 'edited', guildId, channelId: data.channel_id, messageId: data.id, content, editedAt });
+      if (content === undefined || !editedAt) return;
+      const place = deps.channelPlace(data.channel_id);
+      if (place?.privateThread) return;
+      withSwitches(guildId, (on) => {
+        if (!on.has(record.moduleId)) return;
+        // It may be a private thread: its text goes nowhere.
+        if (!place) return drops.add(guildId, 'unknown_channel');
+        records.push({ kind: 'edited', guildId, channelId: data.channel_id, messageId: data.id, content, editedAt });
+      });
     },
     MESSAGE_DELETE(guildId, raw) {
       const data = read(messagePayloads.delete, guildId, raw);

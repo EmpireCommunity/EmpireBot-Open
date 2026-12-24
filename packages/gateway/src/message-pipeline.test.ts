@@ -2,6 +2,7 @@ import {
   type BotPart,
   type ConsumedMessage,
   type GuardedMessage,
+  type IntentName,
   type MessageHandler,
   NO_MEMBER_DATA,
   type RecordedEvent,
@@ -9,7 +10,7 @@ import {
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 
 import { type ChannelPlace, createMessagePipeline, SWITCH_CACHE_MS, SWITCH_TIMEOUT_MS } from './message-pipeline.js';
-import { DROP_REPORT_MS, MESSAGE_LIMITS, RECORD_BATCH, RECORD_DELAY_MS } from './message-queues.js';
+import { createShares, DROP_REPORT_MS, MESSAGE_LIMITS, RECORD_BATCH, RECORD_DELAY_MS } from './message-queues.js';
 import type { InstalledModule } from './registry.js';
 import { recordingLogger } from './testkit/discord.testkit.js';
 
@@ -48,8 +49,12 @@ const PLACES: Record<string, ChannelPlace> = {
   [PRIVATE_THREAD]: { threadParentId: CHANNEL, categoryId: null, privateThread: true },
 };
 
-const moduleOf = (id: string, messages: MessageHandler): InstalledModule => ({
-  manifest: { id, intents: ['GuildMessages'], data: NO_MEMBER_DATA },
+const moduleOf = (
+  id: string,
+  messages: MessageHandler,
+  intents: readonly IntentName[] = ['GuildMessages', 'MessageContent'],
+): InstalledModule => ({
+  manifest: { id, intents, data: NO_MEMBER_DATA },
   bot: { moduleId: id, messages } as BotPart,
 });
 
@@ -61,6 +66,7 @@ function setup(
     consume?: (message: ConsumedMessage) => Promise<void>;
     enabled?: (query: { guildId: string; moduleId: string }) => Promise<boolean>;
     places?: Record<string, ChannelPlace>;
+    intents?: readonly IntentName[];
   } = {},
 ) {
   const guarded: GuardedMessage[] = [];
@@ -82,8 +88,8 @@ function setup(
   const { logger, entries } = recordingLogger();
   const pipeline = createMessagePipeline({
     modules: [
-      moduleOf('automod', { stage: 'guard', check }),
-      moduleOf('message-log', { stage: 'record', record }),
+      moduleOf('automod', { stage: 'guard', check }, options.intents),
+      moduleOf('message-log', { stage: 'record', record }, options.intents),
       moduleOf('xp', { stage: 'consume', consume }),
     ],
     isModuleEnabled: enabled,
@@ -131,6 +137,7 @@ describe('message intake', () => {
     ['of a system message', { type: 7 }],
     ['without an edit time', { edited_timestamp: null }],
     ['without its text', { content: undefined }],
+    ['in a channel it does not know, which may be a private thread', { channel_id: UNKNOWN }],
   ])('records no edit %s', async (_, fields) => {
     const test = setup();
     const edit = { ...removal(1), content: MARKED, edited_timestamp: '2026-01-01T00:00:01+00:00', ...fields };
@@ -282,6 +289,32 @@ describe('message stages', () => {
     ]);
   });
 
+  // The read resolves from memory, so the switches are set some microtasks before the waiting events run.
+  it('keeps the order when an event arrives between the switches and what waited for them', async () => {
+    for (let turns = 1; turns <= 12; turns += 1) {
+      const test = setup();
+      test.send(create(1));
+      for (let turn = 0; turn < turns; turn += 1) await Promise.resolve();
+      test.send(removal(1), 'MESSAGE_DELETE');
+      await test.pipeline.idle();
+
+      expect(test.events.map((event) => event.kind)).toEqual(['created', 'deleted']);
+    }
+  });
+
+  it('gives the guard its place back before the consumers run, and bounds those apart', async () => {
+    const test = setup({ consume: () => new Promise(() => undefined) });
+    const sent = MESSAGE_LIMITS.consuming.perServer + 2;
+
+    for (let id = 0; id < sent; id += 1) {
+      test.send(create(id));
+      await settle();
+    }
+
+    expect(test.check).toHaveBeenCalledTimes(sent);
+    expect(test.dropped()).toEqual([{ guildId: GUILD, kind: 'consume', count: 2 }]);
+  });
+
   it('writes a full batch at once and the rest after the delay', async () => {
     const test = setup({ enabled: async ({ moduleId }) => moduleId === 'message-log' });
 
@@ -311,8 +344,11 @@ describe('message stages', () => {
     expect(test.dropped()).toMatchObject([{ guildId: GUILD, kind: 'record_failed', count: 1 }]);
   });
 
-  it('records no text and shows the guard none when the host did not ask for it', async () => {
-    const test = setup({ messageContent: false });
+  it.each<[string, Parameters<typeof setup>[0]]>([
+    ['the host did not ask for it', { messageContent: false }],
+    ['the module does not declare it, though the host asked', { intents: ['GuildMessages'] }],
+  ])('records no text and shows the guard none when %s', async (_, options) => {
+    const test = setup(options);
     const edit = { ...removal(1), content: MARKED, edited_timestamp: '2026-01-01T00:00:01+00:00' };
 
     // A message that mentions the bot still arrives with its text.
@@ -327,6 +363,7 @@ describe('message stages', () => {
 
   it('logs no text, whatever fails', async () => {
     const fail = async (): Promise<never> => {
+      // A code of one word is logged, as real codes are no content; one of several words is not.
       throw Object.assign(new Error(MARKED), { code: MARKED.replaceAll('-', ' ') });
     };
     const test = setup({ record: fail, consume: fail, check: async (message) => (message.messageId === '1' ? fail : null) });
@@ -416,6 +453,18 @@ describe('a flood of one server', () => {
     expect(others.map((event) => event.kind)).toEqual(['created', 'deleted']);
     expect(test.events.length - others.length).toBeLessThanOrEqual(MESSAGE_LIMITS.records.perServer + RECORD_BATCH);
     expect(test.dropped()).toMatchObject([{ guildId: GUILD, kind: 'waiting' }]);
+  });
+
+  it('bounds what all servers hold together, and takes again once a place is free', () => {
+    const { total, perServer } = MESSAGE_LIMITS.records;
+    const shares = createShares(MESSAGE_LIMITS.records);
+    for (let server = 0; server < total / perServer; server += 1) {
+      for (let taken = 0; taken < perServer; taken += 1) expect(shares.take(`${server}`)).toBe(true);
+    }
+
+    expect(shares.take('sixth')).toBe(false);
+    shares.release('0');
+    expect(shares.take('sixth')).toBe(true);
   });
 
   it('bounds the actions of one server, and runs those of another', async () => {
