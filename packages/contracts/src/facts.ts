@@ -3,7 +3,8 @@
  * queries are in bot-db and the decision in bot-core. Ids and permission bits are strings.
  */
 
-import type { AuditEntry } from './records.js';
+import type { GrantEntry } from './permission-set.js';
+import type { AuditEntry, StoredSetting } from './records.js';
 
 export interface AuthorizationQuery {
   readonly guildId: string;
@@ -15,8 +16,11 @@ export interface AuthorizationQuery {
   readonly command: string | null;
   /** The channel whose category counts: for a thread, its parent. */
   readonly channelId: string | null;
-  /** The role being changed, to read what channel overwrites give it. */
+  /** The role being changed, to read what it carries. */
   readonly roleId: string | null;
+  /** The modules with `powerRoles` settings, and the capabilities that govern those settings. */
+  readonly powerModules: readonly string[];
+  readonly powerCapabilities: readonly string[];
 }
 
 export interface FactRole {
@@ -47,6 +51,15 @@ export interface AuthorizationFacts {
   readonly channel: { readonly parentId: string | null } | null;
   /** Allow bits of the role in the overwrites of the channels the bot can see. */
   readonly roleOverwriteAllows: readonly string[];
+  /**
+   * With `roleId`: every grant, of the server, of a capability that is granted to the role or governs a `powerRoles`
+   * setting.
+   */
+  readonly roleGrants: readonly GrantEntry[];
+  /** With `roleId`: the role has a `deny` grant, a `deny` command rule or an overwrite that denies. */
+  readonly roleRestricts: boolean;
+  /** With `roleId`: the stored settings of `powerModules`. */
+  readonly powerSettings: readonly (StoredSetting & { readonly moduleId: string })[];
   readonly verifiedAt: Date | null;
   /** A suspension of the actor in this server stands (docs/contracts/moderation.md). */
   readonly suspended: boolean;

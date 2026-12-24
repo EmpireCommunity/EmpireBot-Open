@@ -1,6 +1,12 @@
 import type { FactRole } from '@empirecommunity/bot-contracts';
 
-import { ALL_PERMISSIONS, DANGEROUS, DANGEROUS_PERMISSIONS, VIEW_AND_SPEAK } from './permissions.js';
+import {
+  ALL_PERMISSIONS,
+  DANGEROUS,
+  DANGEROUS_PERMISSIONS,
+  KNOWN_PERMISSIONS,
+  VIEW_AND_SPEAK,
+} from './permissions.js';
 
 export type Roles = ReadonlyMap<string, FactRole>;
 
@@ -34,9 +40,9 @@ export interface RoleContents {
  * has: the staff member who orders it, or the member who receives it. A bot rule counts none.
  */
 export function mayCarry(giving: Giving, role: RoleContents, holder: bigint): boolean {
-  const carried = role.permissions | (role.overwriteAllows & DANGEROUS);
-  if (giving === 'staff') return (carried & ~holder) === 0n;
-  if ((carried & DANGEROUS) !== 0n) return false;
+  if (giving === 'staff') return ((role.permissions | (role.overwriteAllows & DANGEROUS)) & ~holder) === 0n;
+  // What the bot does not know counts as dangerous.
+  if (((role.permissions | role.overwriteAllows) & (DANGEROUS | ~KNOWN_PERMISSIONS)) !== 0n) return false;
   if (giving === 'self') return (role.permissions & ~holder) === 0n;
   if (giving === 'verification') return (role.permissions & ~holder & ~VIEW_AND_SPEAK) === 0n;
   return true;

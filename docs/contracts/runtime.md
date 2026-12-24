@@ -140,6 +140,7 @@ the panel needs; its migration grants those rights again.
 | Module tables with member data | per module | none, unless a panel page declares it |
 | `staff_suspension`, `moderation_case`, `moderation_counter` ([moderation.md](moderation.md#tables)) | read, write | none |
 | `message_log_message`, `message_log_version`, `automod_state` ([messages.md](messages.md#tables)) | read, write | none; no other role either on the message tables |
+| `temporary_role` ([joining-roles.md](joining-roles.md#stored-data)) | read, write | none |
 
 A future `web` that runs `authorize` needs `SELECT` on `staff_suspension`.
 

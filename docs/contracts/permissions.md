@@ -19,7 +19,7 @@ type AuthorizationRequest = {
   guildId: string
   channelId?: string    // channel rules apply only when present
   command?: string      // key of the command whose command rules apply
-  target?: { userId: string } | { roleId: string; userId?: string }
+  target?: { userId: string } | { roleId: string; userId?: string; change?: 'add' | 'remove' }   // absent: add
 } & (
   | { actor: { kind: 'member'; userId }; interaction?: InteractionContext; capability: string }
   | { actor: { kind: 'member'; userId }; interaction?: InteractionContext; public: true; command: string }
@@ -33,7 +33,8 @@ type AuthorizationRequest = {
 The type is a union, so a request with neither or both of `capability` and `public` does not compile, and it is still
 denied at run time. A `panel` actor is resolved like a member, from the mirror. A `system` actor (`origin` is a code,
 `<module>.<rule>`) has no grants, denies or command rules: it is allowed for a declared capability, never against the
-server owner or the bot, and role grants follow the "another bot rule" row of [role contents](#role-contents). Each
+server owner or the bot (the one exception is [removing a role at its end](#hierarchy-actions-on-a-member-or-a-role)),
+and role grants follow the "another bot rule" row of [role contents](#role-contents). Each
 origin is declared in its module's manifest with the capabilities it may use (`systemOrigins`); any other pair is refused.
 A `system` actor is made only by code of the `bot`, **never from data**: an actor read from a row, a job, an interaction
 or a request of another process is `member` or `panel`.
@@ -48,6 +49,10 @@ else the boot fails.
 | `moderation.expiry` | `moderation.ban` |
 | `automod.flood`, `automod.repeated` | `moderation.mute` |
 | `automod.bait` | `moderation.mute`, `moderation.ban` |
+| `roles.join` | `roles.assign`, only to add, and only a configured join role |
+| `roles.expiry` | `roles.assign`, only to remove, and only the role of a due record |
+
+`authorize` checks the pair and the `change`; which role is configured or due, the service that asks checks.
 
 ### Staff roles
 
@@ -57,8 +62,8 @@ Where a rule asks **who is staff** (today, who [automod](messages.md) never acts
 is staff. A [suspended](moderation.md#limit-and-suspension) member is not. Settings screens that exempt staff list the
 roles exempt this way. Every contract that says "staff role" means this list.
 
-**Two lists, never one.** This list answers **who is staff**, so it is narrow and `@everyone` never counts. The
-[dangerous permissions](#role-contents) answer **what a role the bot gives may carry**, so they are broad: they hold
+**Two lists, never one** (`STAFF` and `DANGEROUS` in code). This list answers **who is staff**, so it is narrow and
+`@everyone` never counts. The [dangerous permissions](#role-contents) answer **what a role the bot gives may carry**, so they are broad: they hold
 permissions that a role for everybody or a cosmetic one often has. A change to one does not change the other.
 
 A downstream host may add an actor kind; it must say how its capabilities resolve and how it meets the two-factor
@@ -194,6 +199,15 @@ Who may add, change or remove an entry (each one is authorized; an entry sent ba
   position: this is accepted, although the command is less restricted if its module returns, because a rule never gives
   a capability.
 - A rule for a command that accepts none ([member data and preferences](#command-rules)) is refused.
+- **Roles members get by themselves** (join, verification and panel roles, [joining-roles.md](joining-roles.md)) take no
+  capability: adding an `allow` for one, or turning a `deny` into one, is refused, never a `deny`, a removal or an entry sent back unchanged. The refusal
+  names the setting that holds the role. It comes after the role was found, so its id is of a real role and is recorded
+  as such (`namesRealEntry`). Settings that cannot be read do not refuse the grant: the check at each giving
+  stands. The other way round, a module that saves a `powerRoles` setting refuses such a role. **All these writes,
+  `roles` settings included, lock the server's permission revision**, so that they cannot cross.
+- **A role that members already hold:** before adding an `allow`, or a role to a `powerRoles` setting or to a self-given
+  setting, the screen shows how many members hold the role (of `@everyone`, the members present) and asks for
+  confirmation when anyone does.
 
 ## Hierarchy (actions on a member or a role)
 
@@ -210,7 +224,18 @@ target is `{ roleId, userId }` with their own id; **any other `public` request w
 | The role is below the bot's highest role, and is neither `@everyone` nor managed by an integration | every role change |
 
 A self choice skips the two actor rows. `authorize` does not know which roles are offered: whoever offers one checks that
-it is in its configured set. Until the roles contract says otherwise, removing a role is checked like giving it.
+it is in its configured set.
+
+**Removing** (`change: 'remove'`):
+
+| Who removes | Checked |
+|---|---|
+| Staff, on their order | like giving |
+| A member, from themselves | the role is below the bot's, not `@everyone` or managed, and **does not restrict**: no `deny` grant, no `deny` command rule, no channel overwrite that denies it something. Taking such a role away would lift a restriction |
+| `roles.expiry` | the role is below the bot's, not `@everyone` or managed, whoever the member is, the server owner and the bot included |
+
+A `system` origin other than `roles.join` and `roles.expiry` may only add: a rule of another module cannot take a role
+back.
 
 The bot also needs the Discord permission itself; a missing one is explained to the actor. Each refusal says why
 without revealing other people's data. Bulk actions check every target and report those skipped.
@@ -236,12 +261,31 @@ checked again at each update of the Discord libraries, and a newly marked permis
 | Verification | no dangerous permission, server-wide or by channel overwrite; beyond what the member already has, only viewing and speaking (`ViewChannel`, `ReadMessageHistory`, `SendMessages`, `Connect`, `Speak`) |
 | By another bot rule (on join, level, shop) | no dangerous permission, server-wide or by channel overwrite |
 
-`authorize` applies "chosen by the member" to every self choice. The verification row is implemented and is reached only
-when the roles contract extends the request, with a value the service sets and never one from input.
+`authorize` applies "chosen by the member" to every self choice. The verification row applies when the service marks the
+request `purpose: 'verification'`, **never from input**, and only for the configured verification role.
+
+**Capability grants and settings** count too, since Discord knows nothing of them and a role with no permission can carry
+power in the bot:
+
+| How the role is given | Grants (`allow`) of any capability to the role |
+|---|---|
+| On a staff member's order | the actor [holds](#changing-grants-and-command-rules) every one (owner excepted) |
+| Chosen, verification, any bot rule | **none** |
+
+A role that a module's settings give power or exemption ([`settings.powerRoles`](module.md#settings-and-switches)) counts
+as holding a grant, whether that module is on or off; on a staff member's order, the actor holds that module's
+`settings.capability`. Such a setting that cannot be read refuses the giving.
+
+**Channel access.** Offering or giving a role on a staff member's order also needs the actor (owner excepted) to hold, in
+every channel where an overwrite allows the role something, what that overwrite allows, computed with role and member
+overwrites **read from Discord**: the mirror has no member overwrites. When Discord cannot be read, the request is refused.
+
+**A permission bit the bot does not know** counts as dangerous for every way but the staff one.
 
 Configuring a role for any of the last three rows also needs the configuring staff member to pass the first row. A
 channel overwrite that only gives access to a channel is allowed (opt-in channels). Discord hides the overwrites of
-channels the bot cannot view, so those cannot be checked: the setup diagnostics say so.
+channels the bot cannot view, so those cannot be checked: while a server has such channels, saving a role for any use asks
+for a confirmation that says how many, and the audit row records it.
 
 ## Recent two-factor verification
 

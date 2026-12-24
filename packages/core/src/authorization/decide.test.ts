@@ -67,6 +67,9 @@ function facts(overrides: Partial<AuthorizationFacts> = {}): AuthorizationFacts 
     rules: [],
     channel: { parentId: CATEGORY },
     roleOverwriteAllows: [],
+    roleGrants: [],
+    roleRestricts: false,
+    powerSettings: [],
     verifiedAt: ago(1000),
     suspended: false,
     ...overrides,
@@ -109,7 +112,7 @@ const unattended = (kind: 'panel' | 'system', parts: Parts = {}) =>
 
 function check(request: AuthorizationRequest, given = facts(), circumstances: Partial<Circumstances> = {}) {
   const capability = request.capability === undefined ? undefined : { sensitive: false, setup: false };
-  const known = { capability, botUserId: BOT, originDeclared: true, requireTwoFactor: true, now: NOW };
+  const known = { capability, botUserId: BOT, originDeclared: true, requireTwoFactor: true, now: NOW, rolePower: [] };
   return decide(request, given, { ...known, ...circumstances });
 }
 

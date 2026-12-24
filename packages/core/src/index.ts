@@ -7,7 +7,11 @@ export type { AlertOptions, AlertSender, AlertService, AlertTarget } from './ale
 export { createAuthorizer } from './authorization/authorizer.js';
 export type { Authorizer, AuthorizerOptions } from './authorization/authorizer.js';
 export { acceptsNoCommandRule, skipsBlockAndModuleSwitch } from './authorization/exemptions.js';
-export { DANGEROUS_PERMISSIONS, VIEW_AND_SPEAK_PERMISSIONS } from './authorization/permissions.js';
+export {
+  DANGEROUS_PERMISSIONS,
+  KNOWN_PERMISSIONS,
+  VIEW_AND_SPEAK_PERMISSIONS,
+} from './authorization/permissions.js';
 export { holdsStaffCapability } from './authorization/staff.js';
 export type { StaffHolding, StaffHoldingOptions } from './authorization/staff.js';
 export { ConfigError, EXIT_CONFIG } from './config/error.js';
@@ -59,7 +63,7 @@ export type {
 } from './services/permission-selection.js';
 export { createPreferenceService } from './services/preferences.js';
 export type { LocaleQuery, Locales, PreferenceService } from './services/preferences.js';
-export type { Outcome, Staff } from './services/staff.js';
+export type { Failure, Outcome, Staff } from './services/staff.js';
 export {
   connectionSettings,
   exitCodeFor,

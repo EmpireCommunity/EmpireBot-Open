@@ -72,6 +72,10 @@ export const settingsDeclarationSchema = z.strictObject({
   capability: capabilityKeySchema,
   /** Top-level keys of the schema whose change is announced to staff. */
   announce: z.array(z.string()).optional(),
+  /** Keys whose roles get power or exemption from the module: a role id, or a list of them. */
+  powerRoles: z.array(z.string()).optional(),
+  /** Keys whose roles members get by themselves, and how: such a role takes no capability and no power. */
+  selfRoles: z.record(z.string(), z.enum(['join', 'verification', 'panel'])).optional(),
 });
 
 export type SettingsDeclaration = z.infer<typeof settingsDeclarationSchema>;
@@ -80,10 +84,13 @@ type Issue = readonly [path: (string | number)[], message: string];
 
 function settingsIssues({ settings, capabilities = [] }: ModuleManifestInput): Issue[] {
   if (!settings) return [];
-  const { schema, defaults, capability, announce = [] } = settings;
+  const { schema, defaults, capability, announce = [], powerRoles = [], selfRoles = {} } = settings;
+  const named = [...announce, ...powerRoles, ...Object.keys(selfRoles)];
   const problems = [
     ...(capabilities.some(({ key }) => key === capability) ? [] : [`${capability} is used but not declared`]),
-    ...announce.filter((name) => !Object.hasOwn(schema.shape, name)).map((name) => `${name} is not in the schema`),
+    ...[...new Set(named)]
+      .filter((name) => !Object.hasOwn(schema.shape, name))
+      .map((name) => `${name} is not in the schema`),
     ...repeated(announce).map((name) => `${name} announced twice`),
     ...(schema.safeParse(defaults).success ? [] : ['the defaults do not match the schema']),
   ];

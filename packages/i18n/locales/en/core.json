@@ -162,6 +162,9 @@
       "cooldown_channel": "Channels with this waiting time",
       "seconds": "Choose a waiting time"
     },
+    "heldLine": "<@&{{role}}>: {{count}}",
+    "confirm": "Confirm",
+    "confirmed": "Saved.",
     "cleared": {
       "role": "Removed from this menu: role ID {{ids}}.",
       "channel": "Removed from this menu: channel ID {{ids}}."

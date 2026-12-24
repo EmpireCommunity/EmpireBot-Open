@@ -18,7 +18,14 @@ import { highestPosition, type Roles } from '../authorization/roles.js';
  * the check on giving a role would refuse @everyone, and the rules of a role are not the giving of it.
  */
 
-export type ChangeRefusal = 'denied' | 'role_above_you' | 'unknown_entry' | 'rule_not_allowed';
+export type ChangeRefusal =
+  | 'denied'
+  | 'role_above_you'
+  | 'unknown_entry'
+  | 'rule_not_allowed'
+  | 'role_self_given'
+  /** Not refused: it needs the actor to say yes, knowing that members hold the role already. */
+  | 'confirm_role_held';
 
 export interface PermissionCatalog {
   readonly capabilities: ReadonlySet<string>;
@@ -40,6 +47,9 @@ export interface ChangeRequest {
   readonly snapshot: PermissionSnapshot;
   readonly wanted: PermissionSet;
   readonly catalog: PermissionCatalog;
+  /** Role id to the setting by which members get it by themselves. */
+  readonly selfGiven: ReadonlyMap<string, string>;
+  readonly confirmed: boolean;
 }
 
 type Change = 'added' | 'changed' | 'removed';
@@ -66,7 +76,10 @@ function diff<Entry>(
 const grantKey = ({ roleId, capability }: GrantEntry) => `${roleId} ${capability}`;
 const ruleKey = (rule: CommandRuleEntry) => `${rule.commandKey} ${rule.subjectType} ${rule.subjectId}`;
 
-function judge({ guildId, actor, snapshot, catalog }: ChangeRequest) {
+// A new `allow`, one that was a `deny` included.
+const adds = ({ change, entry }: Edit<GrantEntry>) => change !== 'removed' && entry.effect === 'allow';
+
+function judge({ guildId, actor, snapshot, catalog, selfGiven }: ChangeRequest) {
   const roles: Roles = new Map(snapshot.roles.map((role) => [role.roleId, role]));
   const channels = new Set(snapshot.channelIds);
   const isOwner = actor.userId === snapshot.ownerId;
@@ -87,10 +100,13 @@ function judge({ guildId, actor, snapshot, catalog }: ChangeRequest) {
   };
 
   return {
-    grant({ change, entry }: Edit<GrantEntry>): ChangeRefusal | null {
+    grant(edit: Edit<GrantEntry>): ChangeRefusal | null {
+      const { change, entry } = edit;
       const exists = catalog.capabilities.has(entry.capability) && roles.has(entry.roleId);
       if (change !== 'removed' && !exists) return 'unknown_entry';
-      return may(entry.capability, entry.roleId);
+      const refused = may(entry.capability, entry.roleId);
+      if (refused) return refused;
+      return adds(edit) && selfGiven.has(entry.roleId) ? 'role_self_given' : null;
     },
     rule({ change, entry }: Edit<CommandRuleEntry>): ChangeRefusal | null {
       const { commandKey, subjectType, subjectId } = entry;
@@ -119,7 +135,7 @@ const ruleAudit = ({ change, entry }: Edit<CommandRuleEntry>): AuditEntry => ({
 
 // These two come after the role or channel was found. Any other refused id is whatever was sent.
 export const namesRealEntry = (refusal: ChangeRefusal | null): boolean =>
-  refusal === 'denied' || refusal === 'role_above_you';
+  refusal === 'denied' || refusal === 'role_above_you' || refusal === 'role_self_given';
 
 // An audit detail holds flat values only: the ids go in one string, at most about 2 KB of it.
 const MAX_REFUSED_IDS = 100;
@@ -150,7 +166,16 @@ export function planPermissionChange(request: ChangeRequest): PermissionPlan<Cha
     ...grants.map((edit) => [check.grant(edit), grantAudit(edit)] as const),
     ...rules.map((edit) => [check.rule(edit), ruleAudit(edit)] as const),
   ];
-  for (const [refusal, refused] of judged) if (refusal) return { refusal, refused: withRefusedIds(refused, judged) };
+  for (const [refusal, refused] of judged) {
+    if (!refusal) continue;
+    // The refusal names the setting that holds the role.
+    const setting = refusal === 'role_self_given' ? request.selfGiven.get(refused.targetId) : undefined;
+    const named = setting === undefined ? refused : { ...refused, detail: { ...refused.detail, setting } };
+    return { refusal, refused: withRefusedIds(named, judged) };
+  }
+  const added = new Set(grants.filter(adds).map(({ entry }) => entry.roleId));
+  const held = snapshot.holders.filter(({ roleId }) => added.has(roleId));
+  if (held.length > 0 && !request.confirmed) return { refusal: 'confirm_role_held', held };
   const split = <Entry>(edits: readonly Edit<Entry>[]) => ({
     removed: edits.filter(({ change }) => change === 'removed').map(({ entry }) => entry),
     saved: edits.filter(({ change }) => change !== 'removed').map(({ entry }) => entry),

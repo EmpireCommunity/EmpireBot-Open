@@ -39,6 +39,10 @@ await runProcess('bot', async () => {
     manifests,
     requireTwoFactor: config.requireStaffTwoFactor,
     botUserId: () => app?.botUserId(),
+    channels: async (guildId, signal) => {
+      if (!app) throw new Error('the bot has not started');
+      return app.roles.channels(guildId, signal);
+    },
     logger,
   });
   try {

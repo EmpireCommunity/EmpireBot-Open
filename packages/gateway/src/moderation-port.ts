@@ -78,7 +78,7 @@ function resultOf(error: unknown): CallResult {
  * The library checks the signal before it sends, so an aborted call is never sent. Its waits for a rate limit do not
  * end with the signal: the answer here does.
  */
-async function call(send: () => Promise<unknown>, signal: AbortSignal): Promise<CallResult> {
+export async function call(send: () => Promise<unknown>, signal: AbortSignal): Promise<CallResult> {
   if (signal.aborted) return 'unknown';
   let stop: () => void = () => undefined;
   const aborted = new Promise<CallResult>((resolve) => {

@@ -35,6 +35,25 @@ interface Window {
   channel?: Exclude<Posted, 'sent'>;
 }
 
+type Refused = Exclude<Posted, 'sent'>;
+type Destination = { readonly channelId: string | null; readonly ownerId: string };
+
+/**
+ * The channel, else the owner. 'refused' when neither ever will take it. `before` is why the channel did not take an
+ * earlier one, and `channel` why it did not take this one.
+ */
+export async function channelElseOwner(
+  send: (to: { channelId: string } | { ownerId: string }) => Promise<Posted>,
+  { channelId, ownerId }: Destination,
+  before?: Refused,
+): Promise<{ readonly posted: Posted; readonly channel?: Refused }> {
+  const channel = channelId === null ? 'refused' : (before ?? (await send({ channelId })));
+  if (channel === 'sent') return { posted: channel };
+  const owner = await send({ ownerId });
+  const posted = owner === 'sent' ? owner : channel === 'refused' && owner === 'refused' ? 'refused' : 'failed';
+  return { posted, ...(channelId !== null && { channel }) };
+}
+
 const lineOf = ({ problem, number, memberId }: StaffNotice): AlertLine =>
   memberId === null
     ? { key: `moderation.alerts.${problem}_erased`, params: { number } }
@@ -45,17 +64,16 @@ export function createStaffNotices(options: StaffNoticeOptions): ModerationStaff
   // Kept in memory: after a restart a server starts a window anew.
   const windows = new Map<string, Window>();
 
-  // The channel, else the owner. 'refused' when neither ever will take it.
   async function post(guildId: string, window: Window, lines: readonly AlertLine[]): Promise<Posted> {
     const destination = await loadAlertDestination(pool, guildId);
     if (!destination) return 'failed';
-    const { channelId, ownerId } = destination;
-    const channel = channelId === null ? 'refused' : (window.channel ?? (await send(guildId, { channelId }, lines)));
-    if (channel === 'sent') return channel;
-    if (channelId !== null) window.channel = channel;
-    const owner = await send(guildId, { ownerId }, lines);
-    if (owner === 'sent') return owner;
-    return channel === 'refused' && owner === 'refused' ? 'refused' : 'failed';
+    const { posted, channel } = await channelElseOwner(
+      (to) => send(guildId, to, lines),
+      destination,
+      window.channel,
+    );
+    if (channel) window.channel = channel;
+    return posted;
   }
 
   return {

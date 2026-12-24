@@ -64,20 +64,43 @@ interface Case {
   readonly drop?: boolean;
   readonly actor?: string;
   readonly actorRoles?: readonly string[];
+  /** Roles members get by themselves. */
+  readonly selfGiven?: readonly string[];
+  readonly holders?: readonly { readonly roleId: string; readonly count: number }[];
+  readonly confirmed?: boolean;
 }
 
-function plan({ stored = {}, add = {}, drop = false, actor = ACTOR, actorRoles = [MINE] }: Case) {
+function plan({
+  stored = {},
+  add = {},
+  drop = false,
+  actor = ACTOR,
+  actorRoles = [MINE],
+  selfGiven = [],
+  holders = [],
+  confirmed = false,
+}: Case) {
   const before = { grants: stored.grants ?? [], commandRules: stored.commandRules ?? [] };
   const kept = drop ? { grants: [], commandRules: [] } : before;
   return planPermissionChange({
     guildId: GUILD,
     actor: { userId: actor, roleIds: actorRoles },
-    snapshot: { ownerId: OWNER, roles, channelIds: [CHANNEL], actorRoleIds: [], stored: before },
+    snapshot: {
+      ownerId: OWNER,
+      roles,
+      channelIds: [CHANNEL],
+      actorRoleIds: [],
+      stored: before,
+      settings: [],
+      holders,
+    },
     wanted: {
       grants: [...kept.grants, ...(add.grants ?? [])],
       commandRules: [...kept.commandRules, ...(add.commandRules ?? [])],
     },
     catalog,
+    selfGiven: new Map(selfGiven.map((roleId) => [roleId, 'roles.joinRoleIds'])),
+    confirmed,
   });
 }
 
@@ -212,5 +235,42 @@ describe('the plan of a refused change', () => {
     expect(planned).toMatchObject({ refused: { targetId: '1000', detail: { refusedIdCount: 101 } } });
     const listed = 'refused' in planned ? String(planned.refused?.detail?.['refusedIds']).split(' ') : [];
     expect(listed).toEqual(grants.slice(0, 100).map(({ roleId }) => roleId));
+  });
+});
+
+describe('a role members get by themselves', () => {
+  const offered = { actor: OWNER, selfGiven: [BELOW] };
+  const allow = { grants: [grant(BELOW, 'lab.ban')] };
+  const deny = { grants: [grant(BELOW, 'lab.ban', 'deny')] };
+
+  it.each([
+    ['a new allow', { ...offered, add: allow }],
+    ['a deny turned into an allow', { ...offered, stored: deny, drop: true, add: allow }],
+  ] as const)('takes no capability, not even from the owner: %s', (_, given) => {
+    expect(plan(given)).toMatchObject({
+      refusal: 'role_self_given',
+      refused: { targetId: BELOW, detail: { setting: 'roles.joinRoleIds', refusedIds: BELOW } },
+    });
+  });
+
+  it.each([
+    ['a deny', { ...offered, add: deny }],
+    ['a removal', { ...offered, stored: allow, drop: true }],
+    ['an entry sent back unchanged', { ...offered, stored: allow }],
+  ] as const)('still takes %s', (_, given) => {
+    expect(plan(given)).toHaveProperty('changes');
+  });
+});
+
+describe('a role that members hold already', () => {
+  const given = { actor: OWNER, add: { grants: [grant(BELOW, 'lab.ban')] }, holders: [{ roleId: BELOW, count: 12 }] };
+
+  it('gets a capability only after a yes', () => {
+    expect(plan(given)).toEqual({ refusal: 'confirm_role_held', held: [{ roleId: BELOW, count: 12 }] });
+    expect(plan({ ...given, confirmed: true })).toHaveProperty('changes');
+  });
+
+  it('gets a deny without asking', () => {
+    expect(plan({ ...given, add: { grants: [grant(BELOW, 'lab.ban', 'deny')] } })).toHaveProperty('changes');
   });
 });

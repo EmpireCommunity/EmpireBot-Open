@@ -3,6 +3,7 @@ import type {
   PermissionChanges,
   PermissionSet,
   PermissionSnapshot,
+  RoleHolders,
   StaffAudit,
 } from '@empirecommunity/bot-contracts';
 
@@ -39,7 +40,20 @@ export async function loadPermissionSet(
 
 type SnapshotRow = Omit<PermissionSnapshot, 'stored'> & PermissionSet;
 
-async function loadSnapshot(client: Client, guildId: string, actorId: string): Promise<PermissionSnapshot> {
+/** What a change is judged against beyond the permission set itself. */
+export interface SnapshotReads {
+  /** Modules whose stored settings are wanted. */
+  readonly settingsOf: readonly string[];
+  /** Roles whose holders are counted. */
+  readonly holdersOf: readonly string[];
+}
+
+async function loadSnapshot(
+  client: Client,
+  guildId: string,
+  actorId: string,
+  { settingsOf, holdersOf }: SnapshotReads,
+): Promise<PermissionSnapshot> {
   const { rows } = await client.query<SnapshotRow>(
     `SELECT g.owner_id::text AS "ownerId",
             (SELECT coalesce(jsonb_agg(jsonb_build_object(
@@ -49,9 +63,21 @@ async function loadSnapshot(client: Client, guildId: string, actorId: string): P
             ARRAY(SELECT channel_id::text FROM empirebot.guild_channel WHERE guild_id = $1) AS "channelIds",
             ARRAY(SELECT role_id::text FROM empirebot.member_role
                    WHERE guild_id = $1 AND user_id = $2) AS "actorRoleIds",
+            (SELECT coalesce(jsonb_agg(jsonb_build_object(
+                      'moduleId', module_id, 'schemaVersion', schema_version, 'data', data, 'revision', revision)), '[]')
+               FROM empirebot.guild_setting WHERE guild_id = $1 AND module_id = ANY($3::text[])) AS settings,
+            (SELECT coalesce(jsonb_agg(jsonb_build_object('roleId', role_id::text, 'count', held)), '[]')
+               FROM (SELECT role_id, count(*)::int AS held
+                       FROM (SELECT role_id, user_id FROM empirebot.member_role
+                              WHERE guild_id = $1 AND role_id = ANY($4::bigint[])
+                              UNION
+                             -- @everyone, which has the id of the server and no row of its own.
+                             SELECT guild_id, user_id FROM empirebot.member
+                              WHERE guild_id = $1 AND left_at IS NULL AND guild_id = ANY($4::bigint[])) m
+                      GROUP BY role_id) h) AS holders,
             ${STORED}
        FROM empirebot.guild g WHERE g.id = $1`,
-    [guildId, actorId],
+    [guildId, actorId, settingsOf, holdersOf],
   );
   const [row] = rows;
   if (!row) throw new Error('the mirror does not hold the server');
@@ -96,11 +122,11 @@ async function apply(client: Client, guildId: string, changes: PermissionChanges
 
 /** `refused` is the entry that could not be made, for the record of the attempt. */
 export type PermissionPlan<Refusal> =
-  | { readonly refusal: Refusal; readonly refused?: AuditEntry }
+  | { readonly refusal: Refusal; readonly refused?: AuditEntry; readonly held?: readonly RoleHolders[] }
   | { readonly changes: PermissionChanges; readonly entries: readonly AuditEntry[] };
 
 export type PermissionOutcome<Refusal> =
-  | { readonly refusal: Refusal | 'stale'; readonly refused?: AuditEntry }
+  | { readonly refusal: Refusal | 'stale'; readonly refused?: AuditEntry; readonly held?: readonly RoleHolders[] }
   | { readonly revision: number };
 
 /**
@@ -112,10 +138,11 @@ export async function changePermissionSet<Refusal>(
   audit: StaffAudit,
   expected: number,
   plan: (snapshot: PermissionSnapshot) => PermissionPlan<Refusal>,
+  reads: SnapshotReads = { settingsOf: [], holdersOf: [] },
 ): Promise<PermissionOutcome<Refusal>> {
   return transaction(pool, async (client) => {
     if ((await lockRevision(client, audit.guildId)) !== expected) return { refusal: 'stale' };
-    const planned = plan(await loadSnapshot(client, audit.guildId, audit.actorId));
+    const planned = plan(await loadSnapshot(client, audit.guildId, audit.actorId, reads));
     if ('refusal' in planned) return planned;
     if (planned.entries.length === 0) return { revision: expected };
     await apply(client, audit.guildId, planned.changes);

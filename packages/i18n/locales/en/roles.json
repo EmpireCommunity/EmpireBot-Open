@@ -1,0 +1,5 @@
+{
+  "alerts": {
+    "unsafe": "The role <@&{{role}}> is set to be given by itself but is no longer safe to give, so the bot stopped giving it. Check its permissions, the channels it opens and its capabilities."
+  }
+}

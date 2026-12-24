@@ -30,6 +30,12 @@ export const DANGEROUS_PERMISSIONS = {
   BypassSlowmode: bit(52n),
 } as const;
 
+/**
+ * Every bit this bot knows: bits 0 to 52, but 47. A permission Discord adds later counts as dangerous until it is
+ * listed. A test in the gateway compares it with the library.
+ */
+export const KNOWN_PERMISSIONS = (bit(53n) - 1n) & ~bit(47n);
+
 /** All that a verification role may add to what the member already has. */
 export const VIEW_AND_SPEAK_PERMISSIONS = {
   ViewChannel: bit(10n),

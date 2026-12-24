@@ -8,6 +8,13 @@ All notable changes to this project are documented here. The format follows
 
 ### Added
 
+- **The role check**, the first part of joining and roles ([contract](docs/contracts/joining-roles.md)). The `roles`
+  module is not installed yet, so no role is given by the bot. A role that a member gets without a staff member giving
+  it may carry no dangerous or unknown permission and no capability; a staff member gives or takes no role that carries
+  more than they have, or opens a channel they have less of. `/bot permissions` refuses a capability to a role that
+  members get by themselves, and asks for a confirmation before members who already hold a role get one with it.
+  Manifests take `settings.powerRoles` and `settings.selfRoles`; `createAuthorizer` takes `channels`, and without it
+  only the owner orders a role change.
 - **The message pipeline**, the first part of automod and the message log ([contract](docs/contracts/messages.md)). No
   installed module handles messages yet, so nothing changes for a server: no new intent is asked and nothing is read.
   A bot part may now declare one message handler (`guard`, `record` or `consume`), with its manifest declaring

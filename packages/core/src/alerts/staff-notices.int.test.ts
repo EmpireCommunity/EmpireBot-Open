@@ -132,6 +132,23 @@ describe('what staff are told about temporary bans', () => {
     expect(sent[1]?.lines).toEqual([{ key: 'moderation.alerts.more', params: { count: 2 } }]);
   });
 
+  it('tells one line to the channel or the owner, and says whether to try again', async () => {
+    await channel();
+    const { tell } = service();
+    const line = { key: 'roles.alerts.unsafe', params: { role: '100' } };
+
+    expect(await tell(GUILD, line)).toBe(true);
+    // The owner's failure is for now: the channel that refused is no reason to give up.
+    failing.set(CHANNEL, channelRefuses).set('owner', { status: 500 });
+    expect(await tell(GUILD, line)).toBe(false);
+    failing.set('owner', ownerRefuses);
+    expect(await tell(GUILD, line)).toBe(true);
+    // A server the bot does not know has nobody to tell yet.
+    expect(await tell('999', line)).toBe(false);
+
+    expect(sent).toEqual([{ to: CHANNEL, lines: [line] }]);
+  });
+
   it('leaves a change of grants posted alone in the same window', async () => {
     const alerts = service();
     await alerts.staffNotices.tell(GUILD, notices(30));

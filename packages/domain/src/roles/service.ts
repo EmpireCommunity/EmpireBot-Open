@@ -1,0 +1,127 @@
+import type { CallResult, InteractionContext, Person, RolePort } from '@empirecommunity/bot-contracts';
+import type { AlertService, Authorizer, ConfigurationService, Logger, Outcome } from '@empirecommunity/bot-core';
+
+/**
+ * Gives a member one of the roles that members get without a staff member giving it
+ * (docs/contracts/joining-roles.md, "Which role may be given"). The role is checked again here, right before the call.
+ */
+
+const MODULE = 'roles';
+const CAPABILITY = 'roles.assign';
+/** How long the call to Discord may take. */
+const CALL_MS = 10_000;
+/** How long after an alert that did not arrive before it is tried again. */
+const RETRY_ALERT_MS = 10 * 60_000;
+/** How long after an alert before the same role may be told of again, once it was given in between. */
+const ALERT_AGAIN_MS = 24 * 60 * 60_000;
+/** The refusals that say the role itself became unsafe to give. */
+const UNSAFE: ReadonlySet<string> = new Set(['errors.role_permissions', 'errors.role_grants']);
+
+export interface RoleServiceOptions {
+  readonly authorizer: Pick<Authorizer, 'authorize'>;
+  readonly port: Pick<RolePort, 'addRole'>;
+  readonly configuration: Pick<ConfigurationService, 'isModuleEnabled' | 'readSettings'>;
+  /** Where staff hear that a configured role is no longer given. */
+  readonly alerts: Pick<AlertService, 'tell'>;
+  readonly logger: Logger;
+  readonly callLimitMs?: number;
+  readonly now?: () => number;
+}
+
+export interface Verification extends Person {
+  readonly channelId: string | null;
+  readonly interaction: InteractionContext;
+}
+
+export interface RoleService {
+  /** One of the configured join roles, to who joined. */
+  join(person: Person, roleId: string): Promise<Outcome>;
+  /** The configured verification role, to the member who asks for it. */
+  verify(request: Verification): Promise<Outcome>;
+}
+
+const refuse = (code: string) => ({ ok: false, reasonKey: `errors.${code}` }) as const;
+
+export function createRoleService(options: RoleServiceOptions): RoleService {
+  const { authorizer, port, configuration, alerts, logger, callLimitMs = CALL_MS, now = Date.now } = options;
+  // Per server and role: when staff were last told and when they may be again, never while the role is not given. In
+  // memory: a restart tells again.
+  const told = new Map<string, { readonly at: number; readonly next: number }>();
+
+  async function tellUnsafe(guildId: string, roleId: string): Promise<void> {
+    const key = `${guildId}:${roleId}`;
+    const at = now();
+    if (at < (told.get(key)?.next ?? 0)) return;
+    // Held before the post, so that a burst of joins posts it once.
+    told.set(key, { at, next: Infinity });
+    const delivered = await alerts.tell(guildId, { key: 'roles.alerts.unsafe', params: { role: roleId } });
+    if (!delivered) told.set(key, { at, next: now() + RETRY_ALERT_MS });
+  }
+
+  // Not at once: whether a role may be given can depend on who asks, and members taking turns would repeat the alert.
+  function given(guildId: string, roleId: string): void {
+    const key = `${guildId}:${roleId}`;
+    const last = told.get(key);
+    if (last?.next === Infinity) told.set(key, { at: last.at, next: last.at + ALERT_AGAIN_MS });
+  }
+
+  const settingsOf = async (guildId: string) => {
+    if (!(await configuration.isModuleEnabled({ guildId, moduleId: MODULE }))) return null;
+    return (await configuration.readSettings({ guildId, moduleId: MODULE })).value;
+  };
+
+  async function add(
+    person: Person,
+    roleId: string,
+    request: Parameters<Authorizer['authorize']>[0],
+    reason: string,
+  ): Promise<Outcome> {
+    const decision = await authorizer.authorize(request);
+    if (!decision.allowed) {
+      if (UNSAFE.has(decision.reasonKey)) await tellUnsafe(person.guildId, roleId);
+      return { ok: false, reasonKey: decision.reasonKey };
+    }
+    const signal = AbortSignal.timeout(callLimitMs);
+    let result: CallResult;
+    try {
+      result = await port.addRole(person, roleId, { reason, signal });
+    } catch {
+      result = 'unknown';
+    }
+    if (result === 'done') {
+      given(person.guildId, roleId);
+      return { ok: true };
+    }
+    logger.warn('roles.not_given', { guildId: person.guildId, result });
+    return refuse('role_not_given');
+  }
+
+  return {
+    async join(person, roleId) {
+      const { guildId, userId } = person;
+      const settings = await settingsOf(guildId);
+      if (!settings) return refuse('module_disabled');
+      if (!(settings['joinRoleIds'] as string[]).includes(roleId)) return refuse('role_not_offered');
+      const actor = { kind: 'system', origin: 'roles.join' } as const;
+      const request = { guildId, actor, capability: CAPABILITY, target: { roleId, userId } };
+      return add(person, roleId, request, 'on join');
+    },
+
+    async verify({ guildId, userId, channelId, interaction }) {
+      const settings = await settingsOf(guildId);
+      if (!settings) return refuse('module_disabled');
+      const roleId = settings['verificationRoleId'] as string | null;
+      if (roleId === null) return refuse('role_not_offered');
+      const request = {
+        guildId,
+        actor: { kind: 'member', userId },
+        public: true,
+        command: 'roles.verify',
+        ...(channelId !== null && { channelId }),
+        interaction,
+        target: { roleId, userId, purpose: 'verification' },
+      } as const;
+      return add({ guildId, userId }, roleId, request, 'verification');
+    },
+  };
+}

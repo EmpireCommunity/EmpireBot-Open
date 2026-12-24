@@ -1,4 +1,9 @@
-import { type ModuleManifest, type PermissionSet, permissionSetSchema } from '@empirecommunity/bot-contracts';
+import {
+  type ModuleManifest,
+  type PermissionSet,
+  permissionSetSchema,
+  type PermissionSnapshot,
+} from '@empirecommunity/bot-contracts';
 import { changePermissionSet, loadGuildSubjects, loadPermissionSet, type Pool } from '@empirecommunity/bot-db';
 
 import type { Authorizer } from '../authorization/authorizer.js';
@@ -12,6 +17,7 @@ import {
   type PermissionSubject,
   type SubjectEntry,
 } from './permission-selection.js';
+import { selfGivenRoles } from './settings.js';
 import { auditOf, isRevision, type Outcome, refuse, requestFor, type Staff } from './staff.js';
 
 /** The one place that writes grants and command rules, for Discord and the panel. */
@@ -23,12 +29,16 @@ export interface PermissionService {
     readonly guildId: string;
     readonly staff: Staff;
   }): Promise<Outcome<PermissionSet & { revision: number }>>;
-  /** `set` is the whole of what the server should have, and `revision` the one it was read at. */
+  /**
+   * `set` is the whole of what the server should have, and `revision` the one it was read at. `confirmed` accepts that
+   * members already hold a role that gets a capability.
+   */
   replace(request: {
     readonly guildId: string;
     readonly revision: number;
     readonly set: unknown;
     readonly staff: Staff;
+    readonly confirmed?: boolean;
   }): Promise<Outcome<{ revision: number }>>;
   /** What can be granted or ruled. */
   catalog(): { readonly capabilities: readonly string[]; readonly commands: readonly string[] };
@@ -48,6 +58,7 @@ export interface PermissionService {
     readonly staff: Staff;
     readonly subject: PermissionSubject;
     readonly edit: PermissionEdit;
+    readonly confirmed?: boolean;
   }): Promise<Outcome<{ revision: number; cleared: readonly string[] }>>;
 }
 
@@ -58,6 +69,7 @@ export function createPermissionService(deps: {
 }): PermissionService {
   const { pool, authorizer } = deps;
   const catalog = catalogOf(deps.manifests);
+  const offering = deps.manifests.filter(({ settings }) => Object.keys(settings?.selfRoles ?? {}).length > 0);
 
   const refusedAccess = async (guildId: string, staff: Staff) => {
     const decision = await authorizer.authorize(requestFor(guildId, staff, MANAGE));
@@ -82,18 +94,18 @@ export function createPermissionService(deps: {
       return { ok: true, revision: current.revision, ...entriesOf(current, subject, existing) };
     },
 
-    async edit({ guildId, revision, staff, subject, edit }) {
+    async edit({ guildId, revision, staff, subject, edit, confirmed = false }) {
       const current = await read({ guildId, staff });
       if (!current.ok) return current;
       if (current.revision !== revision) return refuse('stale_revision');
       const existing = await loadGuildSubjects(pool, guildId);
       const set = applyEdit(current, subject, edit, existing);
       if (!set) return refuse('invalid_input');
-      const written = await service.replace({ guildId, revision, set, staff });
+      const written = await service.replace({ guildId, revision, set, staff, confirmed });
       return written.ok ? { ...written, cleared: clearedBy(current, subject, edit, existing) } : written;
     },
 
-    async replace({ guildId, revision, set, staff }) {
+    async replace({ guildId, revision, set, staff, confirmed = false }) {
       const wanted = permissionSetSchema.safeParse(set);
       if (!wanted.success || !isRevision(revision)) return refuse('invalid_input');
       const denied = await refusedAccess(guildId, staff);
@@ -102,7 +114,11 @@ export function createPermissionService(deps: {
       // As `requestFor` does: what an interaction delivered counts for a member only.
       const delivered = actor.kind === 'member' ? interaction?.actorRoleIds : undefined;
       const audit = auditOf(guildId, staff, MANAGE);
-      const outcome = await changePermissionSet(pool, audit, revision, (snapshot) =>
+      const reads = {
+        settingsOf: offering.map(({ id }) => id),
+        holdersOf: wanted.data.grants.filter(({ effect }) => effect === 'allow').map(({ roleId }) => roleId),
+      };
+      const plan = (snapshot: PermissionSnapshot) =>
         planPermissionChange({
           guildId,
           // What the interaction delivered is newer than the mirror.
@@ -110,10 +126,14 @@ export function createPermissionService(deps: {
           snapshot,
           wanted: wanted.data,
           catalog,
-        }),
-      );
+          selfGiven: selfGivenRoles(offering, snapshot.settings),
+          confirmed,
+        });
+      const outcome = await changePermissionSet(pool, audit, revision, plan, reads);
       if ('revision' in outcome) return { ok: true, revision: outcome.revision };
       if (outcome.refusal === 'stale') return refuse('stale_revision');
+      // A question, not an attempt at something refused.
+      if (outcome.refusal === 'confirm_role_held') return { ...refuse(outcome.refusal), held: outcome.held ?? [] };
       // An attempt to give or take what the actor may not.
       const { refused } = outcome;
       // An id nobody found may be anything, a member's included: it stays out of the record.
@@ -127,7 +147,8 @@ export function createPermissionService(deps: {
         ...(refused?.detail && { detail: refused.detail }),
         reason: outcome.refusal,
       });
-      return refuse(outcome.refusal);
+      const setting = refused?.detail?.['setting'];
+      return { ...refuse(outcome.refusal), ...(typeof setting === 'string' && { params: { setting } }) };
     },
   };
   return service;
