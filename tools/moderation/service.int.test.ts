@@ -100,6 +100,10 @@ const port: ModerationPort = {
     return say.may;
   },
   mayUnban: async () => say.may,
+  async bans(_, after) {
+    reading();
+    return [...bans.keys()].filter((id) => BigInt(id) > BigInt(after)).sort((a, b) => Number(a) - Number(b));
+  },
   addBan: ({ userId }, { reason, signal }) =>
     act('addBan', signal, () => {
       bans.set(userId, reason);
@@ -882,7 +886,7 @@ describe('reconciliation', () => {
     let reads = 0;
     const down: ModerationPort = {
       ...port,
-      async ban() {
+      async bans() {
         reads += 1;
         throw new Error('unreadable');
       },
@@ -907,18 +911,88 @@ describe('reconciliation', () => {
     expect(await cases('state, closed_as')).toEqual([{ state: 'pending', closed_as: null }]);
   });
 
-  it.each([
-    ['Discord cannot be read', true, false],
-    ['the module is off', false, true],
-  ])('closes nothing when %s', async (_, enabled, readable) => {
+  it('closes nothing when Discord cannot be read', async () => {
     await service().punish(request('ban'));
     bans.clear();
-    await moduleOn(enabled);
-    say.readable = readable;
+    say.readable = false;
 
     await service().reconcile();
 
     expect(await cases('closed_as')).toEqual([{ closed_as: null }]);
+  });
+
+  it('closes what was lifted by hand while the module is off', async () => {
+    await service().punish(request('ban'));
+    bans.clear();
+    await moduleOn(false);
+
+    await service().reconcile();
+
+    expect(await cases('closed_as')).toEqual([{ closed_as: 'lifted_by_hand' }]);
+  });
+
+  /** Three bans, for the users 1000 to 1002, and a list given in pages that ends where the test says. */
+  async function paged(pages: Record<string, string[] | Error>) {
+    for (const target of ['1000', '1001', '1002']) await service().punish(request('ban', target));
+    const asked: string[] = [];
+    const single: string[] = [];
+    const listing: ModerationPort = {
+      ...port,
+      async bans(_, after) {
+        asked.push(after);
+        const page = pages[after] ?? [];
+        if (page instanceof Error) throw page;
+        return page;
+      },
+      ban: (person) => {
+        single.push(person.userId);
+        return port.ban(person);
+      },
+    };
+    await service({ port: listing }).reconcile();
+    const closed = (await cases('closed_as')).map(({ closed_as }) => closed_as);
+    return { asked, single, closed };
+  }
+  // 1000 ids: a full page, so that more is asked for.
+  const full = (last: number) => Array.from({ length: 1000 }, (_, at) => String(last - 999 + at));
+
+  it('reads the ban list in pages, and asks for the single ban of whoever a page leaves out', async () => {
+    const outcome = await paged({ '999': full(1000), '1000': ['1001'] });
+
+    // 1001 is listed in the second page; 1002 is not, and Discord still holds that ban.
+    expect(outcome).toEqual({ asked: ['999', '1000'], single: ['1002'], closed: [null, null, null] });
+  });
+
+  it('closes the ban lifted by hand among those listed', async () => {
+    for (const target of ['1000', '1001']) await service().punish(request('ban', target));
+    bans.delete('1001');
+
+    await service().reconcile();
+
+    expect(await cases('closed_as')).toEqual([{ closed_as: null }, { closed_as: 'lifted_by_hand' }]);
+  });
+
+  it('keeps open a ban that a short page leaves out and Discord still holds', async () => {
+    const outcome = await paged({ '999': [] });
+
+    expect(outcome).toEqual({ asked: ['999'], single: ['1000', '1001', '1002'], closed: [null, null, null] });
+  });
+
+  it('closes nothing above a page that failed', async () => {
+    const outcome = await paged({ '999': full(1000), '1000': new Error('unreadable') });
+
+    expect(outcome).toMatchObject({ asked: ['999', '1000'], single: [], closed: [null, null, null] });
+  });
+
+  it('closes a pending mute, whose member left and came back without it, as not found', async () => {
+    await pending('mute');
+    members.delete(MEMBER);
+    await service().recover(0);
+    members.set(MEMBER, null);
+
+    await service().reconcile();
+
+    expect(await cases('state, closed_as')).toEqual([{ state: 'unknown', closed_as: 'not_found' }]);
   });
 });
 

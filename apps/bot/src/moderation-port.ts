@@ -13,6 +13,7 @@ export function deferredModerationPort(resolve: () => ModerationPort | undefined
   return {
     member: async (person) => port().member(person),
     ban: async (person, signal) => port().ban(person, signal),
+    bans: async (guildId, after) => port().bans(guildId, after),
     mayUnban: async (guildId) => port().mayUnban(guildId),
     mayAct: async (person, action) => port().mayAct(person, action),
     addBan: async (person, options) => port().addBan(person, options),

@@ -1,9 +1,12 @@
 /**
- * Punishments and what the bot asks of Discord for them (docs/contracts/moderation.md, "Code"). Types only: the rules
- * are in bot-domain, the calls in bot-gateway.
+ * Punishments and what the bot asks of Discord for them (docs/contracts/moderation.md, "Code"). Types, and the size of
+ * a page of the ban list: the rules are in bot-domain, the calls in bot-gateway.
  */
 import type { MessageSpec } from './bot-part.js';
 import type { Person } from './data.js';
+
+/** The most Discord gives in one page of the ban list: a page with fewer is the last one. */
+export const BAN_PAGE_SIZE = 1000;
 
 export type PunishmentKind = 'ban' | 'kick' | 'mute' | 'warn';
 export type CaseState = 'pending' | 'applied' | 'failed' | 'unknown';
@@ -50,6 +53,8 @@ export interface ModerationPort {
   member(person: Person): Promise<{ readonly timeoutUntil: Date | null } | null>;
   /** Null when the person is not banned. `signal` aborts the request. */
   ban(person: Person, signal?: AbortSignal): Promise<{ readonly reason: string | null } | null>;
+  /** The ids of up to `BAN_PAGE_SIZE` banned users above `after`, ascending. */
+  bans(guildId: string, after: string): Promise<readonly string[]>;
   /** Whether the bot holds the permission that lifting a ban needs, with no request to Discord. */
   mayUnban(guildId: string): Promise<boolean>;
   /** Whether the bot has the permission, and for a member may do it to them. */

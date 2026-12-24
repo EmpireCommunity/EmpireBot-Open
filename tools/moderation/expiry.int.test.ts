@@ -52,6 +52,7 @@ const port: ModerationPort = {
   },
   mayAct: async () => true,
   mayUnban: async (guildId) => say.holds(guildId),
+  bans: async () => [],
   async addBan(person, { reason }) {
     bans.set(at(person), reason);
     return 'done';

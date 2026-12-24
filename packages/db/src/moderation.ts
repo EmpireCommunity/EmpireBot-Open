@@ -402,16 +402,13 @@ export function markBansTold(
   });
 }
 
-/** Open bans and mutes of the servers where the module is on. */
-export async function loadCasesToReconcile(pool: Queryable, moduleId: string): Promise<ModerationCase[]> {
+/** Open bans and mutes of the servers the bot is in, module on or off. */
+export async function loadCasesToReconcile(pool: Queryable): Promise<ModerationCase[]> {
   const { rows } = await pool.query<ModerationCase>(
     `SELECT ${CASE} FROM empirebot.moderation_case
       WHERE kind IN ('ban', 'mute') AND ${OPEN} AND state <> 'pending'
-        AND guild_id IN (SELECT g.id FROM empirebot.guild g
-                           JOIN empirebot.guild_module m ON m.guild_id = g.id AND m.module_id = $1 AND m.enabled
-                          WHERE g.left_at IS NULL)
+        AND guild_id IN (SELECT id FROM empirebot.guild WHERE left_at IS NULL)
       ORDER BY guild_id, number`,
-    [moduleId],
   );
   return rows;
 }

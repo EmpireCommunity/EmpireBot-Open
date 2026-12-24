@@ -240,18 +240,19 @@ export const expiryAudit = (reason: string, outcome: CaseAudit['outcome'] = 'suc
 
 /**
  * Closes a ban or mute that Discord no longer shows: lifted when an undo was asked for, naming who asked, expired when
- * its end passed, and otherwise lifted by hand. Never a pending one.
+ * its end passed, and otherwise lifted by hand if it was confirmed, else not found. Never a pending one.
  */
 export async function closeGone(context: Context, theCase: ModerationCase): Promise<void> {
   const at = await context.clock();
-  const { undoBy, undoReason, endsAt, kind } = theCase;
+  const { undoBy, undoReason, endsAt, kind, state } = theCase;
   if (undoBy !== null) {
     const audit = staffAudit(undoBy, CAPABILITIES[kind], undoReason ?? theCase.reason);
     await closeCase(context.pool, theCase, { at, as: 'lifted', audit });
     return;
   }
   if (endsAt === null || endsAt > at) {
-    await closeCase(context.pool, theCase, { at, as: 'lifted_by_hand' });
+    // What was never confirmed is not said to have been lifted by somebody.
+    await closeCase(context.pool, theCase, { at, as: state === 'unknown' ? 'not_found' : 'lifted_by_hand' });
     return;
   }
   // The end of a temporary ban is the bot's doing, whoever notices it.

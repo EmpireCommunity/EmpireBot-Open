@@ -1,5 +1,6 @@
 import {
   auditReason,
+  BAN_PAGE_SIZE,
   type CallOptions,
   type CallResult,
   type MessageSpec,
@@ -152,6 +153,12 @@ export function createModerationPort({ connection, translator, resolveLocale }: 
         UNKNOWN_BAN,
       );
       return found && { reason: found.reason ?? null };
+    },
+
+    async bans(guildId, after) {
+      const query = new URLSearchParams({ limit: String(BAN_PAGE_SIZE), after });
+      const page = await connection(guildId).rest.get(Routes.guildBans(guildId), { query });
+      return (page as { user: { id: string } }[]).map(({ user }) => user.id);
     },
 
     mayUnban: async (guildId) => holds(connection(guildId).guild, 'ban'),
