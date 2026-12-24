@@ -79,9 +79,20 @@ export const rolesManifest = {
   commands: [
     { key: 'roles.settings', capability: 'roles.configure', defer: 'ephemeral', cooldownSeconds: 3 },
     { key: 'roles.verify', public: true, defer: 'ephemeral', cooldownSeconds: 3 },
+    { key: 'roles.pick', public: true, defer: 'ephemeral', cooldownSeconds: 3 },
   ],
   components: [
     { action: 'verify', type: 'button', public: true, command: 'roles.verify', defer: 'ephemeral' },
+    // A panel's button, and its menu, which is drawn again so that the same role can be chosen again.
+    { action: 'choose', type: 'button', public: true, command: 'roles.pick', defer: 'ephemeral' },
+    // The menu of a posted panel, then of `/roles pick`: the panel, and its role.
+    ...(['chosen', 'pick', 'mine'] as const).map((action) => ({
+      action,
+      type: 'select' as const,
+      public: true as const,
+      command: 'roles.pick',
+      defer: 'update' as const,
+    })),
     ...(['join', 'role', 'channel', 'age'] as const).map((action) => ({ action, type: 'select' as const, ...SCREEN })),
     ...(['raid', 'post', 'confirm', 'back'] as const).map((action) => ({ action, type: 'button' as const, ...SCREEN })),
   ],

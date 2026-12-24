@@ -76,6 +76,7 @@
     },
     "errors": {
       "verifyInPanel": "O cargo de verificação não pode estar em um painel: seria obtido sem a verificação.",
+      "panelNotConfigured": "Escolha primeiro um canal e ao menos um cargo para o painel.",
       "unavailable": "Não deu para ler o servidor agora. Tente de novo em instantes.",
       "botChannel": "O bot não consegue ver e escrever nesse canal.",
       "actorChannel": "Você não consegue ver e escrever nesse canal, então não pode escolhê-lo.",
@@ -85,6 +86,24 @@
     },
     "moreOpens_many": "e mais {{count}} canais",
     "moreWarnings_many": "e mais {{count}} avisos"
+  },
+  "panel": {
+    "any": "Escolha os seus cargos. Escolher um que você já tem o remove.",
+    "one": "Escolha um destes cargos. Escolher o que você já tem o remove.",
+    "role": "• <@&{{role}}>",
+    "pick": "Escolha um cargo",
+    "button": "{{name}}"
+  },
+  "pick": {
+    "added": "Agora você tem <@&{{role}}>.",
+    "removed": "<@&{{role}}> foi removido.",
+    "pending": "Aceite as regras do servidor primeiro e tente de novo.",
+    "timedOut": "Você não pode mudar de cargo enquanto está de castigo.",
+    "inProgress": "Sua última escolha ainda está em andamento.",
+    "noPermission": "Não consegui mudar o cargo: falta uma permissão ao bot. A equipe foi avisada.",
+    "none": "Ainda não há cargos para escolher aqui.",
+    "which": "De quais cargos você quer escolher?",
+    "panel": "Escolha um grupo"
   },
   "verification": {
     "message": "Aperte o botão abaixo para se verificar e liberar o acesso.",

@@ -1,6 +1,8 @@
 import type { CallResult, InteractionContext, MessageParams, Person, RolePort } from '@empirecommunity/bot-contracts';
 import type { AlertService, Authorizer, ConfigurationService, Logger, Outcome } from '@empirecommunity/bot-core';
 
+import type { Panel } from './setup.js';
+
 /**
  * Gives a member one of the roles that members get without a staff member giving it
  * (docs/contracts/joining-roles.md, "Which role may be given"). The role is checked again here, right before the call.
@@ -23,7 +25,7 @@ const UNSAFE: ReadonlySet<string> = new Set(['errors.role_permissions', 'errors.
 
 export interface RoleServiceOptions {
   readonly authorizer: Pick<Authorizer, 'authorize'>;
-  readonly port: Pick<RolePort, 'addRole' | 'timedOutUntil'>;
+  readonly port: Pick<RolePort, 'addRole' | 'removeRole' | 'timedOutUntil'>;
   /** What the mirror knows of rules screening; null when it does not. */
   readonly pending: (person: Person) => Promise<boolean | null>;
   /** Whether the bot holds Manage Roles: without it Discord refuses every call, and counts each. */
@@ -43,7 +45,20 @@ export interface Verification extends Person {
   readonly messageId?: string;
 }
 
+export interface Choice extends Person {
+  readonly channelId: string | null;
+  readonly interaction: InteractionContext;
+  readonly panelId: string;
+  readonly roleId: string;
+  /** The posted message that was used; absent for `/roles pick`, whose replies only its member sees. */
+  readonly messageId?: string;
+}
+
+export type Chosen = { readonly ok: true; readonly change: 'added' | 'removed' } | Extract<Outcome, { ok: false }>;
+
 export interface RoleService {
+  /** A role of a panel, to or from the member who chooses it: what they hold is taken off. */
+  choose(request: Choice): Promise<Chosen>;
   /** One of the configured join roles, to who joined. */
   join(person: Person, roleId: string): Promise<Outcome>;
   /** The configured verification role, to the member who asks for it. */
@@ -91,7 +106,18 @@ export function createRoleService(options: RoleServiceOptions): RoleService {
   const refusedUntil = new Map<string, number>();
 
   // One change at a time per member.
-  const verifying = new Set<string>();
+  const busy = new Set<string>();
+  async function alone<T>({ guildId, userId }: Person, inProgress: T, run: () => Promise<T>): Promise<T> {
+    // Held before anything is read: a second click must not slip between.
+    const key = `${guildId}:${userId}`;
+    if (busy.has(key)) return inProgress;
+    busy.add(key);
+    try {
+      return await run();
+    } finally {
+      busy.delete(key);
+    }
+  }
 
   // Why this member may not verify yet, or null.
   async function notYet(person: Person, minAccountAgeDays: number) {
@@ -104,11 +130,12 @@ export function createRoleService(options: RoleServiceOptions): RoleService {
     return until !== null && Date.parse(until) > now() ? unverified('timedOut') : null;
   }
 
-  async function add(
+  async function change(
     person: Person,
     roleId: string,
     request: Parameters<Authorizer['authorize']>[0],
     reason: string,
+    kind: 'add' | 'remove' = 'add',
   ): Promise<Outcome> {
     const decision = await authorizer.authorize(request);
     if (!decision.allowed) {
@@ -131,7 +158,7 @@ export function createRoleService(options: RoleServiceOptions): RoleService {
     const signal = AbortSignal.timeout(callLimitMs);
     let result: CallResult;
     try {
-      result = await port.addRole(person, roleId, { reason, signal });
+      result = await port[`${kind}Role`](person, roleId, { reason, signal });
     } catch {
       result = 'unknown';
     }
@@ -168,7 +195,51 @@ export function createRoleService(options: RoleServiceOptions): RoleService {
     } as const;
     const person = { guildId, userId };
     const refusal = await notYet(person, (settings['minAccountAgeDays'] as number | undefined) ?? 0);
-    return refusal ?? (await add(person, roleId, request, 'verification'));
+    return refusal ?? (await change(person, roleId, request, 'verification'));
+  }
+
+  async function pick({ guildId, userId, channelId, interaction, panelId, roleId, messageId }: Choice): Promise<Chosen> {
+    const settings = await settingsOf(guildId);
+    if (!settings) return refuse('module_disabled');
+    const panel = (settings['panels'] as Panel[]).find(({ id }) => id === panelId);
+    // Only the message the bot posted for this panel and staff have not replaced since.
+    const messages = settings['panelMessageIds'] as Record<string, string>;
+    const replaced = messageId !== undefined && messageId !== messages[panelId];
+    const offered = panel?.roleIds.includes(roleId) && roleId !== settings['verificationRoleId'];
+    if (!panel || replaced || !offered) return refuse('role_not_offered');
+    const person = { guildId, userId };
+    const refusal = await notYet(person, 0);
+    if (refusal) return { ok: false, reasonKey: refusal.reasonKey.replace('roles.verify.', 'roles.pick.') };
+
+    const held = interaction.actorRoleIds;
+    const asking = (target: string, kind: 'add' | 'remove') =>
+      ({
+        guildId,
+        actor: { kind: 'member', userId },
+        public: true,
+        command: 'roles.pick',
+        ...(channelId !== null && { channelId }),
+        interaction,
+        target: { roleId: target, userId, purpose: 'panel', change: kind },
+      }) as const;
+    const apply = async (target: string, kind: 'add' | 'remove') => {
+      const outcome = await change(person, target, asking(target, kind), 'chosen', kind);
+      return outcome.ok || outcome.reasonKey !== 'roles.verify.noPermission'
+        ? outcome
+        : { ok: false as const, reasonKey: 'roles.pick.noPermission' };
+    };
+
+    const told = (outcome: Outcome, what: 'added' | 'removed'): Chosen =>
+      outcome.ok ? { ok: true, change: what } : outcome;
+    if (held.includes(roleId)) return told(await apply(roleId, 'remove'), 'removed');
+    const others = panel.exclusive ? panel.roleIds.filter((id) => id !== roleId && held.includes(id)) : [];
+    // Asked first: nothing is taken off for a role that would then be refused.
+    const refused = others.length > 0 && !(await authorizer.authorize(asking(roleId, 'add'))).allowed;
+    for (const other of refused ? [] : others) {
+      const outcome = await apply(other, 'remove');
+      if (!outcome.ok) return outcome;
+    }
+    return told(await apply(roleId, 'add'), 'added');
   }
 
   return {
@@ -181,22 +252,15 @@ export function createRoleService(options: RoleServiceOptions): RoleService {
       if ((await options.pending(person)) !== false) return unverified('pending');
       const actor = { kind: 'system', origin: 'roles.join' } as const;
       const request = { guildId, actor, capability: CAPABILITY, target: { roleId, userId } };
-      const outcome = await add(person, roleId, request, 'on join');
+      const outcome = await change(person, roleId, request, 'on join');
       // After a refused call the member waits, as one who cannot be judged, instead of going without the role.
       const stopped = !outcome.ok && now() < (refusedUntil.get(guildId) ?? 0);
       return stopped && outcome.reasonKey === 'errors.role_not_given' ? refuse('permissions_unavailable') : outcome;
     },
 
-    async verify(request) {
-      // Held before anything is read: a second click must not slip between.
-      const key = `${request.guildId}:${request.userId}`;
-      if (verifying.has(key)) return unverified('inProgress');
-      verifying.add(key);
-      try {
-        return await check(request);
-      } finally {
-        verifying.delete(key);
-      }
-    },
+    verify: (request) => alone<Outcome>(request, unverified('inProgress'), () => check(request)),
+
+    choose: (request) =>
+      alone<Chosen>(request, { ok: false, reasonKey: 'roles.pick.inProgress' }, () => pick(request)),
   };
 }

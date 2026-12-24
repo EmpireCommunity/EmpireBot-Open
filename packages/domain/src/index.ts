@@ -6,11 +6,20 @@ export { type RulePunished, type RulePunishment, type RuleRefused, STOPPED_BAN_M
 export type { History, ModerationService } from './moderation/service.js';
 export type { UndoRequest, Undone, VoidRequest } from './moderation/undo.js';
 export { createRoleService } from './roles/service.js';
-export type { RoleService, RoleServiceOptions, Verification } from './roles/service.js';
+export type { Choice, Chosen, RoleService, RoleServiceOptions, Verification } from './roles/service.js';
 export { createJoinQueue, JOIN_QUEUE_PER_SERVER, JOIN_QUEUE_TOTAL, RAID_JOINS, RAID_PAUSE_MS } from './roles/joins.js';
 export type { JoinQueue, JoinQueueOptions } from './roles/joins.js';
 export { botManagesRoles, createRoleSetup } from './roles/setup.js';
-export type { RoleSetup, RoleSetupOptions, RolesPatch, RolesSettings, RolesView, RoleWarning } from './roles/setup.js';
+export type {
+  Panel,
+  RoleSetup,
+  RoleSetupOptions,
+  RolesPatch,
+  RolesSettings,
+  RolesView,
+  RoleWarning,
+  ShownPanel,
+} from './roles/setup.js';
 export { createGreeter, GREETING_INTERVAL_MS, GREETINGS_NAMED } from './welcome/greeter.js';
 export type { Greeter, GreeterOptions, Greeting, WelcomeSettings } from './welcome/greeter.js';
 export { createWelcomeSetup } from './welcome/setup.js';

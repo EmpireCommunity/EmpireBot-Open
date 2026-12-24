@@ -245,6 +245,7 @@ describe('the join queue', () => {
       botMayGive: async () => true,
       port: {
         timedOutUntil: async () => null,
+        removeRole: async () => 'done',
         addRole: async () => {
           calls += 1;
           if (calls <= refusals) return 'refused';

@@ -103,7 +103,7 @@ export function createRenderer(
     return {
       type: ComponentType.Button,
       style: STYLES[spec.style ?? 'secondary'],
-      label: say(voice, spec.labelKey).slice(0, MAX_LABEL),
+      label: say(voice, spec.labelKey, { ...spec.params }).slice(0, MAX_LABEL),
       custom_id: buildCustomId({ module: moduleId, action: spec.action, shortId: spec.shortId }),
     };
   };

@@ -85,6 +85,8 @@ export interface RoleSetupOptions {
   readonly botUserId: () => string | undefined;
   /** Posts the message with the verification button and answers with its id. */
   readonly post: (guildId: string, channelId: string, signal: AbortSignal) => Promise<string>;
+  /** Posts the message of a panel and answers with its id. */
+  readonly postPanel: (guildId: string, channelId: string, shown: ShownPanel, signal: AbortSignal) => Promise<string>;
   readonly alerts: Pick<AlertService, 'tell'>;
   /** The keys of the sensitive capabilities of every installed module: a role granted one is a staff role. */
   readonly sensitive: readonly string[];
@@ -97,11 +99,19 @@ interface Asking {
   readonly staff: Staff;
 }
 
+/** A panel with the names of those of its roles the server still has. */
+export interface ShownPanel {
+  readonly panel: Panel;
+  readonly roles: readonly { readonly roleId: string; readonly name: string }[];
+}
+
 export interface RoleSetup {
+  /** The panels that offer something, for whoever asks: what a panel offers is no secret. None while the module is off. */
+  panels(guildId: string): Promise<readonly ShownPanel[]>;
   view(request: Asking): Promise<Outcome<RolesView>>;
   save(request: Asking & { revision: number; patch: RolesPatch; confirmed?: boolean }): Promise<Outcome>;
-  /** Posts the verification message again: the button of an earlier one then does nothing. */
-  post(request: Asking): Promise<Outcome>;
+  /** Posts the verification message, or a panel's, again: what was on an earlier one then does nothing. */
+  post(request: Asking & { panelId?: string }): Promise<Outcome>;
   /** Tells staff, once each, of a staff role that is now below the bot's. */
   rolesChanged(guildId: string): Promise<void>;
 }
@@ -218,24 +228,62 @@ export function createRoleSetup(options: RoleSetupOptions): RoleSetup {
   const write = ({ guildId, staff }: Asking, revision: number, value: RolesSettings, confirmed = false) =>
     configuration.writeSettings({ guildId, moduleId: MODULE, staff, revision, value, confirmed });
 
-  async function postOnce(request: Asking): Promise<Outcome> {
+  async function shownOf(guildId: string, panels: readonly Panel[]): Promise<ShownPanel[]> {
+    const found = await serverOf(guildId);
+    if (!found) return [];
+    const names = new Map(found.server.roles.map(({ roleId, name }) => [roleId, name]));
+    return panels.map((panel) => ({
+      panel,
+      roles: panel.roleIds.flatMap((roleId) => {
+        const name = names.get(roleId);
+        return name === undefined ? [] : [{ roleId, name }];
+      }),
+    }));
+  }
+
+  // Sends, and tells whether Discord took it.
+  async function send(guildId: string, post: (signal: AbortSignal) => Promise<string>): Promise<string | null> {
+    try {
+      return await post(AbortSignal.timeout(CALL_MS));
+    } catch (error) {
+      logger.warn('roles.post_failed', { guildId, ...errorSummary(error) });
+      return null;
+    }
+  }
+
+  async function postOnce({ panelId, ...request }: Asking & { panelId?: string }): Promise<Outcome> {
     const current = await stored(request);
     if (!current.ok) return current;
-    const { verificationRoleId, verificationChannelId } = current.value;
-    if (verificationRoleId === null || verificationChannelId === null) return refuse('notConfigured');
-    const allowed = await mayPost(request, verificationChannelId);
+    const { value } = current;
+    const panel = value.panels.find(({ id }) => id === panelId);
+    const channelId = panelId === undefined ? value.verificationChannelId : (panel?.channelId ?? null);
+    const [shown] = panel ? await shownOf(request.guildId, [panel]) : [];
+    const ready = panelId === undefined ? value.verificationRoleId !== null : (shown?.roles.length ?? 0) > 0;
+    if (!ready || channelId === null) return refuse(panelId === undefined ? 'notConfigured' : 'panelNotConfigured');
+    const allowed = await mayPost(request, channelId);
     if (!allowed.ok) return allowed;
-    let messageId: string;
-    try {
-      messageId = await options.post(request.guildId, verificationChannelId, AbortSignal.timeout(CALL_MS));
-    } catch (error) {
-      logger.warn('roles.post_failed', { guildId: request.guildId, ...errorSummary(error) });
-      return refuse('postFailed');
-    }
-    return write(request, current.revision, { ...current.value, verificationMessageId: messageId });
+    const messageId = await send(request.guildId, (signal) =>
+      shown
+        ? options.postPanel(request.guildId, channelId, shown, signal)
+        : options.post(request.guildId, channelId, signal),
+    );
+    if (messageId === null) return refuse('postFailed');
+    return write(request, current.revision, {
+      ...value,
+      ...(panelId === undefined
+        ? { verificationMessageId: messageId }
+        : { panelMessageIds: { ...value.panelMessageIds, [panelId]: messageId } }),
+    });
   }
 
   return {
+    async panels(guildId) {
+      if (!(await configuration.isModuleEnabled({ guildId, moduleId: MODULE }))) return [];
+      const { value } = await configuration.readSettings({ guildId, moduleId: MODULE });
+      const shown = await shownOf(guildId, (value as unknown as RolesSettings).panels);
+      return shown.filter(({ roles }) => roles.length > 0);
+    },
+
     async view(request) {
       const current = await stored(request);
       if (!current.ok) return current;

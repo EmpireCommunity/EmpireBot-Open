@@ -3,7 +3,7 @@ import type { AlertService, Authorizer, ConfigurationService, Logger } from '@em
 import { loadMemberPending, type Pool } from '@empirecommunity/bot-db';
 import { botManagesRoles, createJoinQueue, createRoleService, createRoleSetup } from '@empirecommunity/bot-domain';
 import type { BotApp } from '@empirecommunity/bot-gateway';
-import { type RoleServices, verificationMessage } from '@empirecommunity/bot-modules/roles/bot';
+import { panelMessage, type RoleServices, verificationMessage } from '@empirecommunity/bot-modules/roles/bot';
 
 /** What the roles module asks for, built over an application that is created after it. */
 export function composeRoles(options: {
@@ -45,6 +45,8 @@ export function composeRoles(options: {
     botUserId: () => options.app()?.botUserId(),
     post: async (guildId, channelId, signal) =>
       app().postMessage(guildId, channelId, 'roles', verificationMessage, signal),
+    postPanel: async (guildId, channelId, shown, signal) =>
+      app().postMessage(guildId, channelId, 'roles', panelMessage(shown), signal),
     alerts,
     sensitive: manifests.flatMap(({ capabilities = [] }) =>
       capabilities.filter(({ sensitive }) => sensitive).map(({ key }) => key),

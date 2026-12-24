@@ -8,9 +8,18 @@ import type {
   MessageSpec,
   SelectSpec,
 } from '@empirecommunity/bot-contracts';
-import type { JoinQueue, RoleService, RoleSetup, RolesPatch, RolesView, RoleWarning } from '@empirecommunity/bot-domain';
+import type {
+  Chosen,
+  JoinQueue,
+  RoleService,
+  RoleSetup,
+  RolesPatch,
+  RolesView,
+  RoleWarning,
+  ShownPanel,
+} from '@empirecommunity/bot-domain';
 
-import { ACCOUNT_AGE_DAYS, MAX_JOIN_ROLES, rolesManifest } from './index.js';
+import { ACCOUNT_AGE_DAYS, MAX_JOIN_ROLES, MAX_PANEL_BUTTONS, rolesManifest } from './index.js';
 
 /** The settings screen, the verification button and what happens when members and roles change. */
 
@@ -28,13 +37,111 @@ export const verificationMessage: MessageSpec = {
   buttons: [{ action: 'verify', shortId: 'v', labelKey: 'roles.verification.button', style: 'success' }],
 };
 
+// The menu of a panel: one role at a time, so that choosing it again takes it off.
+const menuOf = ({ panel, roles }: ShownPanel, action: 'chosen' | 'mine'): SelectSpec => ({
+  action,
+  shortId: panel.id,
+  placeholderKey: 'roles.panel.pick',
+  kind: 'string',
+  options: roles.map(({ roleId, name }) => ({ value: roleId, label: name })),
+});
+
+const offering = ({ panel, roles }: ShownPanel) => ({
+  key: `roles.panel.${panel.exclusive ? 'one' : 'any'}`,
+  lines: roles.map(({ roleId }) => ({ key: 'roles.panel.role', params: { role: roleId } })),
+});
+
+/** The message the bot posts for a panel. */
+export function panelMessage(shown: ShownPanel): MessageSpec {
+  const { panel, roles } = shown;
+  if (panel.menu || roles.length > MAX_PANEL_BUTTONS) return { ...offering(shown), selects: [menuOf(shown, 'chosen')] };
+  return {
+    ...offering(shown),
+    buttons: roles.map(({ roleId, name }) => ({
+      action: 'choose',
+      shortId: `${panel.id}-${roleId}`,
+      labelKey: 'roles.panel.button',
+      params: { name },
+    })),
+  };
+}
+
 export interface RoleServices {
-  readonly roles: Pick<RoleService, 'verify'>;
+  readonly roles: Pick<RoleService, 'verify' | 'choose'>;
   readonly setup: RoleSetup;
   readonly joins: JoinQueue;
 }
 
 type Staffed = CommandContext | ComponentContext;
+
+const answered = (outcome: Chosen, roleId: string) =>
+  outcome.ok ? { key: `roles.pick.${outcome.change}`, params: { role: roleId } } : { key: outcome.reasonKey };
+
+const chosenBy = ({ guildId, channelId, actor, interaction }: ComponentContext) => ({
+  guildId,
+  userId: actor.userId,
+  channelId,
+  interaction,
+});
+
+function memberComponents({ roles, setup }: RoleServices): NonNullable<BotPart['components']> {
+  const panelOf = async (guildId: string, panelId: string) =>
+    (await setup.panels(guildId)).find(({ panel }) => panel.id === panelId);
+  const own = (shown: ShownPanel): MessageSpec => ({ ...offering(shown), selects: [menuOf(shown, 'mine')] });
+
+  return {
+    choose: async (context) => {
+      const [panelId = '', roleId = ''] = context.shortId.split('-');
+      const outcome = await roles.choose({ ...chosenBy(context), panelId, roleId, messageId: context.messageId });
+      await context.reply(answered(outcome, roleId));
+    },
+    chosen: async (context) => {
+      const [roleId = ''] = context.values;
+      const panelId = context.shortId;
+      const outcome = await roles.choose({ ...chosenBy(context), panelId, roleId, messageId: context.messageId });
+      // Drawn again, or Discord would keep the choice and send nothing when it is made again.
+      const shown = await panelOf(context.guildId, panelId);
+      if (shown) await context.update(panelMessage(shown));
+      await context.reply(answered(outcome, roleId));
+    },
+    pick: async (context) => {
+      const shown = await panelOf(context.guildId, context.values[0] ?? '');
+      if (!shown) return context.reply({ key: 'errors.role_not_offered' });
+      await context.update(own(shown));
+    },
+    mine: async (context) => {
+      const [roleId = ''] = context.values;
+      const panelId = context.shortId;
+      const outcome = await roles.choose({ ...chosenBy(context), panelId, roleId });
+      const shown = await panelOf(context.guildId, panelId);
+      if (shown) await context.update(own(shown));
+      await context.reply(answered(outcome, roleId));
+    },
+  };
+}
+
+/** `/roles pick`: the menu of the only panel, or first which panel. */
+async function pickReply({ setup }: RoleServices, context: CommandContext): Promise<void> {
+  const panels = await setup.panels(context.guildId);
+  const [first] = panels;
+  if (!first) return context.reply({ key: 'roles.pick.none' });
+  if (panels.length === 1) return context.reply({ ...offering(first), selects: [menuOf(first, 'mine')] });
+  await context.reply({
+    key: 'roles.pick.which',
+    selects: [
+      {
+        action: 'pick',
+        shortId: 'p',
+        placeholderKey: 'roles.pick.panel',
+        kind: 'string',
+        options: panels.map(({ panel, roles }) => ({
+          value: panel.id,
+          label: roles.map(({ name }) => name).join(', '),
+        })),
+      },
+    ],
+  });
+}
 
 const askingOf = ({ guildId, channelId, actor, interaction }: Staffed) => ({
   guildId,
@@ -210,6 +317,7 @@ export const rolesBotPart = (services: RoleServices) =>
         const view = await services.setup.view(askingOf(context));
         await context.reply(view.ok ? screenOf(view) : { key: view.reasonKey });
       },
+      'roles.pick': (context) => pickReply(services, context),
       'roles.verify': async (context) => {
         const { guildId, channelId, actor, interaction } = context;
         const outcome = await services.roles.verify({ guildId, userId: actor.userId, channelId, interaction });
@@ -217,7 +325,7 @@ export const rolesBotPart = (services: RoleServices) =>
         await context.reply({ key: outcome.reasonKey, ...(outcome.params && { params: outcome.params }) });
       },
     },
-    components: components(services),
+    components: { ...components(services), ...memberComponents(services) },
     members: {
       arrived: (guildId, arrivals) => services.joins.arrived(guildId, arrivals),
       rolesChanged: (guildId) => services.setup.rolesChanged(guildId),

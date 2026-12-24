@@ -518,6 +518,7 @@ describe('the role service', () => {
       botMayGive: async () => true,
       port: {
         timedOutUntil: async () => null,
+        removeRole: async () => 'done',
         addRole: async (person, roleId, { reason, signal }) => {
           added.push([person.userId, roleId, reason]);
           return result(signal);

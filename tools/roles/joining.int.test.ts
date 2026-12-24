@@ -31,7 +31,7 @@ import { botManagesRoles, createRoleSetup, type RoleSetup, type RolesPatch } fro
 import { createMirror, type Mirror } from '../../packages/gateway/src/mirror.js';
 import { createRenderer } from '../../packages/gateway/src/render.js';
 import { createTranslator, readCatalogs, sharedCatalogDirectory } from '../../packages/i18n/src/index.js';
-import { rolesBotPart, screenOf, verificationMessage } from '../../packages/modules/src/roles/bot.js';
+import { panelMessage, rolesBotPart, screenOf, verificationMessage } from '../../packages/modules/src/roles/bot.js';
 import { rolesManifest } from '../../packages/modules/src/roles/index.js';
 
 const id = (end: number) => String(1_300_000_000_000_000_000n + BigInt(end));
@@ -43,6 +43,7 @@ const STAFF = id(11);
 const BOT_ROLE = id(100);
 const JOIN = id(101);
 const VERIFIED = id(102);
+const HOBBY = id(106);
 const MODS = id(104);
 const CHANNEL = id(500);
 const CLOSED = id(501);
@@ -63,6 +64,7 @@ let configuration: ReturnType<typeof createConfigurationService>;
 let channels: readonly ChannelOverwrites[];
 let channelReads = 0;
 let added: [string, string][];
+let removed: [string, string][];
 let answer: 'done' | 'refused';
 let timeoutReads: number;
 let told: { key: string; params?: unknown }[];
@@ -115,6 +117,10 @@ function start(): Bot {
         added.push([userId, roleId]);
         return answer;
       },
+      removeRole: async ({ userId }, roleId) => {
+        removed.push([userId, roleId]);
+        return answer;
+      },
     },
   });
   const joins = createJoinQueue({ roles, configuration, alerts, logger, now: () => clock });
@@ -130,6 +136,7 @@ function start(): Bot {
       if (discordDown) throw Object.assign(new Error('refused'), { code: 50013 });
       return id(900 + (posted += 1));
     },
+    postPanel: async () => id(900 + (posted += 1)),
     sensitive: ['roles.assign', 'roles.configure'],
   });
   const caused: Promise<void>[] = [];
@@ -171,7 +178,7 @@ const server = () => ({
   name: 'server',
   owner_id: OWNER,
   joined_at: '2026-01-01T00:00:00.000Z',
-  roles: [role(GUILD, 0, TALK), role(JOIN, 1), role(VERIFIED, 2), role(MODS, 3, BAN), { ...role(id(105), 4, BAN), managed: true }, role(BOT_ROLE, 10, TALK | MANAGE_ROLES)],
+  roles: [role(GUILD, 0, TALK), role(JOIN, 1), role(VERIFIED, 2), role(HOBBY, 2), role(MODS, 3, BAN), { ...role(id(105), 4, BAN), managed: true }, role(BOT_ROLE, 10, TALK | MANAGE_ROLES)],
   channels: [{ id: CHANNEL, type: 0 }],
 });
 /** `ago` is how long before now the member joined. */
@@ -231,6 +238,7 @@ beforeEach(async () => {
     await query(`DELETE FROM empirebot.${table}`);
   }
   [added, told, timedOut, posted, discordDown, clock] = [[], [], null, 0, false, Date.now()];
+  removed = [];
   [answer, timeoutReads] = ['done', 0];
   channels = [{ channelId: CHANNEL, overwrites: [] }];
   bot = start();
@@ -741,5 +749,133 @@ describe('the screens', () => {
     expect(screen?.lines?.map(({ key }) => key)).toEqual(
       expect.arrayContaining(['roles.settings.warnings.noManageRoles', 'roles.settings.warnings.noChannel']),
     );
+  });
+});
+
+describe('panels', () => {
+  const panel = { id: 'p1', channelId: CHANNEL, roleIds: [JOIN, HOBBY], menu: false, exclusive: true };
+  const posted_ = async (change: Partial<typeof panel> = {}) => {
+    expect(await save(bot, { panels: [{ ...panel, ...change }] })).toMatchObject({ ok: true });
+    expect(await bot.setup.post({ guildId: GUILD, staff: owner, panelId: 'p1' })).toMatchObject({ ok: true });
+    return ((await settings())['panelMessageIds'] as Record<string, string>)['p1'] as string;
+  };
+  const choose = (on: Bot, roleId: string, held: string[] = [], messageId?: string, userId = ANA) =>
+    on.roles.choose({
+      guildId: GUILD,
+      userId,
+      channelId: CHANNEL,
+      interaction: { actorRoleIds: held },
+      panelId: 'p1',
+      roleId,
+      ...(messageId !== undefined && { messageId }),
+    });
+
+  beforeEach(async () => {
+    // A test that leaves a deny behind would refuse the roles of the next.
+    await query('DELETE FROM empirebot.permission_grant');
+    await bot.send('GUILD_MEMBER_ADD', member(ANA));
+    added.length = 0;
+  });
+
+  it('gives, replaces and takes off what a member chooses, also after a restart', async () => {
+    const message = await posted_();
+
+    expect(await choose(bot, JOIN, [], message)).toEqual({ ok: true, change: 'added' });
+    const again = start();
+    await again.sync(everyone(member(ANA)));
+    added.length = 0;
+    expect(await choose(again, HOBBY, [JOIN], message)).toEqual({ ok: true, change: 'added' });
+    expect([removed, added]).toEqual([[[ANA, JOIN]], [[ANA, HOBBY]]]);
+    expect(await choose(again, HOBBY, [HOBBY], message)).toEqual({ ok: true, change: 'removed' });
+    expect(removed.at(-1)).toEqual([ANA, HOBBY]);
+  });
+
+  it('answers nothing that is not offered as the settings stand, and nobody on the screening', async () => {
+    const message = await posted_();
+    await bot.send('GUILD_MEMBER_ADD', member(id(30), { pending: true }));
+    added.length = 0;
+
+    expect(await choose(bot, JOIN, [], id(999))).toEqual(no('errors.role_not_offered'));
+    expect(await choose(bot, MODS, [], message)).toEqual(no('errors.role_not_offered'));
+    expect(await choose(bot, JOIN, [], message, id(30))).toEqual(no('roles.pick.pending'));
+    const elsewhere = { guildId: id(2), userId: ANA, channelId: CHANNEL, interaction: { actorRoleIds: [] } };
+    expect(await bot.roles.choose({ ...elsewhere, panelId: 'p1', roleId: JOIN, messageId: message })).toMatchObject({
+      ok: false,
+    });
+    // Taken out of the panel, then the panel gone: the old message stays in Discord.
+    await save(bot, { panels: [{ ...panel, roleIds: [JOIN] }] });
+    expect(await choose(bot, HOBBY, [], message)).toEqual(no('errors.role_not_offered'));
+    await save(bot, { panels: [] });
+    expect(await choose(bot, JOIN, [], message)).toEqual(no('errors.role_not_offered'));
+    expect(added).toEqual([]);
+  });
+
+  it('refuses a role that turned unsafe and tells staff, taking nothing off for it', async () => {
+    const message = await posted_();
+    await query('UPDATE empirebot.guild_role SET permissions = $1 WHERE role_id = $2', [String(BAN), HOBBY]);
+
+    expect(await choose(bot, HOBBY, [JOIN], message)).toEqual(no('errors.role_permissions'));
+    expect([removed, added]).toEqual([[], []]);
+    expect(told).toEqual([{ key: 'roles.alerts.unsafe', params: { role: HOBBY } }]);
+  });
+
+  it('adds nothing when a removal is refused, and takes one choice of a member at a time', async () => {
+    const message = await posted_();
+    const both = await Promise.all([choose(bot, JOIN, [], message), choose(bot, HOBBY, [], message)]);
+    expect(both.filter(({ ok }) => ok)).toHaveLength(1);
+    expect(both).toContainEqual({ ok: false, reasonKey: 'roles.pick.inProgress' });
+    added.length = 0;
+
+    answer = 'refused';
+    expect(await choose(bot, HOBBY, [JOIN], message)).toEqual(no('errors.role_not_given'));
+    expect([removed, added]).toEqual([[[ANA, JOIN]], []]);
+  });
+
+  it('offers no role that is unsafe, restricts or verifies', async () => {
+    const offer_ = (roleId: string) => save(bot, { panels: [{ ...panel, roleIds: [roleId] }] });
+
+    expect(await offer_(VERIFIED)).toEqual(no('roles.settings.errors.verifyInPanel'));
+    expect(await offer_(MODS)).toEqual(no('errors.role_permissions'));
+    const message = await posted_();
+    // A deny that came after: the role is neither taken on nor offered again.
+    await query(
+      `INSERT INTO empirebot.permission_grant (guild_id, role_id, capability, effect) VALUES ($1, $2, 'roles.assign', 'deny')`,
+      [GUILD, HOBBY],
+    );
+    expect(await choose(bot, HOBBY, [], message)).toEqual(no('errors.role_restricts'));
+    await save(bot, { panels: [] });
+    expect(await offer_(HOBBY)).toEqual(no('errors.role_restricts'));
+  });
+
+  it('works through its button, its menu and /roles pick', async () => {
+    const message = await posted_({ menu: true, exclusive: false });
+    const hers = part(bot, ANA);
+
+    const [redrawn, done] = await hers.press('chosen', 'p1', [HOBBY], message);
+    expect([redrawn?.key, redrawn?.selects?.[0]?.action, done?.key]).toEqual([
+      'roles.panel.any',
+      'chosen',
+      'roles.pick.added',
+    ]);
+    expect(keys(await hers.press('choose', `p1-${JOIN}`, [], message))).toEqual(['roles.pick.added']);
+    const [own] = await hers.command('roles.pick');
+    expect(own?.selects?.[0]).toMatchObject({ action: 'mine', shortId: 'p1' });
+    expect(keys(await hers.press('mine', 'p1', [JOIN]))).toEqual(['roles.panel.any', 'roles.pick.added']);
+    expect(added.map(([, roleId]) => roleId)).toEqual([HOBBY, JOIN, JOIN]);
+  });
+
+  it('fits 25 roles in one message in every language', () => {
+    const many = Array.from({ length: 25 }, (_, at) => ({ roleId: id(400 + at), name: 'n'.repeat(100) }));
+    const shown = { panel: { ...panel, roleIds: many.map(({ roleId }) => roleId) }, roles: many };
+    const components = new Map(rolesManifest.components.map((one) => [one.action, one]));
+    const translator = createTranslator(readCatalogs([sharedCatalogDirectory]), (key) => {
+      throw new Error(`missing ${key}`);
+    });
+    const renderer = createRenderer(translator, 'roles', (action) => components.get(action as 'chosen'));
+
+    for (const locale of ['en', 'pt-BR'] as const) {
+      const message = renderer.message(panelMessage(shown), { locale, gender: null }) as { content: string };
+      expect(message.content.length).toBeLessThanOrEqual(2000);
+    }
   });
 });
