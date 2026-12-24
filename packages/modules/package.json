@@ -37,6 +37,10 @@
       "types": "./dist/moderation/bot.d.ts",
       "default": "./dist/moderation/bot.js"
     },
+    "./roles/bot": {
+      "types": "./dist/roles/bot.d.ts",
+      "default": "./dist/roles/bot.js"
+    },
     "./roles": {
       "types": "./dist/roles/index.d.ts",
       "default": "./dist/roles/index.js"

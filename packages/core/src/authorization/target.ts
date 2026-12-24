@@ -128,7 +128,8 @@ function onAdding(standing: Standing, role: FactRole, target: RoleTarget, giving
 
 function onRole(standing: Standing, bot: Bot, target: RoleTarget, giving: Giving): Refusal | null {
   const role = standing.roles.get(target.roleId);
-  if (!role) return 'permissions_unavailable';
+  // A role change needs a fresh mirror (decide.ts), so this one is gone for good.
+  if (!role) return 'role_missing';
   if (role.managed || target.roleId === standing.guildId) return 'role_not_assignable';
   const removing = target.change === 'remove';
   // A rule never gives to the owner or the bot. The end of a temporary role takes it from anyone.

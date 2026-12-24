@@ -22,6 +22,7 @@ import { recoverOnceConnected, startModerationJobs } from './moderation-jobs.js'
 import { deferredModerationPort } from './moderation-port.js';
 import { catalogTrees, installedManifests, installedModules } from './modules.js';
 import { withPanelAddress } from './panel-address.js';
+import { composeRoles } from './roles.js';
 
 guardProcess('bot');
 await runProcess('bot', async () => {
@@ -46,7 +47,7 @@ await runProcess('bot', async () => {
     logger,
   });
   try {
-    const { data, ...composed } = composeBot({
+    const { data, configuration, ...composed } = composeBot({
       pool,
       authorizer,
       manifests,
@@ -73,8 +74,17 @@ await runProcess('bot', async () => {
       limit: config.punishments,
       logger,
     });
+    const roles = composeRoles({
+      pool,
+      authorizer,
+      configuration,
+      alerts: composed.alerts,
+      manifests,
+      logger,
+      app: () => app,
+    });
     app = createBotApp({
-      modules: installedModules(moderation),
+      modules: installedModules(moderation, roles),
       translator: withPanelAddress(
         createTranslator(readCatalogs(catalogTrees), (key) => logger.warn('i18n.missing', { key })),
         config.publicUrl,

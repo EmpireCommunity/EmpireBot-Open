@@ -52,8 +52,8 @@ function start() {
         failures.set(method, left - 1);
         if (left > 0) throw Object.assign(new Error(), { code: '57P01' });
         calls.push(typeof first === 'string' ? `${method} ${first}` : method);
-        // A removal answers with the commands it left with nothing: none here.
-        return [];
+        // A removal answers with the commands it left with nothing: none here. One member written is no arrival.
+        return method === 'saveMember' ? null : [];
       }),
     ]),
   ) as unknown as MirrorStore;

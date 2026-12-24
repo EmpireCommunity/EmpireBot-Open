@@ -166,6 +166,8 @@ function runComponent(
     entry.handler({
       ...base,
       values,
+      // A component interaction always has its message.
+      messageId: interaction.message.id,
       update: (spec) => responder.update(spec),
       showModal: (spec) => responder.showModal(spec),
     });

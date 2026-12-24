@@ -44,7 +44,7 @@ const CRITICAL = [
   // Job data checks.
   ['core/src/address.ts', 'core/src/queues/payload.ts', 'core/src/queues/declarations.ts', 'core/src/queues/jobs.ts'],
   // Roles the bot gives without a staff member giving them.
-  ['domain/src/roles/*.ts', 'modules/src/roles/*.ts', 'gateway/src/role-port.ts'],
+  ['domain/src/roles/*.ts', 'modules/src/roles/*.ts', 'gateway/src/role-port.ts', 'gateway/src/member-events.ts', 'db/src/joining.ts'],
   // Member data: export, erase, purge and tombstones, and the filter every erase is built with.
   ['core/src/data/*.ts', 'db/src/member-data.ts', 'db/src/privacy.ts', 'db/src/person.ts', 'db/src/sample.ts'],
   // Punishments, their limits and what is kept of them.
@@ -78,7 +78,7 @@ export default defineConfig({
   },
   test: {
     include: [
-      'packages/{contracts,core,db,gateway,i18n,web}/src/**/*.test.ts',
+      'packages/{contracts,core,db,domain,gateway,i18n,modules,web}/src/**/*.test.ts',
       'tools/{authorization,configuration,data,message-log,mirror,moderation,roles,web}/*.test.ts',
     ],
     fileParallelism: false,

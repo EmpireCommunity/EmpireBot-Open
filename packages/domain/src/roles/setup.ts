@@ -1,0 +1,296 @@
+import type { RolePort } from '@empirecommunity/bot-contracts';
+import {
+  type AlertService,
+  channelPermissions,
+  type ConfigurationService,
+  DANGEROUS_PERMISSIONS,
+  effectivePermissions,
+  errorSummary,
+  highestPosition,
+  type Logger,
+  type Outcome,
+  STAFF_PERMISSIONS,
+  type Staff,
+  VIEW_AND_SPEAK_PERMISSIONS,
+} from '@empirecommunity/bot-core';
+import { loadServerRoles, type Pool, type ServerRoles } from '@empirecommunity/bot-db';
+
+/**
+ * What staff set up of joining and roles, and what the screen warns about (docs/contracts/joining-roles.md,
+ * "Features" and "Permissions and intents"). The settings are written by the core, which checks every role added.
+ */
+
+const MODULE = 'roles';
+/** How long a read or a post may take. */
+const CALL_MS = 10_000;
+/** Staff roles named in one alert. */
+const STAFF_ROLES_NAMED = 20;
+const { ViewChannel, SendMessages } = VIEW_AND_SPEAK_PERMISSIONS;
+
+export interface RolesSettings {
+  readonly joinRoleIds: readonly string[];
+  readonly verificationRoleId: string | null;
+  readonly verificationChannelId: string | null;
+  readonly verificationMessageId: string | null;
+  readonly minAccountAgeDays: number;
+  readonly raidPause: boolean;
+  readonly joinRolesSince: string | null;
+}
+
+export type RolesPatch = Partial<
+  Pick<RolesSettings, 'joinRoleIds' | 'verificationRoleId' | 'verificationChannelId' | 'minAccountAgeDays' | 'raidPause'>
+>;
+
+export type RoleWarning =
+  /** The bot lacks Manage Roles, or cannot write in the verification channel. */
+  | { readonly code: 'noManageRoles' | 'noChannel' }
+  /** A chosen role the bot cannot give, or a staff role the bot's token would reach. */
+  | { readonly code: 'roleAbove' | 'staffBelow'; readonly roleId: string }
+  /** Everyone already sees channels, which verification therefore does not protect. */
+  | { readonly code: 'openServer' };
+
+export interface RolesView {
+  readonly revision: number;
+  readonly settings: RolesSettings;
+  readonly warnings: readonly RoleWarning[];
+  /** Those the server and the bot's view of it have now: a screen shows no other as chosen. */
+  readonly roleIds: readonly string[];
+  readonly channelIds: readonly string[];
+  /** The channels each chosen role opens. */
+  readonly opens: readonly { readonly roleId: string; readonly channelId: string }[];
+}
+
+export interface RoleSetupOptions {
+  readonly pool: Pick<Pool, 'query'>;
+  readonly configuration: Pick<
+    ConfigurationService,
+    'isModuleEnabled' | 'readSettings' | 'viewSettings' | 'writeSettings'
+  >;
+  readonly channels: RolePort['channels'];
+  readonly botUserId: () => string | undefined;
+  /** Posts the message with the verification button and answers with its id. */
+  readonly post: (guildId: string, channelId: string, signal: AbortSignal) => Promise<string>;
+  readonly alerts: Pick<AlertService, 'tell'>;
+  /** The keys of the sensitive capabilities of every installed module: a role granted one is a staff role. */
+  readonly sensitive: readonly string[];
+  readonly logger: Logger;
+  readonly now?: () => number;
+}
+
+interface Asking {
+  readonly guildId: string;
+  readonly staff: Staff;
+}
+
+export interface RoleSetup {
+  view(request: Asking): Promise<Outcome<RolesView>>;
+  save(request: Asking & { revision: number; patch: RolesPatch; confirmed?: boolean }): Promise<Outcome>;
+  /** Posts the verification message again: the button of an earlier one then does nothing. */
+  post(request: Asking): Promise<Outcome>;
+  /** Tells staff, once each, of a staff role that is now below the bot's. */
+  rolesChanged(guildId: string): Promise<void>;
+}
+
+const refuse = (code: string) => ({ ok: false, reasonKey: `roles.settings.errors.${code}` }) as const;
+
+const factsOf = (server: ServerRoles) => new Map(server.roles.map((role) => [role.roleId, role]));
+
+const managesRoles = (server: ServerRoles, guildId: string) =>
+  (effectivePermissions(factsOf(server), guildId, server.botRoleIds) & DANGEROUS_PERMISSIONS.ManageRoles) !== 0n;
+
+export async function botManagesRoles(
+  pool: Pick<Pool, 'query'>,
+  guildId: string,
+  botUserId: string | undefined,
+): Promise<boolean> {
+  if (botUserId === undefined) return false;
+  const server = await loadServerRoles(pool, guildId, botUserId, []);
+  return server !== null && managesRoles(server, guildId);
+}
+
+// Staff roles that whoever holds the bot's token could give or take: those below its highest.
+function staffBelow(server: ServerRoles, guildId: string): string[] {
+  const top = highestPosition(factsOf(server), server.botRoleIds);
+  return server.roles
+    .filter(({ roleId, permissions, position, granted, managed }) => {
+      const staff = granted || (BigInt(permissions) & STAFF_PERMISSIONS) !== 0n;
+      // At the same position Discord orders by id: warned either way.
+      return staff && !managed && position <= top && roleId !== guildId && !server.botRoleIds.includes(roleId);
+    })
+    .map(({ roleId }) => roleId);
+}
+
+type Channels = Awaited<ReturnType<RolePort['channels']>>;
+
+// What someone holding these roles can do in one channel.
+function inChannel(server: ServerRoles, guildId: string, userId: string, roleIds: readonly string[], of: Channels[number]) {
+  const permissions = effectivePermissions(factsOf(server), guildId, roleIds);
+  return channelPermissions({ guildId, userId, roleIds, permissions }, of.overwrites);
+}
+
+const speaks = (bits: bigint) => (bits & ViewChannel) !== 0n && (bits & SendMessages) !== 0n;
+
+function warningsOf(
+  server: ServerRoles,
+  guildId: string,
+  botId: string,
+  settings: RolesSettings,
+  channels: Channels,
+): RoleWarning[] {
+  const roles = factsOf(server);
+  const top = highestPosition(roles, server.botRoleIds);
+  const { verificationRoleId, verificationChannelId, joinRoleIds } = settings;
+  const warnings: RoleWarning[] = [];
+  if (!managesRoles(server, guildId)) warnings.push({ code: 'noManageRoles' });
+  if (verificationChannelId !== null) {
+    const channel = channels.find(({ channelId }) => channelId === verificationChannelId);
+    if (!channel || !speaks(inChannel(server, guildId, botId, server.botRoleIds, channel))) {
+      warnings.push({ code: 'noChannel' });
+    }
+  }
+  for (const roleId of [...joinRoleIds, ...(verificationRoleId === null ? [] : [verificationRoleId])]) {
+    if ((roles.get(roleId)?.position ?? 0) >= top) warnings.push({ code: 'roleAbove', roleId });
+  }
+  for (const roleId of staffBelow(server, guildId)) warnings.push({ code: 'staffBelow', roleId });
+  const open = channels.some(
+    (channel) =>
+      channel.channelId !== verificationChannelId &&
+      // Nobody has this user id, so only @everyone counts.
+      (inChannel(server, guildId, '0', [], channel) & ViewChannel) !== 0n,
+  );
+  if (verificationRoleId !== null && open) warnings.push({ code: 'openServer' });
+  return warnings;
+}
+
+function opensOf(settings: RolesSettings, channels: Channels): RolesView['opens'] {
+  const chosen = [...settings.joinRoleIds, settings.verificationRoleId];
+  return chosen.flatMap((roleId) =>
+    roleId === null
+      ? []
+      : channels
+          .filter(({ overwrites }) =>
+            overwrites.some((one) => one.id === roleId && (BigInt(one.allow) & ViewChannel) !== 0n),
+          )
+          .map(({ channelId }) => ({ roleId, channelId })),
+  );
+}
+
+export function createRoleSetup(options: RoleSetupOptions): RoleSetup {
+  const { pool, configuration, alerts, sensitive, logger, now = Date.now } = options;
+  const told = new Set<string>();
+  const posting = new Set<string>();
+
+  const serverOf = async (guildId: string) => {
+    const botId = options.botUserId();
+    const server = botId === undefined ? null : await loadServerRoles(pool, guildId, botId, sensitive);
+    return server && botId !== undefined ? { server, botId } : null;
+  };
+  const channelsOf = (guildId: string) => options.channels(guildId, AbortSignal.timeout(CALL_MS));
+
+  // The staff member and the bot must both see the channel and write in it, as Discord has it now.
+  async function mayPost({ guildId, staff }: Asking, channelId: string): Promise<Outcome> {
+    const found = await serverOf(guildId);
+    const { actor, interaction } = staff;
+    if (!found || actor.kind !== 'member' || !interaction) return refuse('unavailable');
+    const { server, botId } = found;
+    const channel = (await channelsOf(guildId)).find((one) => one.channelId === channelId);
+    if (!channel || !speaks(inChannel(server, guildId, botId, server.botRoleIds, channel))) return refuse('botChannel');
+    const owner = actor.userId === server.ownerId;
+    const own = owner || speaks(inChannel(server, guildId, actor.userId, interaction.actorRoleIds, channel));
+    return own ? { ok: true } : refuse('actorChannel');
+  }
+
+  const stored = async ({ guildId, staff }: Asking) => {
+    const found = await configuration.viewSettings({ guildId, moduleId: MODULE, staff });
+    return found.ok ? { ...found, value: found.value as unknown as RolesSettings } : found;
+  };
+  const write = ({ guildId, staff }: Asking, revision: number, value: RolesSettings, confirmed = false) =>
+    configuration.writeSettings({ guildId, moduleId: MODULE, staff, revision, value, confirmed });
+
+  async function postOnce(request: Asking): Promise<Outcome> {
+    const current = await stored(request);
+    if (!current.ok) return current;
+    const { verificationRoleId, verificationChannelId } = current.value;
+    if (verificationRoleId === null || verificationChannelId === null) return refuse('notConfigured');
+    const allowed = await mayPost(request, verificationChannelId);
+    if (!allowed.ok) return allowed;
+    let messageId: string;
+    try {
+      messageId = await options.post(request.guildId, verificationChannelId, AbortSignal.timeout(CALL_MS));
+    } catch (error) {
+      logger.warn('roles.post_failed', { guildId: request.guildId, ...errorSummary(error) });
+      return refuse('postFailed');
+    }
+    return write(request, current.revision, { ...current.value, verificationMessageId: messageId });
+  }
+
+  return {
+    async view(request) {
+      const current = await stored(request);
+      if (!current.ok) return current;
+      const found = await serverOf(request.guildId);
+      if (!found) return refuse('unavailable');
+      const channels = await channelsOf(request.guildId);
+      const { revision, value: settings } = current;
+      const warnings = warningsOf(found.server, request.guildId, found.botId, settings, channels);
+      const roleIds = found.server.roles.map(({ roleId }) => roleId);
+      const channelIds = channels.map(({ channelId }) => channelId);
+      return { ok: true, revision, settings, warnings, roleIds, channelIds, opens: opensOf(settings, channels) };
+    },
+
+    async save({ revision, patch, confirmed, ...request }) {
+      const current = await stored(request);
+      if (!current.ok) return current;
+      if (current.revision !== revision) return { ok: false, reasonKey: 'errors.stale_revision' };
+      const before = current.value;
+      const channelId = patch.verificationChannelId;
+      const moved = channelId !== undefined && channelId !== before.verificationChannelId;
+      if (moved && channelId !== null) {
+        const allowed = await mayPost(request, channelId);
+        if (!allowed.ok) return allowed;
+      }
+      const value = {
+        ...before,
+        ...patch,
+        // A button left in another channel stops working.
+        ...(moved && { verificationMessageId: null }),
+        ...(patch.joinRoleIds && { joinRolesSince: new Date(now()).toISOString() }),
+      };
+      return write(request, revision, value, confirmed);
+    },
+
+    // One at a time: of two posts at once, one button would be left answering nothing.
+    async post(request) {
+      if (posting.has(request.guildId)) return refuse('posting');
+      posting.add(request.guildId);
+      try {
+        return await postOnce(request);
+      } finally {
+        posting.delete(request.guildId);
+      }
+    },
+
+    async rolesChanged(guildId) {
+      if (!(await configuration.isModuleEnabled({ guildId, moduleId: MODULE }))) return;
+      const { value } = await configuration.readSettings({ guildId, moduleId: MODULE });
+      const settings = value as unknown as RolesSettings;
+      // Before anything is set up, the screen says it.
+      if (settings.joinRoleIds.length === 0 && settings.verificationRoleId === null) return;
+      const found = await serverOf(guildId);
+      if (!found) return;
+      const roleIds = staffBelow(found.server, guildId).filter((roleId) => !told.has(`${guildId}:${roleId}`));
+      if (roleIds.length === 0) return;
+      for (const roleId of roleIds) told.add(`${guildId}:${roleId}`);
+      // One message, however many roles.
+      const more = roleIds.length - STAFF_ROLES_NAMED;
+      const delivered = await alerts.tell(guildId, [
+        { key: 'roles.alerts.staffBelow' },
+        ...roleIds
+          .slice(0, STAFF_ROLES_NAMED)
+          .map((role) => ({ key: 'roles.alerts.staffBelowRole', params: { role } })),
+        ...(more > 0 ? [{ key: 'roles.alerts.staffBelowMore', params: { count: more } }] : []),
+      ]);
+      if (!delivered) for (const roleId of roleIds) told.delete(`${guildId}:${roleId}`);
+    },
+  };
+}

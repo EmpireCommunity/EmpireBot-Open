@@ -38,6 +38,7 @@ const SHIPPED = [
   { series: 'shared', number: 8 },
   { series: 'shared', number: 9 },
   { series: 'shared', number: 10 },
+  { series: 'shared', number: 11 },
 ];
 
 function copyOfShared() {
@@ -79,6 +80,7 @@ describe('migrate against PostgreSQL', () => {
       '0008_moderation.sql',
       '0009_temporary_bans.sql',
       '0010_message_pipeline.sql',
+      '0011_member_pending.sql',
     ];
     for (const file of later) rmSync(path.join(directory, file));
     // The SQL alone: the step as it is now writes settings the older schema does not hold.
@@ -115,7 +117,7 @@ describe('migrate against PostgreSQL', () => {
   it('adds suspension and moderation to a database at 0006 that holds data, and keeps it', async () => {
     const { directory, series } = copyOfShared();
     const later = ['0007_staff_suspension.sql', '0008_moderation.sql', '0009_temporary_bans.sql'];
-    for (const file of [...later, '0010_message_pipeline.sql']) {
+    for (const file of [...later, '0010_message_pipeline.sql', '0011_member_pending.sql']) {
       rmSync(path.join(directory, file));
     }
     const connection = database.settings('empirebot_migrator');
@@ -147,7 +149,8 @@ describe('migrate against PostgreSQL', () => {
 
   it('marks only the owner row as suspending nothing on a database at 0008, and ends no ban that is there', async () => {
     const { directory, series } = copyOfShared();
-    for (const file of ['0009_temporary_bans.sql', '0010_message_pipeline.sql']) rmSync(path.join(directory, file));
+    const after = ['0009_temporary_bans.sql', '0010_message_pipeline.sql', '0011_member_pending.sql'];
+    for (const file of after) rmSync(path.join(directory, file));
     const connection = database.settings('empirebot_migrator');
     await withOwnerSession(connection, () => undefined, ({ client }) => runMigrations(client, series));
     const owner = database.pool('postgres');
@@ -173,7 +176,7 @@ describe('migrate against PostgreSQL', () => {
 
   it('applies each file once when two runs start together', async () => {
     const { directory, series } = copyOfShared();
-    writeFileSync(path.join(directory, '0011_slow.sql'), 'SELECT pg_sleep(1); CREATE TABLE empirebot.once (id int);');
+    writeFileSync(path.join(directory, '0012_slow.sql'), 'SELECT pg_sleep(1); CREATE TABLE empirebot.once (id int);');
 
     await Promise.all([runMigrate(database, { series }), runMigrate(database, { series })]);
 
@@ -189,6 +192,7 @@ describe('migrate against PostgreSQL', () => {
       { series: 'shared', number: 9 },
       { series: 'shared', number: 10 },
       { series: 'shared', number: 11 },
+      { series: 'shared', number: 12 },
     ]);
   });
 
@@ -196,7 +200,7 @@ describe('migrate against PostgreSQL', () => {
     const { directory, series } = copyOfShared();
     await runMigrate(database, { series });
     writeFileSync(path.join(directory, '0001_base.sql'), '-- edited\n', { flag: 'a' });
-    writeFileSync(path.join(directory, '0011_next.sql'), 'CREATE TABLE empirebot.next (id int);');
+    writeFileSync(path.join(directory, '0012_next.sql'), 'CREATE TABLE empirebot.next (id int);');
 
     await expect(runMigrate(database, { series })).rejects.toMatchObject({ code: 'checksum_mismatch' });
 
@@ -205,11 +209,11 @@ describe('migrate against PostgreSQL', () => {
 
   it('leaves nothing of a file that fails, and keeps the files before it', async () => {
     const { directory, series } = copyOfShared();
-    writeFileSync(path.join(directory, '0011_broken.sql'), 'CREATE TABLE empirebot.half (id int); SELECT 1 / 0;');
+    writeFileSync(path.join(directory, '0012_broken.sql'), 'CREATE TABLE empirebot.half (id int); SELECT 1 / 0;');
 
     await expect(runMigrate(database, { series })).rejects.toMatchObject({
       code: 'sql_failed',
-      context: { series: 'shared', number: 11, sqlState: '22012' },
+      context: { series: 'shared', number: 12, sqlState: '22012' },
     });
 
     expect(await tableExists('empirebot.half')).toBe(false);

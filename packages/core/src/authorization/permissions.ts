@@ -48,6 +48,17 @@ export const VIEW_AND_SPEAK_PERMISSIONS = {
 const combine = (bits: Readonly<Record<string, bigint>>) => Object.values(bits).reduce((all, one) => all | one, 0n);
 
 export const DANGEROUS = combine(DANGEROUS_PERMISSIONS);
+/** Who is staff, by permission (docs/contracts/permissions.md, "Staff roles"): narrower than what is dangerous. */
+export const STAFF_PERMISSIONS = [
+  'Administrator',
+  'ManageGuild',
+  'ManageRoles',
+  'ManageChannels',
+  'KickMembers',
+  'BanMembers',
+  'ModerateMembers',
+  'ManageMessages',
+].reduce((bits, name) => bits | DANGEROUS_PERMISSIONS[name as keyof typeof DANGEROUS_PERMISSIONS], 0n);
 export const VIEW_AND_SPEAK = combine(VIEW_AND_SPEAK_PERMISSIONS);
 /** Every bit, those Discord adds later included. */
 export const ALL_PERMISSIONS = -1n;

@@ -1,6 +1,6 @@
 import { setTimeout as sleep } from 'node:timers/promises';
 
-import type { MirrorStore, ModerationPort, RolePort } from '@empirecommunity/bot-contracts';
+import type { MessageSpec, MirrorStore, ModerationPort, RolePort } from '@empirecommunity/bot-contracts';
 import {
   type AlertSender,
   type AlertService,
@@ -18,6 +18,7 @@ import {
   Events,
   GatewayIntentBits,
   GatewayOpcodes,
+  MessageFlags,
   Options,
   RESTEvents,
   Routes,
@@ -27,14 +28,16 @@ import {
 import { alertMessages, sendAlert as postAlert } from './alert-sender.js';
 import { coreBotPart, type CoreServices } from './core-commands.js';
 import { intentsOf } from './intents.js';
+import { createMemberEvents } from './member-events.js';
 import { type ChannelPlace, createMessagePipeline } from './message-pipeline.js';
 import { createMirror } from './mirror.js';
 import { createModerationPort, guildViewOf } from './moderation-port.js';
 import { pause } from './pause.js';
 import type { GatewayPorts } from './ports.js';
 import { createRegistry, type InstalledModule } from './registry.js';
+import { createRenderer } from './render.js';
 import { NO_MENTIONS } from './responder.js';
-import { createRolePort } from './role-port.js';
+import { createRolePort, until } from './role-port.js';
 import { type DeliveredChannel, deliveredChannelOf } from './roles.js';
 import { createRouter } from './router.js';
 
@@ -71,6 +74,17 @@ export interface BotApp {
   readonly moderation: ModerationPort;
   /** The role changes and channel reads; they fail while the bot is not connected. */
   readonly roles: RolePort;
+  /**
+   * Posts a message of a module in a channel, in the language of the server, and answers with its id. Rejects when
+   * Discord refuses or the signal ends.
+   */
+  postMessage(
+    guildId: string,
+    channelId: string,
+    moduleId: string,
+    spec: MessageSpec,
+    signal: AbortSignal,
+  ): Promise<string>;
   /** Posts one alert. Rejects for a server the bot is not in, or does not serve. */
   readonly sendAlert: AlertSender['send'];
   /**
@@ -157,8 +171,11 @@ export function createBotApp(options: BotAppOptions): BotApp {
     }
   };
 
+  const registry = createRegistry(modules, translator);
+  const members = createMemberEvents(modules, (query) => options.ports.isModuleEnabled(query), logger);
+
   const router = createRouter({
-    registry: createRegistry(modules, translator),
+    registry,
     translator,
     ports: options.ports,
     logger,
@@ -167,6 +184,8 @@ export function createBotApp(options: BotAppOptions): BotApp {
   });
 
   const mirror = createMirror({
+    arrived: members.arrived,
+    roleChanged: members.roleChanged,
     store: options.mirror,
     logger,
     isAllowedGuild,
@@ -233,6 +252,21 @@ export function createBotApp(options: BotAppOptions): BotApp {
     },
   });
   const roles = createRolePort((guildId) => serving(guildId).rest);
+
+  const postMessage: BotApp['postMessage'] = async (guildId, channelId, moduleId, spec, signal) => {
+    const { rest, guild } = serving(guildId);
+    const query = { guildId, userId: '0', userLocale: '', guildLocale: guild.preferredLocale };
+    const { guild: locale } = await options.ports.resolveLocale(query);
+    const renderer = createRenderer(translator, moduleId, (action) => registry.component(moduleId, action)?.declaration);
+    // No embed of ours, so any link preview is suppressed; nothing can mention.
+    const body = {
+      ...renderer.message(spec, { locale, gender: null }),
+      flags: MessageFlags.SuppressEmbeds,
+      allowed_mentions: { parse: [] },
+    };
+    const posted = await until(signal, rest.post(Routes.channelMessages(channelId), { body, signal }));
+    return (posted as { readonly id: string }).id;
+  };
 
   const enforceAllowList = async (guildIds: Iterable<string>) => {
     for (const guildId of guildIds) {
@@ -311,6 +345,7 @@ export function createBotApp(options: BotAppOptions): BotApp {
     moderation,
     roles,
     sendAlert,
+    postMessage,
     async start() {
       logger.info('guild.allow_list', { mode: allowed.size === 0 ? 'open' : 'list', allowed: allowed.size });
       await mirror.markAllStale();
@@ -342,7 +377,7 @@ export function createBotApp(options: BotAppOptions): BotApp {
       clearInterval(heartbeat);
       clearInterval(alertPoll);
       client?.removeAllListeners(Events.InteractionCreate);
-      const drained = Promise.all([router.idle(), mirror.stop(), messages.stop(), delivering]);
+      const drained = Promise.all([router.idle(), mirror.stop().then(members.stop), messages.stop(), delivering]);
       await Promise.race([drained, sleep(DRAIN_MS, undefined, { ref: false })]);
       await client?.destroy();
     },
