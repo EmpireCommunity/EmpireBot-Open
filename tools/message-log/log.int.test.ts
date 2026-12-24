@@ -583,38 +583,44 @@ describe('the data of a member and of a server', () => {
   });
 });
 
+/** The pipeline with the record stage of the log on a real database. */
+const pipelineOf = () =>
+  createMessagePipeline({
+    modules: [
+      {
+        manifest: { id: 'message-log', intents: ['GuildMessages', 'MessageContent'], data: messageLogData },
+        bot: messageLogBotPart(database.pool('empirebot_bot')),
+      },
+    ],
+    isModuleEnabled: async () => true,
+    isAllowedGuild: () => true,
+    channelPlace: () => ({ threadParentId: null, categoryId: null, privateThread: false }),
+    messageContent: true,
+    logger: silentLogger(lines),
+  });
+
+const post = (pipeline: ReturnType<typeof pipelineOf>, guildId: string, messageId: string, content: string) =>
+  pipeline.dispatch('MESSAGE_CREATE', {
+    guild_id: guildId,
+    channel_id: CHANNEL,
+    id: messageId,
+    type: 0,
+    author: { id: MEMBER },
+    content,
+    timestamp: new Date().toISOString(),
+    attachments: [],
+  });
+
 describe('the text of a member', () => {
   it('is stored though others in the batch cannot be, and reaches no log, audit row, notice or job', async () => {
-    const pipeline = createMessagePipeline({
-      modules: [
-        {
-          manifest: { id: 'message-log', intents: ['GuildMessages', 'MessageContent'], data: messageLogData },
-          bot: messageLogBotPart(database.pool('empirebot_bot')),
-        },
-      ],
-      isModuleEnabled: async () => true,
-      isAllowedGuild: () => true,
-      channelPlace: () => ({ threadParentId: null, categoryId: null, privateThread: false }),
-      messageContent: true,
-      logger: silentLogger(lines),
-    });
-    const post = (guildId: string, messageId: string, content: string) =>
-      pipeline.dispatch('MESSAGE_CREATE', {
-        guild_id: guildId,
-        channel_id: CHANNEL,
-        id: messageId,
-        type: 0,
-        author: { id: MEMBER },
-        content,
-        timestamp: new Date().toISOString(),
-        attachments: [],
-      });
+    const pipeline = pipelineOf();
+    const send = (guildId: string, messageId: string, content: string) => post(pipeline, guildId, messageId, content);
     const first = idAt(Date.now());
 
     // A NUL and half of a pair, and a server the mirror does not hold.
-    post(HERE, first, `${MARKED} \u0000 \uD800`);
-    post('3', idAt(Date.now()), MARKED);
-    post(THERE, idAt(Date.now()), `${MARKED} there`);
+    send(HERE, first, `${MARKED} \u0000 \uD800`);
+    send('3', idAt(Date.now()), MARKED);
+    send(THERE, idAt(Date.now()), `${MARKED} there`);
     await pipeline.idle();
     pipeline.dispatch('MESSAGE_UPDATE', {
       guild_id: HERE,
@@ -631,7 +637,7 @@ describe('the text of a member', () => {
          ADD CONSTRAINT refuse_the_marked_text CHECK (content NOT LIKE '%${MARKED}%') NOT VALID`,
     );
     try {
-      post(HERE, idAt(Date.now()), MARKED);
+      send(HERE, idAt(Date.now()), MARKED);
       await pipeline.idle();
     } finally {
       await query('ALTER TABLE empirebot.message_log_message DROP CONSTRAINT refuse_the_marked_text');
@@ -655,6 +661,46 @@ describe('the text of a member', () => {
     for (const table of ['empirebot.audit_event', 'empirebot.change_notice', 'empirebot_jobs.job']) {
       expect(await query(`SELECT 1 FROM ${table} t WHERE to_jsonb(t)::text LIKE '%${MARKED}%'`)).toEqual([]);
     }
+  });
+});
+
+// One writer serves every server: what one of them holds must not stop it.
+describe('the limits of the writer', () => {
+  it('runs with 5 s on a lock and 10 s on a statement', async () => {
+    await query(`CREATE FUNCTION public.tell_limits() RETURNS trigger LANGUAGE plpgsql AS $$
+      BEGIN RAISE EXCEPTION 'limits % %', current_setting('lock_timeout'), current_setting('statement_timeout'); END $$`);
+    await query(`CREATE TRIGGER tell_limits BEFORE INSERT ON empirebot.message_log_message
+      FOR EACH ROW EXECUTE FUNCTION public.tell_limits()`);
+    try {
+      await expect(write(created())).rejects.toThrow('limits 5s 10s');
+    } finally {
+      await query('DROP TRIGGER tell_limits ON empirebot.message_log_message');
+      await query('DROP FUNCTION public.tell_limits()');
+    }
+  });
+
+  // Waits out the lock limit twice, on the database's own clock: in the batch, and again row by row.
+  it('drops and counts a message whose member is held, and stores another server\'s', { timeout: 30_000 }, async () => {
+    const pipeline = pipelineOf();
+    const owner = await database.pool('postgres').connect();
+    try {
+      await owner.query('BEGIN');
+      await owner.query('SELECT pg_advisory_xact_lock(hashtextextended($1, 0))', [`privacy:${HERE}:${MEMBER}`]);
+      post(pipeline, HERE, idAt(Date.now()), 'held');
+      post(pipeline, THERE, idAt(Date.now()), 'free');
+      await pipeline.idle();
+    } finally {
+      await owner.query('ROLLBACK');
+      owner.release();
+    }
+    await pipeline.stop();
+
+    expect(await query('SELECT guild_id AS guild, content FROM empirebot.message_log_message')).toEqual([
+      { guild: THERE, content: 'free' },
+    ]);
+    const dropped = lines.filter((line) => line.includes('record_failed'));
+    expect(dropped).toHaveLength(1);
+    expect(dropped[0]).toContain(`"guildId":"${HERE}"`);
   });
 });
 

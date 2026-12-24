@@ -272,6 +272,11 @@ Settings hold channel and role ids and that address, never member ids. Choosing 
 the actor to hold `moderation.mute` or `moderation.ban`: nobody sets up a punishment they may not give. The bot reads
 settings and switches from a cache at most 30 s old.
 
+The message log's settings are version **1**: `privacyPolicyUrl` (the address; empty or absent means not set),
+`noticeChannelId` (a channel id or null) and `ignoredChannelIds` (an array of channel ids). The writer and the purge read
+these keys in the database as stored, with no upgrade: under any other version nothing is recorded and the list removes
+nothing. A new version changes those reads in the same change.
+
 ## Under a flood
 
 | What | Bound |
