@@ -192,7 +192,7 @@ describe('migrate against PostgreSQL', () => {
     const { directory, series } = copyOfShared();
     await runMigrate(database, { series });
     writeFileSync(path.join(directory, '0001_base.sql'), '-- edited\n', { flag: 'a' });
-    writeFileSync(path.join(directory, '0009_next.sql'), 'CREATE TABLE empirebot.next (id int);');
+    writeFileSync(path.join(directory, '0010_next.sql'), 'CREATE TABLE empirebot.next (id int);');
 
     await expect(runMigrate(database, { series })).rejects.toMatchObject({ code: 'checksum_mismatch' });
 
@@ -201,11 +201,11 @@ describe('migrate against PostgreSQL', () => {
 
   it('leaves nothing of a file that fails, and keeps the files before it', async () => {
     const { directory, series } = copyOfShared();
-    writeFileSync(path.join(directory, '0009_broken.sql'), 'CREATE TABLE empirebot.half (id int); SELECT 1 / 0;');
+    writeFileSync(path.join(directory, '0010_broken.sql'), 'CREATE TABLE empirebot.half (id int); SELECT 1 / 0;');
 
     await expect(runMigrate(database, { series })).rejects.toMatchObject({
       code: 'sql_failed',
-      context: { series: 'shared', number: 9, sqlState: '22012' },
+      context: { series: 'shared', number: 10, sqlState: '22012' },
     });
 
     expect(await tableExists('empirebot.half')).toBe(false);
