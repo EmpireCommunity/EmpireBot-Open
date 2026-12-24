@@ -24,6 +24,7 @@ export type {
   ComponentHandler,
   HandlerContext,
   MessageParams,
+  MessageLine,
   MessageSpec,
   ModalContext,
   ModalHandler,
