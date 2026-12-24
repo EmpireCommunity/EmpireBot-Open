@@ -325,14 +325,8 @@ describe('welcome and farewell', () => {
     expect(posts.map(({ users }) => users)).toEqual([[BIA]]);
   });
 
-  it('writes a text only for a chosen channel, and over no text that changed since the modal opened', async () => {
+  it('refuses a modal opened before someone else wrote the text', async () => {
     const screen = use();
-    await screen.submit('welcome-text', 'Hi');
-    expect(screen.last()).toEqual(key('welcome.settings.errors.channelFirst'));
-    await screen.press('welcome-write');
-    expect(screen.last()).toEqual(key('welcome.settings.errors.channelFirst'));
-    expect([screen.modals, (await settings())['welcomeText']]).toEqual([[], null]);
-
     await screen.press('welcome-channel', [CHANNEL]);
     await screen.press('welcome-write');
     const opened = screen.modals[0]?.shortId;
@@ -341,7 +335,18 @@ describe('welcome and farewell', () => {
 
     expect(screen.last()).toEqual(key('errors.stale_revision'));
     expect(await settings()).toMatchObject({ welcomeText: 'Theirs' });
-    // Without its channel the text stays, to be read and changed only once a channel is chosen again.
+  });
+
+  it('writes a text only for a chosen channel, and keeps it when the channel is taken away', async () => {
+    const screen = use();
+    await screen.submit('welcome-text', 'Hi');
+    expect(screen.last()).toEqual(key('welcome.settings.errors.channelFirst'));
+    await screen.press('welcome-write');
+    expect(screen.last()).toEqual(key('welcome.settings.errors.channelFirst'));
+    expect([screen.modals, (await settings())['welcomeText']]).toEqual([[], null]);
+
+    await screen.press('welcome-channel', [CHANNEL]);
+    await screen.submit('welcome-text', 'Theirs');
     await screen.press('welcome-channel', []);
     await screen.press('welcome-write');
     expect(screen.modals.at(-1)?.values).toEqual({ text: 'Theirs' });
