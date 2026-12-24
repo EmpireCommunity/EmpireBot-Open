@@ -345,6 +345,25 @@ describe('the daily purge', () => {
     expect(queued).toEqual(['d'.repeat(22)]);
   });
 
+  it('removes a backlog of members in batches that commit, so that a purge cut off keeps what it did', async () => {
+    await query(
+      `INSERT INTO empirebot.member (guild_id, user_id, left_at)
+       SELECT ${HERE}, n, $1 FROM generate_series(1000, 1149) AS n`,
+      [daysAgo(31)],
+    );
+    let batches = 0;
+    const cut = during('core', 'purge', async () => {
+      batches += 1;
+      if (batches === 2) throw new Error('cut off');
+    });
+
+    await expect(service({ manifests: cut }).purge()).rejects.toThrow('cut off');
+    expect(await count('member', 'left_at IS NOT NULL')).toBe(50);
+
+    await service().purge();
+    expect(await count('member', 'left_at IS NOT NULL')).toBe(0);
+  });
+
   it('keeps the members while a module fails, and runs every other part', async () => {
     await query(`UPDATE empirebot.member SET left_at = $1 WHERE ${OF_MEMBER}`, [daysAgo(31)]);
     await query(

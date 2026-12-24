@@ -132,17 +132,18 @@ export async function eraseStaffVerification(tx: DataClient, person: Person): Pr
 }
 
 /**
- * The members whose grace has passed by `now`, their rows locked so that none comes back halfway. The grace is the
- * current one: no purge date is kept for a member.
+ * At most `limit` of the members whose grace has passed by `now`, their rows locked so that none comes back halfway.
+ * The grace is the current one: no purge date is kept for a member.
  */
-export async function lockDepartedMembers(tx: DataClient, now: Date): Promise<Person[]> {
+export async function lockDepartedMembers(tx: DataClient, now: Date, limit: number): Promise<Person[]> {
   const { rows: departed } = await tx.query<{ guildId: string; userId: string }>(
     `SELECT m.guild_id::text AS "guildId", m.user_id::text AS "userId"
        FROM empirebot.member m, empirebot.retention_setting r
       WHERE m.left_at IS NOT NULL AND m.left_at <= $1::timestamptz - make_interval(days => r.member_grace_days)
       ORDER BY m.guild_id, m.user_id
+      LIMIT $2
         FOR UPDATE OF m`,
-    [now],
+    [now, limit],
   );
   return departed;
 }
