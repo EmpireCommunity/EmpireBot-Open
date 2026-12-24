@@ -1,0 +1,87 @@
+import type { ModerationStaffPort, StaffNotice } from '@empirecommunity/bot-contracts';
+import { loadAlertDestination, type Pool } from '@empirecommunity/bot-db';
+
+import { errorSummary, type Logger } from '../logger.js';
+import type { AlertLine } from './classify.js';
+import type { Posted } from './suspensions.js';
+
+/**
+ * What moderation tells staff about temporary bans (docs/contracts/moderation.md, "Telling staff"), on the route of the
+ * change alerts and apart from their volume: it neither counts for their summary nor closes their window.
+ */
+
+/** Lines a server gets in one alert window; past them, a count. */
+const LINES = 20;
+
+export interface StaffNoticeOptions {
+  readonly pool: Pool;
+  readonly logger: Logger;
+  readonly windowMinutes: number;
+  readonly now?: () => number;
+  /** To the channel or to the owner. Never rejects; `refused` is an answer no retry changes. */
+  readonly send: (
+    guildId: string,
+    to: { channelId: string } | { ownerId: string },
+    lines: readonly AlertLine[],
+  ) => Promise<Posted>;
+}
+
+interface Window {
+  readonly until: number;
+  lines: number;
+  /** A message did not arrive: nothing more is tried until the window ends. */
+  failed: boolean;
+}
+
+const lineOf = ({ problem, number, memberId }: StaffNotice): AlertLine =>
+  memberId === null
+    ? { key: `moderation.alerts.${problem}_erased`, params: { number } }
+    : { key: `moderation.alerts.${problem}`, params: { number, member: memberId } };
+
+export function createStaffNotices(options: StaffNoticeOptions): ModerationStaffPort {
+  const { pool, logger, windowMinutes, now = Date.now, send } = options;
+  // Kept in memory: after a restart a server starts a window anew.
+  const windows = new Map<string, Window>();
+
+  // The channel, else the owner. 'refused' when neither ever will take it.
+  async function post(guildId: string, lines: readonly AlertLine[]): Promise<Posted> {
+    const destination = await loadAlertDestination(pool, guildId);
+    if (!destination) return 'failed';
+    const { channelId, ownerId } = destination;
+    const channel = channelId === null ? 'refused' : await send(guildId, { channelId }, lines);
+    if (channel === 'sent') return channel;
+    const owner = await send(guildId, { ownerId }, lines);
+    if (owner === 'sent') return owner;
+    return channel === 'refused' && owner === 'refused' ? 'refused' : 'failed';
+  }
+
+  return {
+    async tell(guildId, notices) {
+      const time = now();
+      let window = windows.get(guildId);
+      if (!window || time >= window.until) {
+        window = { until: time + windowMinutes * 60_000, lines: 0, failed: false };
+        windows.set(guildId, window);
+      }
+      if (window.failed) return false;
+      const shown = notices.slice(0, Math.max(0, LINES - window.lines));
+      const rest = notices.length - shown.length;
+      const more = rest > 0 ? [{ key: 'moderation.alerts.more', params: { count: rest } }] : [];
+      try {
+        const posted = await post(guildId, [...shown.map(lineOf), ...more]);
+        if (posted === 'failed') {
+          window.failed = true;
+          return false;
+        }
+        // Counted as told: a retry every run would never get through.
+        if (posted === 'refused') logger.warn('alerts.refused', { guildId, count: notices.length });
+        window.lines += shown.length;
+        return true;
+      } catch (error) {
+        logger.warn('alerts.failed', { guildId, ...errorSummary(error) });
+        window.failed = true;
+        return false;
+      }
+    },
+  };
+}

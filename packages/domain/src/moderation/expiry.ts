@@ -1,6 +1,6 @@
 import type { ModerationCase } from '@empirecommunity/bot-contracts';
 import { errorSummary } from '@empirecommunity/bot-core';
-import { closeCase, findCase, loadDueBans } from '@empirecommunity/bot-db';
+import { closeCase, findCase, loadDueBans, loadUntoldBans, markBansTold, type UntoldBan } from '@empirecommunity/bot-db';
 
 import {
   CAPABILITIES,
@@ -76,6 +76,22 @@ async function expireCase(context: Context, due: ModerationCase, signal: AbortSi
   }
 }
 
+// After the run's attempt, module on or off: one call for a server, and what it took is not told again.
+async function tellStaff({ pool, staff, clock, logger }: Context): Promise<void> {
+  const servers = new Map<string, UntoldBan[]>();
+  for (const one of await loadUntoldBans(pool, await clock())) {
+    servers.set(one.guildId, [...(servers.get(one.guildId) ?? []), one]);
+  }
+  for (const [guildId, untold] of servers) {
+    try {
+      if (!(await staff.tell(guildId, untold))) continue;
+      await markBansTold(pool, untold, { at: await clock(), audit: expiryAudit('', 'failure') });
+    } catch (error) {
+      logger.error('moderation.staff_not_told', { guildId, ...errorSummary(error) });
+    }
+  }
+}
+
 const keyOf = ({ guildId, number }: ModerationCase) => `${guildId}:${number}`;
 const bySnowflake = (one: string, other: string) => (BigInt(one) < BigInt(other) ? -1 : 1);
 
@@ -113,7 +129,7 @@ export function createExpiry(context: Context): (signal: AbortSignal) => Promise
     }
   }
 
-  async function run(signal: AbortSignal): Promise<void> {
+  async function liftDue(signal: AbortSignal): Promise<void> {
     const queues = await queuesOf();
     const servers = [...queues.keys()].sort(bySnowflake);
     const next = servers.findIndex((id) => lastServed !== undefined && BigInt(id) > BigInt(lastServed));
@@ -126,6 +142,12 @@ export function createExpiry(context: Context): (signal: AbortSignal) => Promise
       }
       turn = turn.filter((guildId) => (queues.get(guildId)?.length ?? 0) > 0);
     }
+  }
+
+  async function run(signal: AbortSignal): Promise<void> {
+    await liftDue(signal);
+    // Also when the run was out of time: a long queue must not keep staff from hearing of it.
+    await tellStaff(context);
   }
 
   return (signal) =>

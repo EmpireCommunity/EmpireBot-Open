@@ -65,3 +65,20 @@ export interface ModerationPort {
    */
   directMessage(person: Person, message: MessageSpec, signal: AbortSignal): Promise<boolean>;
 }
+
+/** A temporary ban staff must be told about: one line each, with no name and no reason. */
+export interface StaffNotice {
+  /** `not_lifted`: still open an hour after its end. `replaced`: the ban in force is not the case's, so it stays. */
+  readonly problem: 'not_lifted' | 'replaced';
+  readonly number: number;
+  /** Null once the member erased their data: the line has the case number only. */
+  readonly memberId: string | null;
+}
+
+export interface ModerationStaffPort {
+  /**
+   * At most one message for these, on the route of the change alerts, mentioning nobody. True once they count as told:
+   * delivered, or refused for good. Never rejects.
+   */
+  tell(guildId: string, notices: readonly StaffNotice[]): Promise<boolean>;
+}

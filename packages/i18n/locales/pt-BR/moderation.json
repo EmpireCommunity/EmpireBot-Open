@@ -150,6 +150,13 @@
   "lifted": "Caso #{{number}} desfeito.",
   "already_gone": "O Discord já não mostrava: o caso #{{number}} foi encerrado.",
   "voided": "Advertência #{{number}} anulada.",
+  "alerts": {
+    "not_lifted": "#{{number}}, ID {{member}}: banimento temporário vencido, ainda não retirado.",
+    "not_lifted_erased": "#{{number}}: banimento temporário vencido, ainda não retirado.",
+    "replaced": "#{{number}}, ID {{member}}: há outro banimento em vigor; ele fica até a staff retirar.",
+    "replaced_erased": "#{{number}}: há outro banimento em vigor; ele fica até a staff retirar.",
+    "more": "E mais {{count}} banimentos temporários para conferir."
+  },
   "errors": {
     "invalid_reason": "O motivo precisa ter de 1 a 512 caracteres, sem quebras de linha.",
     "limit_reached": "Você atingiu o limite de punições por agora. Nada foi feito.",

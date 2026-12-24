@@ -5,6 +5,7 @@ import {
   type MemberActor,
   type ModerationCase,
   type ModerationPort,
+  type ModerationStaffPort,
   type Person,
   type PunishmentKind,
 } from '@empirecommunity/bot-contracts';
@@ -17,6 +18,8 @@ export interface ModerationOptions {
   readonly pool: Pool;
   readonly authorizer: Pick<Authorizer, 'authorize' | 'recordDenied'>;
   readonly port: ModerationPort;
+  /** Where staff hear of temporary bans that were not lifted. */
+  readonly staff: ModerationStaffPort;
   /** Bans and kicks a staff member may make in the window. */
   readonly limit: { readonly punishments: number; readonly windowMinutes: number };
   readonly logger: Logger;

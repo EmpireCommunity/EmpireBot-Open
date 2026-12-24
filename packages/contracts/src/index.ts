@@ -104,5 +104,7 @@ export type {
   CaseState,
   ModerationCase,
   ModerationPort,
+  ModerationStaffPort,
   PunishmentKind,
+  StaffNotice,
 } from './moderation.js';

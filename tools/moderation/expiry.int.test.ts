@@ -2,7 +2,7 @@
 // clock of the test: each row of "At the end of a ban" and "Races" (docs/contracts/moderation.md).
 import { afterAll, beforeAll, beforeEach, describe, expect, it } from 'vitest';
 
-import type { CallResult, ModerationPort } from '../../packages/contracts/src/index.js';
+import type { CallResult, ModerationPort, StaffNotice } from '../../packages/contracts/src/index.js';
 import { createAuthorizer } from '../../packages/core/src/authorization/authorizer.js';
 import { createLogger } from '../../packages/core/src/logger.js';
 import { coreManifest } from '../../packages/core/src/manifest.js';
@@ -27,6 +27,10 @@ let database: TestDatabase;
 let authorizer: ReturnType<typeof createAuthorizer>;
 let now: number;
 let numbers = new Map<string, number>();
+
+/** What staff were told, and whether the message arrives. */
+let told: { guildId: string; notices: readonly StaffNotice[] }[];
+let delivered: boolean;
 
 // What Discord holds, and how it answers, by "server:user".
 const bans = new Map<string, string>();
@@ -68,6 +72,12 @@ const service = (options: Partial<Parameters<typeof createModerationService>[0]>
     pool: database.pool('empirebot_bot'),
     authorizer,
     port,
+    staff: {
+      async tell(guildId, notices) {
+        told.push({ guildId, notices: notices.map(({ problem, number, memberId }) => ({ problem, number, memberId })) });
+        return delivered;
+      },
+    },
     limit: { punishments: 10, windowMinutes: 10 },
     logger,
     now: () => new Date(now),
@@ -177,6 +187,8 @@ beforeEach(async () => {
   now = Date.now();
   numbers = new Map();
   requests = [];
+  told = [];
+  delivered = true;
   lines.length = 0;
   bans.clear();
   say = { holds: () => true, read: () => undefined, remove: () => 'done' };
@@ -472,11 +484,74 @@ describe('what meets the expiry', () => {
     try {
       await run();
 
-      expect(await closings()).toEqual([{ number: 1, closed_as: 'expired' }]);
+      expect([await closings(), told]).toEqual([[{ number: 1, closed_as: 'expired' }], []]);
     } finally {
       await query('DELETE FROM empirebot.member_role WHERE user_id = $1', [MEMBER]);
       await query('DELETE FROM empirebot.member WHERE user_id = $1', [MEMBER]);
     }
+  });
+});
+
+describe('telling staff', () => {
+  const notLifted = { problem: 'not_lifted', number: 1, memberId: MEMBER };
+  const replaced = { problem: 'replaced', number: 1, memberId: MEMBER };
+  const failureRow = { ...expired, outcome: 'failure' };
+
+  it('tells once of a ban still open an hour after its end, with one failure row', async () => {
+    await seed({ endsIn: -HOUR + 1000 });
+    say.holds = () => false;
+    const one = service();
+
+    await run(one);
+    expect(told).toEqual([]);
+    now += 1000;
+    await run(one);
+    await run(one);
+
+    expect(told).toEqual([{ guildId: A, notices: [notLifted] }]);
+    expect(await audit()).toEqual([failureRow]);
+  });
+
+  it('tries an undelivered one again, and writes the row only once it is told', async () => {
+    await seed({ endsIn: -2 * HOUR });
+    say.holds = () => false;
+    delivered = false;
+    const one = service();
+
+    await run(one);
+    expect(await audit()).toEqual([]);
+    delivered = true;
+    await run(one);
+    await run(one);
+
+    expect(told).toHaveLength(2);
+    expect(await audit()).toEqual([failureRow]);
+  });
+
+  it('tells of a replaced ban, also one already told as not lifted', async () => {
+    await seed({ endsIn: -2 * HOUR, banned: 'by hand' });
+    say.holds = () => false;
+    const one = service();
+    await run(one);
+    say.holds = () => true;
+
+    await run(one);
+    await run(one);
+
+    expect(told.map(({ notices }) => notices)).toEqual([[notLifted], [replaced]]);
+  });
+
+  it('gives a line per case in one call for a server, with no id of a member who erased their data', async () => {
+    await seed({ banned: 'by hand' });
+    await seed({ userId: '41', banned: 'by hand' });
+    await query(`UPDATE empirebot.moderation_case SET link_ends_at = now() + interval '1 day', link_origin = 'erase'
+                  WHERE number = 1`);
+
+    await run();
+
+    expect(told).toEqual([
+      { guildId: A, notices: [{ ...replaced, memberId: null }, { problem: 'replaced', number: 2, memberId: '41' }] },
+    ]);
   });
 });
 

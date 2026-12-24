@@ -63,6 +63,7 @@ await runProcess('bot', async () => {
       pool,
       authorizer,
       port: deferredModerationPort(() => app?.moderation),
+      staff: composed.alerts.staffNotices,
       limit: config.punishments,
       logger,
     });

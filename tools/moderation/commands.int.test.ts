@@ -260,6 +260,7 @@ beforeAll(async () => {
     pool,
     authorizer,
     port: deferredModerationPort(() => app.moderation),
+    staff: composed.alerts.staffNotices,
     limit: { punishments: 10, windowMinutes: 10 },
     logger,
   });

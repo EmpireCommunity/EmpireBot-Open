@@ -121,6 +121,7 @@ const service = (options: Partial<Parameters<typeof createModerationService>[0]>
     pool: database.pool('empirebot_bot'),
     authorizer,
     port,
+    staff: { tell: async () => true },
     limit: { punishments: 10, windowMinutes: 10 },
     logger,
     now: () => new Date(now),
