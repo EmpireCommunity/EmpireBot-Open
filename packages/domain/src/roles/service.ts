@@ -116,6 +116,10 @@ export function createRoleService(options: RoleServiceOptions): RoleService {
         const line = { key: 'roles.alerts.unsafe', params: { role: roleId } };
         await tellOnce(person.guildId, roleId, line);
       }
+      // No mention: the role that was chosen is gone.
+      if (decision.reasonKey === 'errors.role_missing') {
+        await tellOnce(person.guildId, roleId, { key: 'roles.alerts.missing' });
+      }
       return { ok: false, reasonKey: decision.reasonKey };
     }
     if (!(await options.botMayGive(person.guildId))) {

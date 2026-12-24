@@ -400,6 +400,21 @@ describe('join roles', () => {
     expect(added).toHaveLength(2);
   });
 
+  it('go on with the others when one of them was deleted, and tell staff once', async () => {
+    await save(bot, { verificationRoleId: null, joinRoleIds: [JOIN, VERIFIED] });
+    await bot.send('GUILD_ROLE_DELETE', { guild_id: GUILD, role_id: JOIN });
+    told.length = 0;
+
+    await bot.send('GUILD_MEMBER_ADD', member(ANA));
+    await bot.send('GUILD_MEMBER_ADD', member(id(21)));
+
+    expect(added).toEqual([
+      [ANA, VERIFIED],
+      [id(21), VERIFIED],
+    ]);
+    expect(told).toEqual([{ key: 'roles.alerts.missing' }]);
+  });
+
   it('make no call without Manage Roles, and tell staff once', async () => {
     await bot.send('GUILD_ROLE_UPDATE', { guild_id: GUILD, role: role(BOT_ROLE, 10, TALK) });
     told.length = 0;

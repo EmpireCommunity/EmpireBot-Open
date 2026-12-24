@@ -2,7 +2,13 @@ import type { MemberArrival } from '@empirecommunity/bot-contracts';
 import type { Logger } from '@empirecommunity/bot-core';
 import { afterEach, describe, expect, it, vi } from 'vitest';
 
-import { createJoinQueue, JOIN_QUEUE_PER_SERVER, JOIN_QUEUE_TOTAL, UNAVAILABLE_RETRY_MS } from './joins.js';
+import {
+  createJoinQueue,
+  JOIN_QUEUE_PER_SERVER,
+  JOIN_QUEUE_TOTAL,
+  UNAVAILABLE_RETRY_MS,
+  UNJUDGED_MAX_MS,
+} from './joins.js';
 
 const guild = (end: number) => String(1_300_000_000_000_000_000n + BigInt(end));
 const logger = { debug: () => undefined, info: () => undefined, warn: () => undefined, error: () => undefined, fatal: () => undefined } as Logger;
@@ -132,6 +138,41 @@ describe('the join queue', () => {
     await queue.idle();
 
     expect(given).toEqual([guild(1000), guild(1001)]);
+    await queue.stop();
+  });
+
+  it('drops who could not be judged for 10 minutes, tells staff how many, and goes on with who came since', async () => {
+    vi.useFakeTimers();
+    let fresh = false;
+    const given: string[] = [];
+    const told: unknown[] = [];
+    const queue = createJoinQueue({
+      logger,
+      configuration: settings(false),
+      roles: {
+        join: async ({ userId }) => {
+          if (!fresh) return { ok: false, reasonKey: 'errors.permissions_unavailable' };
+          given.push(userId);
+          return { ok: true };
+        },
+      },
+      alerts: {
+        tell: async (_, line) => {
+          told.push(line);
+          return true;
+        },
+      },
+    });
+
+    await queue.arrived(guild(1), arrivals(2));
+    await vi.advanceTimersByTimeAsync(UNJUDGED_MAX_MS);
+    await queue.arrived(guild(1), [{ userId: guild(1002), joinedAt: null, kind: 'screened', pending: false }]);
+    fresh = true;
+    await vi.advanceTimersByTimeAsync(UNAVAILABLE_RETRY_MS);
+    await queue.idle();
+
+    expect(given).toEqual([guild(1002)]);
+    expect(told).toEqual([{ key: 'roles.alerts.dropped', params: { count: 2 } }]);
     await queue.stop();
   });
 

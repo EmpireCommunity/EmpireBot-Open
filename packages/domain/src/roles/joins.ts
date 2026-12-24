@@ -18,6 +18,8 @@ export const RAID_PAUSE_MS = 10 * 60_000;
 const LATE_JOIN_MS = 24 * 60 * 60_000;
 /** While the server cannot be judged, its queue waits this long before trying again. */
 export const UNAVAILABLE_RETRY_MS = 30_000;
+/** A member who cannot be judged for this long is dropped, and counted with those a full queue drops. */
+export const UNJUDGED_MAX_MS = 10 * 60_000;
 /** Staff hear how many were dropped at most this often. */
 const TELL_DROPPED_MS = 10 * 60_000;
 
@@ -37,8 +39,14 @@ export interface JoinQueue {
   stop(): Promise<void>;
 }
 
+interface Waiting {
+  readonly userId: string;
+  /** Since when they could not be judged. */
+  since?: number;
+}
+
 interface Server {
-  readonly waiting: string[];
+  readonly waiting: Waiting[];
   working: Promise<void> | null;
   /** When each of the latest to join did, for the raid pause: a member counts once. */
   readonly joins: Map<string, number>;
@@ -110,25 +118,37 @@ export function createJoinQueue(options: JoinQueueOptions): JoinQueue {
     return true;
   }
 
+  // Nobody behind the first can be judged either. Who has waited too long goes; for the rest, it tries again later.
+  async function wait(guildId: string, server: Server): Promise<void> {
+    const at = now();
+    for (const member of server.waiting) member.since ??= at;
+    const kept = server.waiting.filter(({ since = at }) => at - since < UNJUDGED_MAX_MS);
+    const gone = server.waiting.length - kept.length;
+    server.waiting.splice(0, server.waiting.length, ...kept);
+    total -= gone;
+    server.dropped += gone;
+    server.retry = setTimeout(() => {
+      server.retry = undefined;
+      start(guildId, server);
+    }, UNAVAILABLE_RETRY_MS).unref();
+    if (gone > 0) await tellDropped(guildId, server);
+  }
+
   async function work(guildId: string, server: Server): Promise<void> {
-    for (let userId = server.waiting.shift(); userId !== undefined; userId = server.waiting.shift()) {
+    for (let member = server.waiting.shift(); member !== undefined; member = server.waiting.shift()) {
       total -= 1;
       // A join that waited into a pause would get its role during it.
       if (now() < server.pausedUntil) continue;
       try {
-        if (await give(guildId, userId)) continue;
+        if (await give(guildId, member.userId)) continue;
       } catch (error) {
         logger.error('roles.join_failed', { guildId, ...errorSummary(error) });
         continue;
       }
       if (stopped) return;
-      server.waiting.unshift(userId);
+      server.waiting.unshift(member);
       total += 1;
-      server.retry = setTimeout(() => {
-        server.retry = undefined;
-        start(guildId, server);
-      }, UNAVAILABLE_RETRY_MS).unref();
-      return;
+      return wait(guildId, server);
     }
   }
 
@@ -157,7 +177,7 @@ export function createJoinQueue(options: JoinQueueOptions): JoinQueue {
       server.dropped += 1;
       return;
     }
-    server.waiting.push(userId);
+    server.waiting.push({ userId });
     total += 1;
   }
 
