@@ -42,7 +42,8 @@ const DELETE_CALL_MS = 10_000;
 const BULK_MAX = 100;
 /** After this a batch of follow-ups is no longer added to: its action may have found no room in the queue. */
 const BATCH_MS = 10_000;
-const MAX_TRIGGERED = 20_000;
+/** Of each server apart, so that a raid on one never makes another forget whom it punished. */
+const MAX_TRIGGERED = 4000;
 
 export const ORIGINS = { bait: 'automod.bait', flood: 'automod.flood', repeated: 'automod.repeated' } as const;
 
@@ -125,7 +126,8 @@ export function createAutomodStage(deps: AutomodDependencies) {
   };
   const windows = createMemberWindows<Seen>(KEEP_MS);
   /** Members who triggered a rule: until when what they post is only deleted, once it is known they are acted on. */
-  const triggered = new Map<string, { readonly until: number; readonly decided: Promise<Verdict | null> }>();
+  type Held = { readonly until: number; readonly decided: Promise<Verdict | null> };
+  const triggered = new Map<string, Map<string, Held>>();
   const refused = new Map<string, number>();
   const batches = new Map<string, { readonly since: number; readonly messages: Seen[] }>();
   const told = new Map<string, number>();
@@ -208,7 +210,12 @@ export function createAutomodStage(deps: AutomodDependencies) {
       const { rule, counted } = verdict;
       // Deleted whatever becomes of the punishment, a ban turned into a mute included.
       const removed = await remove(guildId, rule, counted);
-      if (!(await punish(message, rule, settings))) await deps.audit(guildId, ORIGINS[rule], authorId);
+      if (!(await punish(message, rule, settings))) {
+        // What was deleted still reaches the record stage when the audit cannot be written.
+        await deps.audit(guildId, ORIGINS[rule], authorId).catch((error: unknown) => {
+          logger.warn('automod.not_audited', { guildId, ...errorSummary(error) });
+        });
+      }
       return removal(rule, removed);
     });
 
@@ -251,32 +258,48 @@ export function createAutomodStage(deps: AutomodDependencies) {
     const settings = await deps.settings(guildId);
     if (!settings || isExempt(settings, message)) return null;
     const current: Seen = { messageId, channelId, at: postedAt, text: hashOf(message.content) };
-    const member = `${guildId}:${authorId}`;
+    const members = triggered.get(guildId) ?? new Map<string, Held>();
+    triggered.set(guildId, members);
     const seen = windows.add(guildId, authorId, current);
 
-    const held = triggered.get(member);
-    if (held && postedAt < held.until) {
+    let held = members.get(authorId);
+    // The window of a counting rule that this post, in the bait, goes past: the bait punishes on its own.
+    let passed: { readonly held: Held; readonly rule: RuleName } | undefined;
+    while (held && postedAt < held.until) {
       const acted = await held.decided;
-      return acted && followUp(guildId, acted.rule, current);
+      if (!acted || acted.rule === 'bait' || channelId !== settings.bait.channelId) {
+        return acted && followUp(guildId, acted.rule, current);
+      }
+      const newer = members.get(authorId);
+      if (newer === held) {
+        passed = { held, rule: acted.rule };
+        break;
+      }
+      held = newer;
     }
     const matched = judge(settings, seen, current);
     if (!matched) return null;
     // Taken before any wait: what the member posts meanwhile punishes nobody a second time.
     const decided = decide(message, matched, settings, seen, current);
-    triggered.set(member, { until: postedAt + matched.seconds * 1000, decided });
-    const [oldest] = triggered.keys();
-    if (triggered.size > MAX_TRIGGERED && oldest !== undefined) triggered.delete(oldest);
+    members.set(authorId, { until: postedAt + matched.seconds * 1000, decided });
+    const [oldest] = members.keys();
+    if (members.size > MAX_TRIGGERED && oldest !== undefined) members.delete(oldest);
 
     const verdict = await decided.catch((error: unknown) => {
-      triggered.delete(member);
+      members.delete(authorId);
       throw error;
     });
     if (!verdict) {
-      triggered.delete(member);
+      members.delete(authorId);
       return null;
     }
+    // A bait that stopped being one leaves the open window as it was.
+    if (passed && verdict.rule !== 'bait') {
+      members.set(authorId, passed.held);
+      return followUp(guildId, passed.rule, current);
+    }
     // A rule that took over from the bait has a window of its own.
-    triggered.set(member, { until: postedAt + verdict.seconds * 1000, decided });
+    members.set(authorId, { until: postedAt + verdict.seconds * 1000, decided });
     // The settings the verdict was reached with: a bait that did not qualify is not punished as one.
     return act(message, verdict, settings);
   }

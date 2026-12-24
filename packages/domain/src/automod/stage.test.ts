@@ -206,4 +206,37 @@ describe('the stage of automod', () => {
     expect(await setUp({ settings: async () => null }).post(BAIT)).toBeUndefined();
     stage.stop();
   });
+
+  it('punishes a post in the bait although the window of a flood is open', async () => {
+    const { state, post } = setUp({
+      settings: async () => ({ ...settings, flood: { level: 'strict', action: 'delete', mute: '10m' } }),
+    });
+    for (let index = 0; index < 5; index += 1) await post();
+
+    await post(BAIT);
+
+    expect(state.punished).toMatchObject([{ rule: 'automod.bait' }]);
+  });
+
+  it('keeps whom it punished in one server through a raid on another', async () => {
+    const { state, stage, message, post } = setUp();
+    const other = '1300000000000000099';
+    await post(BAIT);
+
+    for (let index = 0; index <= 20_000; index += 1) {
+      await stage.check(message(BAIT, String(1_300_000_000_000_100_000n + BigInt(index)), other));
+    }
+    await post(BAIT);
+
+    expect(state.punished).toHaveLength(1);
+  });
+
+  it('records what it deleted although the audit cannot be written', async () => {
+    const { post } = setUp({
+      punishByRule: async () => ({ ok: false, error: 'discord_unavailable' }),
+      audit: () => Promise.reject(new Error('no database')),
+    });
+
+    expect(await post(BAIT)).toMatchObject({ rule: 'automod.bait', messages: { length: 1 } });
+  });
 });
