@@ -144,7 +144,8 @@ message of a recorded channel for the retention period: Discord does not send it
 
 - **Retention:** counted from when the message was posted, not from its edit or deletion. `MESSAGE_LOG_RETENTION_DAYS`,
   host configuration, 1 to 30, default 7, written by `migrate` to `retention_setting` like the case periods. A read
-  never returns an older one; the daily purge removes it, so at most one day later. No server setting raises it.
+  never returns an older one; the daily purge removes it, [in committed batches](data.md#tables-of-messages), so at most
+  one day later. No server setting raises it.
 - **Recorded only** if posted after the log was turned on and while its channel was recorded. A channel that becomes
   ignored has its rows deleted by the next purge; `show` refuses them and `list` leaves them out at once.
 - **Never stored:** direct messages, messages of bots and webhooks, system messages, private threads, ignored channels,

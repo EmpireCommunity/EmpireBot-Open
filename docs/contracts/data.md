@@ -70,7 +70,11 @@ Rules: [messages.md](messages.md#message-log). `bot` alone has rights on the two
 - **Export:** the member's own stored messages (channel, times, versions), nobody else's, read in pages and written in
   files under the upload limit.
 - **Purge:** messages past the retention, those of channels now ignored, and those of members gone longer than the member
-  grace. Until then, staff can read what a member who left or was banned had removed.
+  grace. Until then, staff can read what a member who left or was banned had removed. It **deletes in batches** of at most
+  1,000 messages, each committed: the daily purge runs the hook again, in a transaction of its own, until a run deletes
+  none, so a backlog keeps its progress. One delete over a whole backlog could pass the statement timeout and fail every
+  day: nothing past its retention would be removed, and, as the core purges only after every module has, members who left
+  would stop being purged in every server.
 - A removed server loses all three tables' rows. Turning the module off stops new rows; old ones expire.
 - **Members are told:** the replies of `/bot data` link the server's privacy policy address
   ([messages.md](messages.md#harmful-content-and-members-under-age)).
