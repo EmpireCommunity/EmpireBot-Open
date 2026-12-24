@@ -51,7 +51,8 @@ the same day. It stays **proposed** until the maintainers approve it; the code i
 
 **Proposed**: [moderation.md](moderation.md) lists what it changes in the permissions, module, runtime and data
 contracts ([table](moderation.md#changes-this-makes-elsewhere)). Builders affected: `core`, `db`, `gateway` and the apps;
-new migrations and configuration keys with defaults; nothing published yet.
+new migrations and configuration keys with defaults; nothing published yet. [Temporary bans](moderation.md#temporary-bans)
+add a migration, a queue (run `migrate` before the new `bot`) and no configuration key or new permission.
 
 ## Requirements already fixed for later contracts
 

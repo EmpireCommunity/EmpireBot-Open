@@ -24,29 +24,28 @@ export interface CaseAudit {
   readonly reason: string;
 }
 
-/** `unnamed`: the row says neither who the case is about nor why; the case number still leads to it. */
+/**
+ * A member who erased their data is not named again, whatever writes the row: it says neither who the case is about nor
+ * why, and the case number leads to it. Read as the row is written, and locked, so that an erase under way counts.
+ */
 async function insertCaseAudit(
   client: Queryable,
-  theCase: ModerationCase,
+  { guildId, number, state }: Pick<ModerationCase, 'guildId' | 'number' | 'state'>,
   audit: CaseAudit,
-  unnamed = false,
 ): Promise<void> {
-  const detail: AuditEntry['detail'] = { case: theCase.number, state: theCase.state };
+  const detail: AuditEntry['detail'] = { case: number, state };
   await client.query(
     `INSERT INTO empirebot.audit_event
        (guild_id, actor_kind, actor_id, action, target_kind, target_id, outcome, reason, detail)
-     VALUES ($1, $2, $3, $4, $5, $6, $7, $8, $9)`,
-    [
-      theCase.guildId,
-      audit.actorKind,
-      audit.actorId,
-      audit.capability,
-      unnamed ? null : 'member',
-      unnamed ? null : theCase.targetId,
-      audit.outcome,
-      unnamed ? null : audit.reason,
-      JSON.stringify(detail),
-    ],
+     SELECT guild_id, $3, $4, $5,
+            CASE WHEN link_origin IS DISTINCT FROM 'erase' THEN 'member' END,
+            CASE WHEN link_origin IS DISTINCT FROM 'erase' THEN target_id::text END,
+            $6,
+            CASE WHEN link_origin IS DISTINCT FROM 'erase' THEN $7::text END,
+            $8::jsonb
+       FROM empirebot.moderation_case WHERE guild_id = $1 AND number = $2
+        FOR SHARE`,
+    [guildId, number, audit.actorKind, audit.actorId, audit.capability, audit.outcome, audit.reason, JSON.stringify(detail)],
   );
 }
 
@@ -122,13 +121,13 @@ async function countOrRefuse(
 ): Promise<'suspended' | 'limit' | 'limit_suspended' | null> {
   const { guildId, authorId, at, punishments, windowMinutes } = wanted;
   const { rows } = await client.query<{ owner: boolean; suspended: boolean; punishments: number; cases: number }>(
-    `WITH held AS (SELECT lifted_at FROM empirebot.staff_suspension WHERE guild_id = $1 AND user_id = $2),
+    `WITH held AS (SELECT lifted_at, suspends FROM empirebot.staff_suspension WHERE guild_id = $1 AND user_id = $2),
           since AS (SELECT greatest($3::timestamptz - make_interval(mins => $4),
                                     (SELECT lifted_at FROM held)) AS at),
           made AS (SELECT kind FROM empirebot.moderation_case, since
                     WHERE guild_id = $1 AND author_id = $2 AND created_at > since.at)
      SELECT (SELECT owner_id = $2 FROM empirebot.guild WHERE id = $1) AS owner,
-            EXISTS (SELECT 1 FROM held WHERE lifted_at IS NULL) AS suspended,
+            EXISTS (SELECT 1 FROM held WHERE lifted_at IS NULL AND suspends) AS suspended,
             (SELECT count(*)::int FROM made WHERE kind IN ('ban', 'kick')) AS punishments,
             (SELECT count(*)::int FROM made) AS cases`,
     [guildId, authorId, at, windowMinutes],
@@ -138,13 +137,19 @@ async function countOrRefuse(
   if (counted.suspended && !counted.owner) return 'suspended';
   const removing = wanted.kind === 'ban' || wanted.kind === 'kick';
   if (removing && counted.punishments >= punishments) {
-    // A row of the owner only asks for the alert: a new one is written once the window of the last has passed.
+    // A row of the owner suspends nothing and only asks for the alert, once a window. The mark never goes back: a row
+    // that suspends and stands keeps it and its date, also when its holder is owner by now.
     await client.query(
-      `INSERT INTO empirebot.staff_suspension AS s (guild_id, user_id, suspended_at) VALUES ($1, $2, $3)
+      `INSERT INTO empirebot.staff_suspension AS s (guild_id, user_id, suspended_at, suspends) VALUES ($1, $2, $3, $5)
        ON CONFLICT (guild_id, user_id) DO UPDATE
-         SET suspended_at = excluded.suspended_at, lifted_at = NULL, lifted_by = NULL, announced_at = NULL
-       WHERE s.lifted_at IS NOT NULL OR s.suspended_at <= excluded.suspended_at - make_interval(mins => $4)`,
-      [guildId, authorId, at, windowMinutes],
+         SET suspended_at = CASE WHEN s.lifted_at IS NULL AND s.suspends THEN s.suspended_at ELSE excluded.suspended_at END,
+             suspends = excluded.suspends OR (s.lifted_at IS NULL AND s.suspends),
+             lifted_at = NULL, lifted_by = NULL, announced_at = NULL
+       WHERE s.lifted_at IS NOT NULL
+          OR (excluded.suspends AND NOT s.suspends)
+          OR CASE WHEN s.suspends THEN s.announced_at ELSE s.suspended_at END
+             <= excluded.suspended_at - make_interval(mins => $4)`,
+      [guildId, authorId, at, windowMinutes, !counted.owner],
     );
     return counted.owner ? 'limit' : 'limit_suspended';
   }
@@ -234,17 +239,15 @@ export function settleCase(
   { state, messageSent, close, audit }: Settlement,
 ): Promise<ModerationCase | null> {
   return transaction(pool, async (client) => {
-    const { rows } = await client.query<ModerationCase & { targetErased: boolean | null }>(
+    const settled = await one(
+      client,
       `UPDATE empirebot.moderation_case
           SET state = $3, message_sent = coalesce($4, message_sent), closed_at = coalesce(closed_at, $5), closed_as = $6
         WHERE guild_id = $1 AND number = $2 AND state = 'pending'
-        RETURNING ${CASE}, link_origin = 'erase' AS "targetErased"`,
+        RETURNING ${CASE}`,
       [guildId, number, state, messageSent, close?.at ?? null, close?.as ?? null],
     );
-    if (!rows[0]) return null;
-    const { targetErased, ...settled } = rows[0];
-    // The member erased their data while this was pending: the new row does not bring their id back.
-    await insertCaseAudit(client, settled, { ...audit, ...authorOf(settled) }, targetErased === true);
+    if (settled) await insertCaseAudit(client, settled, { ...audit, ...authorOf(settled) });
     return settled;
   });
 }
@@ -287,9 +290,12 @@ export function closeCase(
   { at, as, audit }: { readonly at: Date; readonly as: CaseClosure; readonly audit?: CaseAudit },
 ): Promise<boolean> {
   return transaction(pool, async (client) => {
+    // A case told as not lifted that closes as replaced is told once more, as that.
     const closed = await one(
       client,
-      `UPDATE empirebot.moderation_case SET closed_at = $3, closed_as = $4
+      `UPDATE empirebot.moderation_case
+          SET closed_at = $3, closed_as = $4,
+              expiry_alerted_at = CASE WHEN $4 <> 'replaced' THEN expiry_alerted_at END
         WHERE guild_id = $1 AND number = $2 AND closed_at IS NULL AND state <> 'pending' RETURNING ${CASE}`,
       [guildId, number, at, as],
     );
@@ -333,16 +339,76 @@ export async function loadPendingCases(pool: Queryable, before: Date): Promise<M
   return rows;
 }
 
-/** Open bans and mutes of the servers where the module is on. */
-export async function loadCasesToReconcile(pool: Queryable, moduleId: string): Promise<ModerationCase[]> {
+/** Temporary bans whose end passed by `at`, confirmed or not, of the servers the bot is in. A pending one is recovery's. */
+export async function loadDueBans(pool: Queryable, at: Date): Promise<ModerationCase[]> {
+  const { rows } = await pool.query<ModerationCase>(
+    `SELECT ${CASE} FROM empirebot.moderation_case
+      WHERE kind = 'ban' AND closed_at IS NULL AND state <> 'failed' AND state <> 'pending' AND ends_at <= $1
+        AND guild_id IN (SELECT id FROM empirebot.guild WHERE left_at IS NULL)
+      ORDER BY ends_at, number`,
+    [at],
+  );
+  return rows;
+}
+
+/** What staff have not been told about a temporary ban. */
+export interface UntoldBan {
+  readonly guildId: string;
+  readonly number: number;
+  /** Null once the member erased their data. */
+  readonly memberId: string | null;
+  readonly problem: 'not_lifted' | 'replaced';
+}
+
+/** Still open an hour after its end, or closed with another ban in force: of the servers the bot is in. */
+export async function loadUntoldBans(pool: Queryable, at: Date): Promise<UntoldBan[]> {
+  const { rows } = await pool.query<UntoldBan>(
+    `SELECT guild_id::text AS "guildId", number,
+            CASE WHEN link_origin IS DISTINCT FROM 'erase' THEN target_id::text END AS "memberId",
+            CASE WHEN closed_at IS NULL THEN 'not_lifted' ELSE 'replaced' END AS problem
+       FROM empirebot.moderation_case
+      WHERE kind = 'ban' AND expiry_alerted_at IS NULL
+        AND (closed_as = 'replaced'
+             OR (closed_at IS NULL AND state <> 'failed' AND ends_at <= $1::timestamptz - interval '1 hour'))
+        AND guild_id IN (SELECT id FROM empirebot.guild WHERE left_at IS NULL)
+      ORDER BY guild_id, number`,
+    [at],
+  );
+  return rows;
+}
+
+/**
+ * Marks them as told, in one transaction. A case told as not lifted gets its one `failure` row with `audit`; one that
+ * closed meanwhile is left as it is.
+ */
+export function markBansTold(
+  pool: Pool,
+  told: readonly UntoldBan[],
+  { at, audit }: { readonly at: Date; readonly audit: Omit<CaseAudit, 'reason'> },
+): Promise<void> {
+  return transaction(pool, async (client) => {
+    for (const { guildId, number, problem } of told) {
+      const marked = await one(
+        client,
+        `UPDATE empirebot.moderation_case SET expiry_alerted_at = $3
+          WHERE guild_id = $1 AND number = $2 AND expiry_alerted_at IS NULL
+            AND (closed_at IS NULL) = $4 RETURNING ${CASE}`,
+        [guildId, number, at, problem === 'not_lifted'],
+      );
+      if (marked && problem === 'not_lifted') {
+        await insertCaseAudit(client, marked, { ...audit, reason: marked.reason });
+      }
+    }
+  });
+}
+
+/** Open bans and mutes of the servers the bot is in, module on or off. */
+export async function loadCasesToReconcile(pool: Queryable): Promise<ModerationCase[]> {
   const { rows } = await pool.query<ModerationCase>(
     `SELECT ${CASE} FROM empirebot.moderation_case
       WHERE kind IN ('ban', 'mute') AND ${OPEN} AND state <> 'pending'
-        AND guild_id IN (SELECT g.id FROM empirebot.guild g
-                           JOIN empirebot.guild_module m ON m.guild_id = g.id AND m.module_id = $1 AND m.enabled
-                          WHERE g.left_at IS NULL)
+        AND guild_id IN (SELECT id FROM empirebot.guild WHERE left_at IS NULL)
       ORDER BY guild_id, number`,
-    [moduleId],
   );
   return rows;
 }

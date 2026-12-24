@@ -1,4 +1,4 @@
-import type { Authorize, LostCommand, ModuleManifest } from '@empirecommunity/bot-contracts';
+import type { Authorize, LostCommand, ModerationStaffPort, ModuleManifest } from '@empirecommunity/bot-contracts';
 import {
   type AlertDestination,
   BOT_ROLE,
@@ -22,6 +22,7 @@ import {
 import { errorSummary, type Logger } from '../logger.js';
 import { auditOf, type Outcome, refuse, requestFor, type Staff } from '../services/staff.js';
 import { type AlertLine, declaredNames, identifier, lineOf, listed } from './classify.js';
+import { createStaffNotices } from './staff-notices.js';
 import { createSuspensionAlerts, type Posted } from './suspensions.js';
 
 /** The staff alert channel and what is posted there (docs/contracts/jobs.md, "Change alerts"). */
@@ -38,6 +39,8 @@ const MAX_LOST = 100;
 const POST_LIMIT_MS = 15_000;
 /** Discord's answers to a direct message that no retry changes: not allowed, and no server in common. */
 const REFUSED: ReadonlySet<unknown> = new Set([50007, 50278]);
+/** And to a post in a channel: no access, and no such channel. */
+const REFUSED_CHANNEL: ReadonlySet<unknown> = new Set([403, 404]);
 
 export type AlertTarget = { readonly channelId: string } | { readonly ownerId: string };
 
@@ -64,6 +67,8 @@ export interface AlertService {
   lost(guildId: string, commands: readonly LostCommand[]): void;
   /** Posts what is waiting. Never rejects; while a round runs, answers with that round. */
   deliver(): Promise<void>;
+  /** What moderation tells staff about temporary bans. */
+  readonly staffNotices: ModerationStaffPort;
 }
 
 export interface AlertOptions {
@@ -129,7 +134,9 @@ async function send(
   } catch (error) {
     const event = 'channelId' in to ? 'alerts.channel_failed' : 'alerts.owner_failed';
     context.options.logger.warn(event, { guildId, ...errorSummary(error) });
-    return REFUSED.has((error as { code?: unknown } | null)?.code) ? 'refused' : 'failed';
+    const { code, status } = (error ?? {}) as { code?: unknown; status?: unknown };
+    const refused = 'channelId' in to ? REFUSED_CHANNEL.has(status) : REFUSED.has(code);
+    return refused ? 'refused' : 'failed';
   }
 }
 
@@ -393,5 +400,9 @@ export function createAlertService(options: AlertOptions): AlertService {
       context.lost.set(guildId, waiting.slice(-MAX_LOST));
     },
     deliver: deliveryOf(context),
+    staffNotices: createStaffNotices({
+      ...options,
+      send: (guildId, to, lines) => send(context, guildId, to, lines, postLimit(context)),
+    }),
   };
 }

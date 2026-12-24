@@ -1,4 +1,4 @@
-import type { ModerationCase } from '@empirecommunity/bot-contracts';
+import { BAN_PAGE_SIZE, type ModerationCase } from '@empirecommunity/bot-contracts';
 import { errorSummary } from '@empirecommunity/bot-core';
 import {
   loadCasesToReconcile,
@@ -7,7 +7,7 @@ import {
   type Settlement,
 } from '@empirecommunity/bot-db';
 
-import { CAPABILITIES, closeGone, type Context, isInForce, MODULE_ID, personOf } from './context.js';
+import { CAPABILITIES, closeGone, type Context, isCaseBan, isInForce, personOf } from './context.js';
 
 /** Recovery and reconciliation: they read Discord and never call an action again. */
 
@@ -22,15 +22,17 @@ export interface ReadBack {
 
 /** What Discord shows of a case whose call has no answer; null when it cannot be read, so that the case waits. */
 export async function readBack({ port, clock }: Context, theCase: ModerationCase): Promise<ReadBack | null> {
-  const { kind, number, endsAt } = theCase;
+  const { kind, endsAt } = theCase;
   const person = personOf(theCase);
   // Nothing Discord shows says that a kick was ours.
   if (kind === 'kick' || kind === 'warn') return { state: 'unknown' };
   try {
     if (kind === 'ban') {
       const ban = await port.ban(person);
-      if (ban === null) return { state: 'unknown', gone: true };
-      return { state: ban.reason?.startsWith(`#${number} `) ? 'applied' : 'unknown' };
+      // Discord may still carry out a call that was aborted, and a temporary ban closed here would then never end: it
+      // stays open until a later read, of the reconciliation or of the expiry at its end, finds it gone too.
+      if (ban === null) return endsAt ? { state: 'unknown' } : { state: 'unknown', gone: true };
+      return { state: isCaseBan(theCase, ban.reason) ? 'applied' : 'unknown' };
     }
     const member = await port.member(person);
     // A timeout is assumed to survive a rejoin, to confirm on the test server: a member who left says nothing about it.
@@ -80,16 +82,53 @@ export async function recover(context: Context, olderThanMs: number): Promise<vo
   await each(context, await loadPendingCases(context.pool, before), (theCase) => recoverCase(context, theCase));
 }
 
-/** The open bans and mutes of the servers where the module is on: only a definite answer closes one. */
+/**
+ * The bans of one server, sorted by user id, read a page at a time. An absence in a page only makes a candidate: that
+ * ban is read before its case is closed, and only "no ban" closes it. A page or a ban that cannot be read leaves the
+ * rest of the server's bans for the next run.
+ */
+async function reconcileBans(context: Context, guildId: string, cases: readonly ModerationCase[]): Promise<void> {
+  let rest = cases;
+  while (rest.length > 0) {
+    const after = String(BigInt(rest[0]?.targetId ?? 1) - 1n);
+    const page = await context.port.bans(guildId, after);
+    const listed = new Set(page);
+    // A full page says nothing about the ids above its last.
+    const end = page.length < BAN_PAGE_SIZE ? null : BigInt(page.at(-1) ?? 0);
+    const covered = rest.filter(({ targetId }) => end === null || BigInt(targetId) <= end);
+    if (covered.length === 0) return;
+    for (const theCase of covered) {
+      if (listed.has(theCase.targetId)) continue;
+      const inForce = await isInForce(context, theCase);
+      if (inForce === null) return;
+      if (inForce === false) await closeGone(context, theCase);
+    }
+    rest = rest.slice(covered.length);
+  }
+}
+
+/** The open bans and mutes, module on or off: only a definite answer closes one. */
 export async function reconcile(context: Context): Promise<void> {
-  // Bans and mutes are read with different permissions: one that cannot be read leaves the rest of its kind, in that
-  // server, for the next run, since each further read would likely fail the same way.
+  const cases = await loadCasesToReconcile(context.pool);
+  const bans = new Map<string, ModerationCase[]>();
+  for (const one of cases.filter(({ kind }) => kind === 'ban')) {
+    bans.set(one.guildId, [...(bans.get(one.guildId) ?? []), one]);
+  }
+  for (const [guildId, open] of bans) {
+    open.sort((a, b) => (BigInt(a.targetId) < BigInt(b.targetId) ? -1 : 1));
+    try {
+      await reconcileBans(context, guildId, open);
+    } catch (error) {
+      context.logger.error('moderation.bans_not_checked', { guildId, ...errorSummary(error) });
+    }
+  }
+  // A member who cannot be read leaves the server's other mutes for the next run: each would likely fail the same way.
   const unreadable = new Set<string>();
-  await each(context, await loadCasesToReconcile(context.pool, MODULE_ID), async (theCase) => {
-    const read = `${theCase.guildId}:${theCase.kind}`;
-    if (unreadable.has(read)) return;
+  const mutes = cases.filter(({ kind }) => kind === 'mute');
+  await each(context, mutes, async (theCase) => {
+    if (unreadable.has(theCase.guildId)) return;
     const inForce = await isInForce(context, theCase);
-    if (inForce === null) unreadable.add(read);
+    if (inForce === null) unreadable.add(theCase.guildId);
     if (inForce === false) await closeGone(context, theCase);
   });
 }

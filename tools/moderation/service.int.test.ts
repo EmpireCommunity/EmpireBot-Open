@@ -1,6 +1,6 @@
 // The moderation service against a real PostgreSQL with the rights of bot, the real authorize and a fake Discord: the
 // order of the steps, the limits, pending and repeated requests, undo, recovery and reconciliation.
-import { afterAll, beforeAll, beforeEach, describe, expect, it } from 'vitest';
+import { afterAll, afterEach, beforeAll, beforeEach, describe, expect, it } from 'vitest';
 
 import type {
   CallResult,
@@ -52,6 +52,7 @@ const manifest: ModuleManifest = {
     key: `moderation.${name}`,
     sensitive: name !== 'history',
   })),
+  systemOrigins: { 'moderation.expiry': ['moderation.ban'] },
 };
 
 const lines: string[] = [];
@@ -99,6 +100,11 @@ const port: ModerationPort = {
     reading();
     return say.may;
   },
+  mayUnban: async () => say.may,
+  async bans(_, after) {
+    reading();
+    return [...bans.keys()].filter((id) => BigInt(id) > BigInt(after)).sort((a, b) => Number(a) - Number(b));
+  },
   addBan: ({ userId }, { reason, signal }) =>
     act('addBan', signal, () => {
       bans.set(userId, reason);
@@ -120,6 +126,7 @@ const service = (options: Partial<Parameters<typeof createModerationService>[0]>
     pool: database.pool('empirebot_bot'),
     authorizer,
     port,
+    staff: { tell: async () => true },
     limit: { punishments: 10, windowMinutes: 10 },
     logger,
     now: () => new Date(now),
@@ -243,7 +250,7 @@ describe('a punishment', () => {
   it('sends the message before a ban, and settles the case with its audit row', async () => {
     const outcome = await service().punish(request('ban'));
 
-    expect(outcome).toEqual({ ok: true, number: 1, state: 'applied', messageSent: true });
+    expect(outcome).toEqual({ ok: true, number: 1, state: 'applied', messageSent: true, endsAt: null });
     expect(calls).toEqual(['message', 'addBan']);
     expect(bans.get(MEMBER)).toBe(`#1 ${MOD} ${REASON}`);
     expect(await audit()).toEqual([{ actor_id: MOD, action: 'moderation.ban', outcome: 'success' }]);
@@ -445,6 +452,60 @@ describe('a punishment', () => {
   });
 });
 
+describe('a temporary ban', () => {
+  const day = 86_400_000;
+  const temporary = () => request('ban', MEMBER, { durationSeconds: 86_400 });
+
+  it('ends a duration after its reservation, and a ban without one has no end', async () => {
+    expect(await service().punish(temporary())).toMatchObject({ endsAt: new Date(now + day) });
+    expect(await service().punish(request('ban', '1000'))).toMatchObject({ endsAt: null });
+
+    const ends = await cases('ends_at');
+    expect(ends).toEqual([{ ends_at: new Date(now + day) }, { ends_at: null }]);
+    const own = await moderationData.export({ db: database.pool('empirebot_bot') } as never, { guildId: HERE, userId: '1000' });
+    expect(own[0]?.records[0]).toMatchObject({ endsAt: null });
+  });
+
+  it('is refused over a ban that no case accounts for, where a permanent one is not', async () => {
+    bans.set(MEMBER, 'by hand');
+
+    expect(await service().punish(temporary())).toEqual(refusedWith('banned_outside'));
+    expect([calls, await cases()]).toEqual([[], []]);
+    expect(await service().punish(request('ban'))).toMatchObject({ state: 'applied' });
+  });
+
+  it('is refused while the ban state cannot be read', async () => {
+    const down: ModerationPort = { ...port, ban: () => Promise.reject(new Error('unreadable')) };
+
+    expect(await service({ port: down }).punish(temporary())).toEqual(refusedWith('discord_unavailable'));
+    expect(await cases()).toEqual([]);
+  });
+
+  it.each([
+    ['', false],
+    [', also once the member erased their data', true],
+  ])('is lifted by the job after its end, and shows so in history and export%s', async (_, erased) => {
+    await service().punish(request('ban', MEMBER, { durationSeconds: 3600 }));
+    if (erased) await inTransaction((tx) => eraseFromCases(tx, { guildId: HERE, userId: MEMBER }, new Date(now)));
+    now += 3_600_000 - 1;
+    await (await service().expire(new AbortController().signal)).told;
+    expect(bans.has(MEMBER)).toBe(true);
+    now += 1;
+
+    await (await service().expire(new AbortController().signal)).told;
+
+    expect(bans.has(MEMBER)).toBe(false);
+    const history = await service().history(staff(PEER), MEMBER, 1);
+    expect(history.ok && history.cases).toMatchObject([{ closedAs: 'expired', endsAt: new Date(now) }]);
+    const own = await moderationData.export({ db: database.pool('empirebot_bot') } as never, { guildId: HERE, userId: MEMBER });
+    expect(own[0]?.records[0]).toMatchObject({ closedAs: 'expired', endsAt: new Date(now) });
+    const rows = await query(
+      `SELECT target_id FROM empirebot.audit_event WHERE actor_id = 'moderation.expiry' AND outcome = 'success'`,
+    );
+    expect(rows).toEqual([{ target_id: erased ? null : MEMBER }]);
+  });
+});
+
 describe('a failure', () => {
   const thrown = () => Promise.reject(new Error('unreadable'));
 
@@ -584,6 +645,42 @@ describe('the limit', () => {
 
     for (let at = 0; at < 2; at += 1) expect(await over(MEMBER, OWNER)).toEqual(refusedWith('limit_reached'));
     expect(await suspensions()).toEqual([{ user_id: OWNER }]);
+  });
+
+  describe('when the server changes owner', () => {
+    const ownedBy = (userId: string) => query('UPDATE empirebot.guild SET owner_id = $2 WHERE id = $1', [HERE, userId]);
+    const marks = () =>
+      query('SELECT suspends, announced_at IS NULL AS untold FROM empirebot.staff_suspension WHERE user_id = $1', [MOD]);
+    afterEach(() => ownedBy(OWNER));
+
+    it('suspends a former owner only once they go over it again, in the same window too', async () => {
+      await ownedBy(MOD);
+      await kicks(10);
+      await over();
+      expect(await marks()).toEqual([{ suspends: false, untold: true }]);
+      await query('UPDATE empirebot.staff_suspension SET announced_at = now()');
+
+      await ownedBy(OWNER);
+      expect(await service().punish(request('warn'))).toMatchObject({ ok: true });
+      now += 1000;
+
+      expect(await over()).toEqual(refusedWith('limit_suspended'));
+      expect(await marks()).toEqual([{ suspends: true, untold: true }]);
+    });
+
+    it('keeps the suspension of whoever was owner for a while, whatever they went over then', async () => {
+      await kicks(10);
+      await over();
+      await ownedBy(MOD);
+      now += 11 * 60_000;
+      await kicks(10);
+      expect(await over()).toEqual(refusedWith('limit_reached'));
+
+      await ownedBy(OWNER);
+
+      expect(await marks()).toMatchObject([{ suspends: true }]);
+      expect(await over()).toMatchObject({ reasonKey: 'errors.actor_suspended' });
+    });
   });
 
   it('refuses the 31st case of any kind, without suspending', async () => {
@@ -844,7 +941,7 @@ describe('reconciliation', () => {
     let reads = 0;
     const down: ModerationPort = {
       ...port,
-      async ban() {
+      async bans() {
         reads += 1;
         throw new Error('unreadable');
       },
@@ -869,18 +966,88 @@ describe('reconciliation', () => {
     expect(await cases('state, closed_as')).toEqual([{ state: 'pending', closed_as: null }]);
   });
 
-  it.each([
-    ['Discord cannot be read', true, false],
-    ['the module is off', false, true],
-  ])('closes nothing when %s', async (_, enabled, readable) => {
+  it('closes nothing when Discord cannot be read', async () => {
     await service().punish(request('ban'));
     bans.clear();
-    await moduleOn(enabled);
-    say.readable = readable;
+    say.readable = false;
 
     await service().reconcile();
 
     expect(await cases('closed_as')).toEqual([{ closed_as: null }]);
+  });
+
+  it('closes what was lifted by hand while the module is off', async () => {
+    await service().punish(request('ban'));
+    bans.clear();
+    await moduleOn(false);
+
+    await service().reconcile();
+
+    expect(await cases('closed_as')).toEqual([{ closed_as: 'lifted_by_hand' }]);
+  });
+
+  /** Three bans, for the users 1000 to 1002, and a list given in pages that ends where the test says. */
+  async function paged(pages: Record<string, string[] | Error>) {
+    for (const target of ['1000', '1001', '1002']) await service().punish(request('ban', target));
+    const asked: string[] = [];
+    const single: string[] = [];
+    const listing: ModerationPort = {
+      ...port,
+      async bans(_, after) {
+        asked.push(after);
+        const page = pages[after] ?? [];
+        if (page instanceof Error) throw page;
+        return page;
+      },
+      ban: (person) => {
+        single.push(person.userId);
+        return port.ban(person);
+      },
+    };
+    await service({ port: listing }).reconcile();
+    const closed = (await cases('closed_as')).map(({ closed_as }) => closed_as);
+    return { asked, single, closed };
+  }
+  // 1000 ids: a full page, so that more is asked for.
+  const full = (last: number) => Array.from({ length: 1000 }, (_, at) => String(last - 999 + at));
+
+  it('reads the ban list in pages, and asks for the single ban of whoever a page leaves out', async () => {
+    const outcome = await paged({ '999': full(1000), '1000': ['1001'] });
+
+    // 1001 is listed in the second page; 1002 is not, and Discord still holds that ban.
+    expect(outcome).toEqual({ asked: ['999', '1000'], single: ['1002'], closed: [null, null, null] });
+  });
+
+  it('closes the ban lifted by hand among those listed', async () => {
+    for (const target of ['1000', '1001']) await service().punish(request('ban', target));
+    bans.delete('1001');
+
+    await service().reconcile();
+
+    expect(await cases('closed_as')).toEqual([{ closed_as: null }, { closed_as: 'lifted_by_hand' }]);
+  });
+
+  it('keeps open a ban that a short page leaves out and Discord still holds', async () => {
+    const outcome = await paged({ '999': [] });
+
+    expect(outcome).toEqual({ asked: ['999'], single: ['1000', '1001', '1002'], closed: [null, null, null] });
+  });
+
+  it('closes nothing above a page that failed', async () => {
+    const outcome = await paged({ '999': full(1000), '1000': new Error('unreadable') });
+
+    expect(outcome).toMatchObject({ asked: ['999', '1000'], single: [], closed: [null, null, null] });
+  });
+
+  it('closes a pending mute, whose member left and came back without it, as not found', async () => {
+    await pending('mute');
+    members.delete(MEMBER);
+    await service().recover(0);
+    members.set(MEMBER, null);
+
+    await service().reconcile();
+
+    expect(await cases('state, closed_as')).toEqual([{ state: 'unknown', closed_as: 'not_found' }]);
   });
 });
 

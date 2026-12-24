@@ -1,13 +1,16 @@
 /**
- * Punishments and what the bot asks of Discord for them (docs/contracts/moderation.md, "Code"). Types only: the rules
- * are in bot-domain, the calls in bot-gateway.
+ * Punishments and what the bot asks of Discord for them (docs/contracts/moderation.md, "Code"). Types, and the size of
+ * a page of the ban list: the rules are in bot-domain, the calls in bot-gateway.
  */
 import type { MessageSpec } from './bot-part.js';
 import type { Person } from './data.js';
 
+/** The most Discord gives in one page of the ban list: a page with fewer is the last one. */
+export const BAN_PAGE_SIZE = 1000;
+
 export type PunishmentKind = 'ban' | 'kick' | 'mute' | 'warn';
 export type CaseState = 'pending' | 'applied' | 'failed' | 'unknown';
-export type CaseClosure = 'expired' | 'lifted' | 'lifted_by_hand' | 'voided' | 'not_found';
+export type CaseClosure = 'expired' | 'lifted' | 'lifted_by_hand' | 'replaced' | 'voided' | 'not_found';
 
 export interface ModerationCase {
   readonly guildId: string;
@@ -23,7 +26,7 @@ export interface ModerationCase {
   /** Null while the direct message has no outcome. */
   readonly messageSent: boolean | null;
   readonly createdAt: Date;
-  /** Of a mute. */
+  /** Of a mute or a temporary ban; null for a permanent ban. */
   readonly endsAt: Date | null;
   readonly undoBy: string | null;
   readonly undoReason: string | null;
@@ -38,7 +41,7 @@ export interface ModerationCase {
 export type CallResult = 'done' | 'refused' | 'not_found' | 'unknown';
 
 export interface CallOptions {
-  /** `#<case> <actor id> <reason>`, for the audit log: the port cuts it to what Discord takes. */
+  /** For the audit log, such as `#<case> <actor id> <reason>`: the port cuts it with `auditReason`. */
   readonly reason: string;
   /** Once aborted the call is never sent, also when a rate limit is holding it. */
   readonly signal: AbortSignal;
@@ -48,8 +51,12 @@ export interface CallOptions {
 export interface ModerationPort {
   /** Null when the person is not in the server. */
   member(person: Person): Promise<{ readonly timeoutUntil: Date | null } | null>;
-  /** Null when the person is not banned. */
-  ban(person: Person): Promise<{ readonly reason: string | null } | null>;
+  /** Null when the person is not banned. `signal` aborts the request. */
+  ban(person: Person, signal?: AbortSignal): Promise<{ readonly reason: string | null } | null>;
+  /** The ids of up to `BAN_PAGE_SIZE` banned users above `after`, ascending. */
+  bans(guildId: string, after: string): Promise<readonly string[]>;
+  /** Whether the bot holds the permission that lifting a ban needs, with no request to Discord. */
+  mayUnban(guildId: string): Promise<boolean>;
   /** Whether the bot has the permission, and for a member may do it to them. */
   mayAct(person: Person, action: 'ban' | 'kick' | 'mute'): Promise<boolean>;
   addBan(person: Person, options: CallOptions & { readonly deleteMessageSeconds: number }): Promise<CallResult>;
@@ -62,4 +69,21 @@ export interface ModerationPort {
    * only when Discord took the message.
    */
   directMessage(person: Person, message: MessageSpec, signal: AbortSignal): Promise<boolean>;
+}
+
+/** A temporary ban staff must be told about: one line each, with no name and no reason. */
+export interface StaffNotice {
+  /** `not_lifted`: still open an hour after its end. `replaced`: the ban in force is not the case's, so it stays. */
+  readonly problem: 'not_lifted' | 'replaced';
+  readonly number: number;
+  /** Null once the member erased their data: the line has the case number only. */
+  readonly memberId: string | null;
+}
+
+export interface ModerationStaffPort {
+  /**
+   * At most one message for these, on the route of the change alerts, mentioning nobody. True once they count as told:
+   * delivered, or refused for good. Never rejects.
+   */
+  tell(guildId: string, notices: readonly StaffNotice[]): Promise<boolean>;
 }
