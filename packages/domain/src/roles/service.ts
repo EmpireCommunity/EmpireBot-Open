@@ -1,4 +1,4 @@
-import type { CallResult, InteractionContext, Person, RolePort } from '@empirecommunity/bot-contracts';
+import type { CallResult, InteractionContext, MessageParams, Person, RolePort } from '@empirecommunity/bot-contracts';
 import type { AlertService, Authorizer, ConfigurationService, Logger, Outcome } from '@empirecommunity/bot-core';
 
 /**
@@ -19,7 +19,9 @@ const UNSAFE: ReadonlySet<string> = new Set(['errors.role_permissions', 'errors.
 
 export interface RoleServiceOptions {
   readonly authorizer: Pick<Authorizer, 'authorize'>;
-  readonly port: Pick<RolePort, 'addRole'>;
+  readonly port: Pick<RolePort, 'addRole' | 'timedOutUntil'>;
+  /** What the mirror knows of rules screening; null when it does not. */
+  readonly pending: (person: Person) => Promise<boolean | null>;
   readonly configuration: Pick<ConfigurationService, 'isModuleEnabled' | 'readSettings'>;
   /** Where staff hear that a configured role is no longer given. */
   readonly alerts: Pick<AlertService, 'tell'>;
@@ -31,6 +33,8 @@ export interface RoleServiceOptions {
 export interface Verification extends Person {
   readonly channelId: string | null;
   readonly interaction: InteractionContext;
+  /** The message whose button was pressed; absent for `/roles verify`. */
+  readonly messageId?: string;
 }
 
 export interface RoleService {
@@ -41,6 +45,12 @@ export interface RoleService {
 }
 
 const refuse = (code: string) => ({ ok: false, reasonKey: `errors.${code}` }) as const;
+const unverified = (code: string, params?: MessageParams) =>
+  ({ ok: false, reasonKey: `roles.verify.${code}`, ...(params && { params }) }) as const;
+
+const DAY_MS = 24 * 60 * 60_000;
+// docs.discord.com/developers/reference#snowflakes: the first 42 bits are the time the account was made.
+const createdAt = (userId: string) => Number((BigInt(userId) >> 22n) + 1_420_070_400_000n);
 
 export function createRoleService(options: RoleServiceOptions): RoleService {
   const { authorizer, port, configuration, alerts, logger, callLimitMs = CALL_MS, now = Date.now } = options;
@@ -69,6 +79,19 @@ export function createRoleService(options: RoleServiceOptions): RoleService {
     if (!(await configuration.isModuleEnabled({ guildId, moduleId: MODULE }))) return null;
     return (await configuration.readSettings({ guildId, moduleId: MODULE })).value;
   };
+
+  // One change at a time per member.
+  const verifying = new Set<string>();
+
+  // Why this member may not verify yet, or null.
+  async function notYet(person: Person, minAccountAgeDays: number) {
+    // Unknown counts as still on the rules screening.
+    if ((await options.pending(person)) !== false) return unverified('pending');
+    const until = await port.timedOutUntil(person, AbortSignal.timeout(callLimitMs));
+    if (until !== null && Date.parse(until) > now()) return unverified('timedOut');
+    const young = minAccountAgeDays > 0 && now() - createdAt(person.userId) < minAccountAgeDays * DAY_MS;
+    return young ? unverified('tooNew', { days: minAccountAgeDays }) : null;
+  }
 
   async function add(
     person: Person,
@@ -107,11 +130,13 @@ export function createRoleService(options: RoleServiceOptions): RoleService {
       return add(person, roleId, request, 'on join');
     },
 
-    async verify({ guildId, userId, channelId, interaction }) {
+    async verify({ guildId, userId, channelId, interaction, messageId }) {
       const settings = await settingsOf(guildId);
       if (!settings) return refuse('module_disabled');
       const roleId = settings['verificationRoleId'] as string | null;
-      if (roleId === null) return refuse('role_not_offered');
+      // Only the button the bot posted and staff have not replaced since.
+      const replaced = messageId !== undefined && messageId !== settings['verificationMessageId'];
+      if (roleId === null || replaced) return refuse('role_not_offered');
       const request = {
         guildId,
         actor: { kind: 'member', userId },
@@ -121,7 +146,16 @@ export function createRoleService(options: RoleServiceOptions): RoleService {
         interaction,
         target: { roleId, userId, purpose: 'verification' },
       } as const;
-      return add({ guildId, userId }, roleId, request, 'verification');
+      const person = { guildId, userId };
+      const key = `${guildId}:${userId}`;
+      if (verifying.has(key)) return unverified('inProgress');
+      verifying.add(key);
+      try {
+        const refusal = await notYet(person, (settings['minAccountAgeDays'] as number | undefined) ?? 0);
+        return refusal ?? (await add(person, roleId, request, 'verification'));
+      } finally {
+        verifying.delete(key);
+      }
     },
   };
 }

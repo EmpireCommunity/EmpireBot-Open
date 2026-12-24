@@ -7,9 +7,12 @@ export type { AlertOptions, AlertSender, AlertService, AlertTarget } from './ale
 export { createAuthorizer } from './authorization/authorizer.js';
 export type { Authorizer, AuthorizerOptions } from './authorization/authorizer.js';
 export { acceptsNoCommandRule, skipsBlockAndModuleSwitch } from './authorization/exemptions.js';
+export { channelPermissions } from './authorization/channel-access.js';
+export { effectivePermissions, highestPosition } from './authorization/roles.js';
 export {
   DANGEROUS_PERMISSIONS,
   KNOWN_PERMISSIONS,
+  STAFF_PERMISSIONS,
   VIEW_AND_SPEAK_PERMISSIONS,
 } from './authorization/permissions.js';
 export { holdsStaffCapability } from './authorization/staff.js';

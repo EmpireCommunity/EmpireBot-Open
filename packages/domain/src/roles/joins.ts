@@ -1,0 +1,157 @@
+import type { MemberArrival } from '@empirecommunity/bot-contracts';
+import { type AlertService, type ConfigurationService, errorSummary, type Logger } from '@empirecommunity/bot-core';
+
+import type { RoleService } from './service.js';
+
+/**
+ * Who joins gets the join roles, one member at a time per server (docs/contracts/joining-roles.md). The queues live in
+ * memory: what is dropped or missed is not repaired.
+ */
+
+export const JOIN_QUEUE_PER_SERVER = 1000;
+export const JOIN_QUEUE_TOTAL = 5000;
+/** This many joins within the window pause the join roles. */
+export const RAID_JOINS = 50;
+const RAID_WINDOW_MS = 60_000;
+export const RAID_PAUSE_MS = 10 * 60_000;
+/** A join found later than this gets no role. */
+const LATE_JOIN_MS = 24 * 60 * 60_000;
+/** Staff hear how many were dropped at most this often. */
+const TELL_DROPPED_MS = 10 * 60_000;
+
+export interface JoinQueueOptions {
+  readonly roles: Pick<RoleService, 'join'>;
+  readonly configuration: Pick<ConfigurationService, 'isModuleEnabled' | 'readSettings'>;
+  readonly alerts: Pick<AlertService, 'tell'>;
+  readonly logger: Logger;
+  readonly now?: () => number;
+}
+
+export interface JoinQueue {
+  arrived(guildId: string, arrivals: readonly MemberArrival[]): Promise<void>;
+  /** Resolves when no role is being given. */
+  idle(): Promise<void>;
+  /** Drops what waits. */
+  stop(): Promise<void>;
+}
+
+interface Server {
+  readonly waiting: string[];
+  working: Promise<void> | null;
+  /** When the latest joins were, for the raid pause. */
+  joins: number[];
+  pausedUntil: number;
+  dropped: number;
+  tellAfter: number;
+  timer: NodeJS.Timeout | undefined;
+}
+
+interface Settings {
+  readonly joinRoleIds: readonly string[];
+  readonly raidPause: boolean;
+  readonly joinRolesSince: string | null;
+}
+
+export function createJoinQueue(options: JoinQueueOptions): JoinQueue {
+  const { roles, configuration, alerts, logger, now = Date.now } = options;
+  const servers = new Map<string, Server>();
+  let total = 0;
+  let stopped = false;
+
+  const serverOf = (guildId: string) => {
+    const known = servers.get(guildId);
+    if (known) return known;
+    const made = { waiting: [], working: null, joins: [], pausedUntil: 0, dropped: 0, tellAfter: 0, timer: undefined };
+    servers.set(guildId, made);
+    return made as Server;
+  };
+
+  const settingsOf = async (guildId: string): Promise<Settings | null> => {
+    if (!(await configuration.isModuleEnabled({ guildId, moduleId: 'roles' }))) return null;
+    const { value } = await configuration.readSettings({ guildId, moduleId: 'roles' });
+    return value as unknown as Settings;
+  };
+
+  async function tellDropped(guildId: string, server: Server): Promise<void> {
+    if (server.dropped === 0 || stopped) return;
+    const wait = server.tellAfter - now();
+    if (wait > 0) {
+      server.timer ??= setTimeout(() => {
+        server.timer = undefined;
+        void tellDropped(guildId, server);
+      }, wait).unref();
+      return;
+    }
+    const count = server.dropped;
+    server.dropped = 0;
+    server.tellAfter = now() + TELL_DROPPED_MS;
+    await alerts.tell(guildId, { key: 'roles.alerts.dropped', params: { count } });
+  }
+
+  async function work(guildId: string, server: Server): Promise<void> {
+    for (let userId = server.waiting.shift(); userId !== undefined; userId = server.waiting.shift()) {
+      total -= 1;
+      // A join that waited into a pause would get its role during it.
+      if (now() < server.pausedUntil) continue;
+      try {
+        const settings = await settingsOf(guildId);
+        for (const roleId of settings?.joinRoleIds ?? []) await roles.join({ guildId, userId }, roleId);
+      } catch (error) {
+        logger.error('roles.join_failed', { guildId, ...errorSummary(error) });
+      }
+    }
+    server.working = null;
+  }
+
+  // Counts one join; the one that completes the window starts the pause, for those after it.
+  async function count(guildId: string, server: Server, joinedAt: number): Promise<void> {
+    server.joins = [...server.joins.filter((at) => at > joinedAt - RAID_WINDOW_MS), joinedAt];
+    if (server.joins.length < RAID_JOINS) return;
+    server.joins = [];
+    server.pausedUntil = now() + RAID_PAUSE_MS;
+    logger.warn('roles.raid_pause', { guildId });
+    await alerts.tell(guildId, { key: 'roles.alerts.raid' });
+  }
+
+  function add(guildId: string, server: Server, userId: string): void {
+    if (server.waiting.length >= JOIN_QUEUE_PER_SERVER || total >= JOIN_QUEUE_TOTAL) {
+      server.dropped += 1;
+      return;
+    }
+    server.waiting.push(userId);
+    total += 1;
+  }
+
+  return {
+    async arrived(guildId, arrivals) {
+      const settings = await settingsOf(guildId);
+      if (stopped || !settings || settings.joinRoleIds.length === 0) return;
+      const since = Math.max(Date.parse(settings.joinRolesSince ?? '') || 0, now() - LATE_JOIN_MS);
+      const due = arrivals
+        .map((arrival) => ({ ...arrival, at: Date.parse(arrival.joinedAt ?? '') }))
+        // The end of the screening is news at any age; a join only while it is recent.
+        .filter(({ kind, at }) => kind === 'screened' || at >= since)
+        .sort((first, second) => first.at - second.at);
+      const server = serverOf(guildId);
+      for (const { userId, kind, pending, at } of due) {
+        const paused = now() < server.pausedUntil;
+        if (settings.raidPause && !paused && kind === 'joined') await count(guildId, server, at);
+        // Unknown counts as still on the rules screening: its end brings the member here again.
+        if (!paused && pending === false) add(guildId, server, userId);
+      }
+      if (server.waiting.length > 0) server.working ??= work(guildId, server);
+      await tellDropped(guildId, server);
+    },
+    async idle() {
+      await Promise.all([...servers.values()].map(({ working }) => working));
+    },
+    async stop() {
+      stopped = true;
+      for (const server of servers.values()) {
+        clearTimeout(server.timer);
+        total -= server.waiting.splice(0).length;
+      }
+      await this.idle();
+    },
+  };
+}

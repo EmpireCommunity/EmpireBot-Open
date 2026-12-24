@@ -4,8 +4,9 @@ import { type REST, Routes } from 'discord.js';
 import { call } from './moderation-port.js';
 
 /**
- * One role added or removed, and the channels with their overwrites. docs.discord.com/developers/resources/guild
- * (add-guild-member-role, remove-guild-member-role, get-guild-channels), checked 2026-12-24.
+ * One role added or removed, the channels with their overwrites and a member's timeout.
+ * docs.discord.com/developers/resources/guild (add-guild-member-role, remove-guild-member-role, get-guild-channels,
+ * get-guild-member), checked 2026-12-24.
  */
 
 interface ChannelPayload {
@@ -58,6 +59,10 @@ export function createRolePort(restOf: (guildId: string) => REST): RolePort {
           deny,
         })),
       }));
+    },
+    async timedOutUntil({ guildId, userId }, signal) {
+      const found = await until(signal, restOf(guildId).get(Routes.guildMember(guildId, userId), { signal }));
+      return (found as { readonly communication_disabled_until?: string | null }).communication_disabled_until ?? null;
     },
     addRole: (person, roleId, options) => change('put', person, roleId, options),
     removeRole: (person, roleId, options) => change('delete', person, roleId, options),

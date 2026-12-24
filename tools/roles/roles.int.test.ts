@@ -514,7 +514,9 @@ describe('the role service', () => {
       configuration,
       logger,
       now: () => time,
+      pending: async () => false,
       port: {
+        timedOutUntil: async () => null,
         addRole: async (person, roleId, { reason, signal }) => {
           added.push([person.userId, roleId, reason]);
           return result(signal);

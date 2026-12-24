@@ -6,3 +6,7 @@ export type { History, ModerationService } from './moderation/service.js';
 export type { UndoRequest, Undone, VoidRequest } from './moderation/undo.js';
 export { createRoleService } from './roles/service.js';
 export type { RoleService, RoleServiceOptions, Verification } from './roles/service.js';
+export { createJoinQueue, JOIN_QUEUE_PER_SERVER, JOIN_QUEUE_TOTAL, RAID_JOINS, RAID_PAUSE_MS } from './roles/joins.js';
+export type { JoinQueue, JoinQueueOptions } from './roles/joins.js';
+export { createRoleSetup } from './roles/setup.js';
+export type { RoleSetup, RoleSetupOptions, RolesPatch, RolesSettings, RolesView, RoleWarning } from './roles/setup.js';

@@ -139,3 +139,5 @@ export {
   voidCase,
 } from './moderation.js';
 export type { CaseAudit, CaseHistory, CaseSubject, Reservation, Reserved, Settlement, UntoldBan } from './moderation.js';
+export { loadMemberPending, loadServerRoles } from './joining.js';
+export type { ServerRoles } from './joining.js';
