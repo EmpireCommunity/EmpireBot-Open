@@ -105,7 +105,7 @@
       "tooSoon": "Você pode exportar os seus dados uma vez por hora. Tente de novo em {{minutes}} min."
     },
     "delete": {
-      "confirm": "Isto apaga o que o bot guarda sobre você neste servidor, como as suas preferências. Fica guardado: o seu ID e os seus cargos enquanto você estiver no servidor, um bloqueio ou uma suspensão em vigor, um registro deste pedido e o registro de auditoria com o seu ID substituído. Não dá para desfazer. O botão vale por 5 minutos.",
+      "confirm": "Isto apaga o que o bot guarda sobre você neste servidor, como as suas preferências. Fica guardado: o seu ID e os seus cargos enquanto você estiver no servidor, um bloqueio ou uma suspensão em vigor, os casos de moderação sobre você pelo prazo definido por quem hospeda o bot (mais tempo enquanto um banimento estiver em vigor), um registro deste pedido e o registro de auditoria com o seu ID substituído. Não dá para desfazer. O botão vale por 5 minutos.",
       "button": "Apagar os meus dados",
       "started": "Confirmado. Os seus dados estão sendo apagados.",
       "expired": "Essa confirmação não vale mais. Use /bot dados excluir de novo.",

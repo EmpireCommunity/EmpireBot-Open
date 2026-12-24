@@ -105,7 +105,7 @@
       "tooSoon": "You can export your data once per hour. Try again in {{minutes}} min."
     },
     "delete": {
-      "confirm": "This deletes what the bot holds about you in this server, such as your preferences. Kept: your ID and roles while you are in the server, an active block or suspension, a record of this request, and the audit log with your ID replaced. It cannot be undone. The button works for 5 minutes.",
+      "confirm": "This deletes what the bot holds about you in this server, such as your preferences. Kept: your ID and roles while you are in the server, an active block or suspension, moderation cases about you for the period the host of this bot set (longer while a ban stands), a record of this request, and the audit log with your ID replaced. It cannot be undone. The button works for 5 minutes.",
       "button": "Delete my data",
       "started": "Confirmed. Your data is being deleted.",
       "expired": "That confirmation is no longer valid. Use /bot data delete again.",
