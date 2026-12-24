@@ -4,10 +4,14 @@ import type { Pool } from '@empirecommunity/bot-db';
 import { type Catalogs, createTranslator } from '@empirecommunity/bot-i18n';
 import Fastify, { type FastifyInstance, type FastifyReply, type FastifyRequest } from 'fastify';
 
+import { clientOf, createClientAddress } from './address.js';
 import { AUTHORIZE_URL, type DiscordLogin } from './discord.js';
+import { createEdgeCheck } from './edge.js';
 import { FLOW_LIFETIME_SECONDS, startFlow } from './flow.js';
 import { pageLocale } from './language.js';
+import { createLimits } from './limits.js';
 import { renderPage, type Result, RESULTS, STYLE } from './pages.js';
+import { answerBadConnection, createRateLog, MAX_CONNECTIONS, securityHeaders, SERVER_OPTIONS } from './port.js';
 import { createVerification } from './verification.js';
 
 /**
@@ -19,7 +23,7 @@ export interface WebAppOptions {
   /** The installed modules; the core's manifest is added here. */
   readonly modules: readonly { readonly manifest: ModuleManifest }[];
   readonly catalogs: Catalogs;
-  readonly config: Pick<WebConfig, 'publicUrl' | 'discordClientId' | 'sessionKey'>;
+  readonly config: Pick<WebConfig, 'publicUrl' | 'discordClientId' | 'sessionKey' | 'proxyTrust' | 'edgeAccess'>;
   readonly pool: Pool;
   readonly logger: Logger;
   readonly discord: DiscordLogin;
@@ -61,12 +65,35 @@ export function createWebApp(options: WebAppOptions): FastifyInstance {
   const prefix = path === '/' ? '' : path;
   const translator = createTranslator(options.catalogs, (key) => logger.warn('i18n.missing', { key }));
   const manifests = [coreManifest, ...options.modules.map(({ manifest }) => manifest)];
-  const verification = createVerification({ ...options, manifests, sessionKey });
+  const limits = createLimits();
+  const limited = createRateLog(logger, clock);
+  const verification = createVerification({ ...options, manifests, sessionKey, limits, limited });
+  const addressOf = createClientAddress(config.proxyTrust);
+  const clientFrom = (request: FastifyRequest) =>
+    clientOf(addressOf(request.socket.remoteAddress ?? '', request.raw.rawHeaders));
+  const headers = securityHeaders(publicUrl);
+  const edge = config.edgeAccess && createEdgeCheck(config.edgeAccess, clock);
+  // With the edge check on, nothing is answered without its token, whatever was asked for.
+  const denied = async (request: FastifyRequest): Promise<boolean> => {
+    if (!edge || (await edge(request.headers['cf-access-jwt-assertion']))) return false;
+    logger.warn('security.access_denied');
+    return true;
+  };
   // Callbacks still running: a sign-in ends, its token revoked, even when the browser left or the process stops.
   const running = new Set<Promise<unknown>>();
 
   // No logger of the framework: its request log would print the callback address. HEAD consumes nothing.
-  const app = Fastify({ logger: false, exposeHeadRoutes: false });
+  const app = Fastify({
+    ...SERVER_OPTIONS,
+    logger: false,
+    exposeHeadRoutes: false,
+    clientErrorHandler: answerBadConnection(headers),
+    // An address the router cannot read: no hook runs, so the same guard and headers are set here.
+    frameworkErrors: (_error, request, reply) => {
+      void denied(request).then((refused) => reply.headers(headers).code(refused ? 403 : 404).send());
+    },
+  });
+  app.server.maxConnections = MAX_CONNECTIONS;
 
   const page = (request: FastifyRequest, reply: FastifyReply, result: Result) =>
     reply
@@ -74,8 +101,22 @@ export function createWebApp(options: WebAppOptions): FastifyInstance {
       .type('text/html; charset=utf-8')
       .send(renderPage(translator, pageLocale(request.headers['accept-language']), result, prefix));
 
+  const loginRoutes = new Set([`${prefix}/auth/login`, `${prefix}/auth/callback`]);
+  const pageRoutes = new Set([prefix, `${prefix}/`, `${prefix}/assets/verify.css`]);
+  const tooMany = (request: FastifyRequest, reply: FastifyReply, seconds: number) =>
+    page(request, reply.header('retry-after', String(seconds)), 'tooMany');
+
   app.addHook('onRequest', async (request, reply) => {
+    reply.headers(headers);
+    if (await denied(request)) return reply.code(403).send();
     if (request.method !== 'GET') return reply.code(404).send();
+    const route = request.routeOptions.url ?? '';
+    const limit = loginRoutes.has(route) ? limits.login : pageRoutes.has(route) ? limits.page : undefined;
+    const wait = limit?.(clientFrom(request), clock()) ?? 0;
+    if (wait > 0) {
+      limited();
+      return tooMany(request, reply, wait);
+    }
     if (hasBody(request) || !queryOf(request)) return page(request, reply, 'invalid');
     return undefined;
   });
@@ -112,12 +153,12 @@ export function createWebApp(options: WebAppOptions): FastifyInstance {
 
   app.get(`${prefix}/auth/callback`, async (request, reply) => {
     const query = queryOf(request) ?? new URLSearchParams();
-    const finishing = verification.finish({ query, cookie: flowCookieOf(request) });
+    const finishing = verification.finish({ query, cookie: flowCookieOf(request), from: clientFrom(request) });
     running.add(finishing);
     try {
-      const { result, endFlow } = await finishing;
+      const { result, endFlow, retryAfter } = await finishing;
       if (endFlow) reply.header('set-cookie', `${FLOW_COOKIE}=; Max-Age=0; ${COOKIE_ATTRIBUTES}`);
-      return page(request, reply, result);
+      return retryAfter === undefined ? page(request, reply, result) : tooMany(request, reply, retryAfter);
     } finally {
       running.delete(finishing);
     }

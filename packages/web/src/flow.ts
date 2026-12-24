@@ -66,6 +66,7 @@ export function sameState(flow: Flow, state: string): boolean {
 export function createUsedFlows() {
   const used = new Map<string, number>();
   return {
+    has: ({ nonce }: Flow): boolean => used.has(nonce),
     /** False when this flow was used before. */
     take({ nonce, expiresAt }: Flow, now: number): boolean {
       // In order of insertion, which is near enough the order of expiry.

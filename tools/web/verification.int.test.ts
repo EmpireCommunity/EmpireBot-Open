@@ -1,6 +1,8 @@
 // The verification page end to end: the real client of Discord against a fake Discord, and a real database with the
 // rights of web. No test reaches Discord.
-import { afterAll, beforeAll, beforeEach, describe, expect, it } from 'vitest';
+import { generateKeyPairSync, sign } from 'node:crypto';
+
+import { afterAll, beforeAll, beforeEach, describe, expect, it, vi } from 'vitest';
 
 import { NO_MEMBER_DATA, type ModuleManifest } from '../../packages/contracts/src/index.js';
 import { createAuthorizer } from '../../packages/core/src/authorization/authorizer.js';
@@ -54,7 +56,11 @@ let database: TestDatabase;
 let now = Date.parse('2026-06-01T12:00:00Z');
 const apps: ReturnType<typeof createWebApp>[] = [];
 
-function webApp(overrides: Partial<WebAppOptions> = {}, publicUrl = PUBLIC_URL) {
+function webApp(
+  overrides: Partial<WebAppOptions> = {},
+  publicUrl = PUBLIC_URL,
+  settings: Partial<WebAppOptions['config']> = {},
+) {
   const app = createWebApp({
     modules: [{ manifest: lab }],
     catalogs: readCatalogs([sharedCatalogDirectory]),
@@ -63,6 +69,7 @@ function webApp(overrides: Partial<WebAppOptions> = {}, publicUrl = PUBLIC_URL) 
       discordClientId: '100000000000000001',
       // The class of the source and of the built package are one at run time.
       sessionKey: new Secret(SESSION_KEY) as unknown as WebAppOptions['config']['sessionKey'],
+      ...settings,
     },
     pool: database.pool('empirebot_web'),
     logger: silentLogger(lines),
@@ -119,8 +126,8 @@ const cookieOf = (response: { headers: Record<string, unknown> }) =>
   String(response.headers['set-cookie']).split(';')[0] ?? '';
 
 /** A visit to /auth/login: the cookie the browser keeps and what Discord is sent. */
-async function start(app = webApp(), prefix = '') {
-  const response = await app.inject({ url: `${prefix}/auth/login` });
+async function start(app = webApp(), prefix = '', remoteAddress = '127.0.0.1') {
+  const response = await app.inject({ url: `${prefix}/auth/login`, remoteAddress });
   const authorize = new URL(String(response.headers['location']));
   return { response, authorize, cookie: cookieOf(response), state: authorize.searchParams.get('state') ?? '' };
 }
@@ -396,6 +403,157 @@ describe('when something fails', () => {
     expect(response.statusCode).toBe(200);
     expect(paths().filter((path) => path === '/oauth2/token/revoke')).toHaveLength(2);
     expect(lines.join('')).toContain('verify.revoke_failed');
+  });
+});
+
+const secured = {
+  'content-security-policy':
+    "default-src 'none'; style-src 'self'; base-uri 'none'; form-action 'none'; frame-ancestors 'none'",
+  'x-content-type-options': 'nosniff',
+  'referrer-policy': 'no-referrer',
+  'cache-control': 'no-store',
+  'cross-origin-opener-policy': 'same-origin',
+  'strict-transport-security': 'max-age=31536000',
+};
+
+describe('the public port', () => {
+  const visit = (app: ReturnType<typeof webApp>, remoteAddress: string, url = '/', headers = {}) =>
+    app.inject({ url, remoteAddress, headers });
+
+  it('sets its headers on every answer, errors included, and no CORS header', async () => {
+    const app = webApp();
+    const broken = webApp({ discord: undefined as unknown as WebAppOptions['discord'] });
+    const answers = [
+      await app.inject({ url: '/' }),
+      await app.inject({ url: '/nothing' }),
+      await app.inject({ method: 'POST', url: '/' }),
+      await app.inject({ url: '/%' }),
+      await app.inject({ url: '/?a=1&a=2' }),
+      await signIn(broken),
+    ];
+    for (let at = 0; at < 60; at += 1) await app.inject({ url: '/' });
+    answers.push(await app.inject({ url: '/' }));
+
+    expect(answers.map(({ statusCode }) => statusCode)).toEqual([200, 404, 404, 404, 400, 500, 429]);
+    for (const { headers } of answers) {
+      expect(headers).toMatchObject(secured);
+      expect(headers).not.toHaveProperty('access-control-allow-origin');
+    }
+  });
+
+  it('leaves Strict-Transport-Security out of a plain http address', async () => {
+    const response = await webApp({}, 'http://localhost:8080').inject({ url: '/' });
+
+    expect(response.headers).not.toHaveProperty('strict-transport-security');
+  });
+
+  it('gives each client 10 sign-in requests in 5 minutes, and says when to come back', async () => {
+    const app = webApp();
+    const login = (address: string) => visit(app, address, '/auth/login');
+    for (let at = 0; at < 10; at += 1) expect((await login('203.0.113.7')).statusCode).toBe(302);
+
+    const refused = await login('203.0.113.7');
+
+    expect(refused.statusCode).toBe(429);
+    expect(refused.headers['retry-after']).toBe('300');
+    expect(refused.body).toContain('Too many attempts.');
+    // Another client, and the page of this one, go on. A mapped address is the IPv4 one.
+    expect((await login('203.0.113.8')).statusCode).toBe(302);
+    expect((await visit(app, '203.0.113.7')).statusCode).toBe(200);
+    expect((await login('::ffff:203.0.113.7')).statusCode).toBe(429);
+    now += 300_000;
+    expect((await login('203.0.113.7')).statusCode).toBe(302);
+    expect(lines.join('')).toContain('verify.rate_limited');
+    expect(lines.join('')).not.toContain('203.0.113');
+  });
+
+  it('takes a forwarded address only from a trusted proxy', async () => {
+    const trust = {
+      header: 'x-forwarded-for',
+      proxies: [{ address: '10.0.0.1', prefix: 32, family: 'ipv4' as const }],
+    };
+    const app = webApp({}, PUBLIC_URL, { proxyTrust: trust });
+    const login = (peer: string, forwarded: string) =>
+      visit(app, peer, '/auth/login', { 'x-forwarded-for': forwarded });
+
+    // An unlisted peer cannot choose who it is.
+    for (let at = 0; at < 10; at += 1) await login('203.0.113.7', `198.51.100.${at}`);
+    expect((await login('203.0.113.7', '198.51.100.99')).statusCode).toBe(429);
+    // Behind the proxy each visitor is one client.
+    for (let at = 0; at < 10; at += 1) await login('10.0.0.1', '198.51.100.1');
+    expect((await login('10.0.0.1', '198.51.100.1')).statusCode).toBe(429);
+    expect((await login('10.0.0.1', '198.51.100.2')).statusCode).toBe(302);
+  });
+
+  // Each flow is started elsewhere, so that only the exchanges of the client that calls back are counted.
+  const callbackFrom = async (app: ReturnType<typeof webApp>, remoteAddress: string, at: number) => {
+    const started = await start(app, '', `192.0.2.${at}`);
+    const url = callbackUrl(started.state);
+    return app.inject({ url, remoteAddress, headers: { cookie: started.cookie } });
+  };
+
+  it('stops one client at 5 exchanges while another completes', async () => {
+    const app = webApp();
+    const statuses: number[] = [];
+    for (let at = 0; at < 6; at += 1) statuses.push((await callbackFrom(app, '203.0.113.7', at)).statusCode);
+
+    expect(statuses).toEqual([200, 200, 200, 200, 200, 429]);
+    expect(paths().filter((path) => path === '/oauth2/token')).toHaveLength(5);
+    expect((await callbackFrom(app, '203.0.113.8', 6)).statusCode).toBe(200);
+  });
+
+  it('stops junk codes of many /64s of one /48 at 20 exchanges while another client completes', async () => {
+    const app = webApp();
+    discordSays.token = () => json({ error: 'invalid_grant' }, 400);
+    const statuses: number[] = [];
+    for (let at = 0; at < 21; at += 1) statuses.push((await callbackFrom(app, `2001:db8:1:${at}::1`, at)).statusCode);
+
+    expect(statuses).toEqual([...Array<number>(20).fill(400), 429]);
+    discordSays.token = usual.token;
+    expect((await callbackFrom(app, '2001:db8:2::1', 30)).statusCode).toBe(200);
+  });
+
+  it('calls Discord no more after its 429, until the time it gives, but still revokes', async () => {
+    const app = webApp();
+    discordSays.user = () => new Response('{}', { status: 429, headers: { 'retry-after': '30' } });
+    expect((await signIn(app)).statusCode).toBe(503);
+    expect(paths().at(-1)).toBe('/oauth2/token/revoke');
+    calls.length = 0;
+
+    expect((await signIn(app)).statusCode).toBe(503);
+    expect(calls).toEqual([]);
+
+    now += 30_000;
+    discordSays.user = usual.user;
+    expect((await signIn(app)).statusCode).toBe(200);
+  });
+});
+
+describe('the edge access check', () => {
+  const access = { teamDomain: 'team.cloudflareaccess.com', audience: 'f00d' };
+
+  it('answers 403 without its token, before anything else, and lets the page through with it', async () => {
+    const pair = generateKeyPairSync('rsa', { modulusLength: 2048 });
+    const jwk = { ...pair.publicKey.export({ format: 'jwk' }), kid: 'k', alg: 'RS256' };
+    vi.stubGlobal('fetch', async () => json({ keys: [jwk] }));
+    try {
+      const part = (value: object) => Buffer.from(JSON.stringify(value)).toString('base64url');
+      const claims = { iss: `https://${access.teamDomain}`, aud: access.audience, exp: now / 1000 + 60 };
+      const signed = `${part({ alg: 'RS256', kid: 'k' })}.${part(claims)}`;
+      const token = `${signed}.${sign('sha256', Buffer.from(signed), pair.privateKey).toString('base64url')}`;
+      const app = webApp({}, PUBLIC_URL, { edgeAccess: access });
+
+      for (const url of ['/', '/auth/login', '/auth/callback', '/nothing', '/%']) {
+        const refused = await app.inject({ url });
+        expect({ url, status: refused.statusCode, body: refused.body }).toEqual({ url, status: 403, body: '' });
+        expect(refused.headers).toMatchObject(secured);
+      }
+      expect((await app.inject({ url: '/', headers: { 'cf-access-jwt-assertion': token } })).statusCode).toBe(200);
+      expect(lines.join('')).toContain('security.access_denied');
+      expect(lines.join('')).not.toContain(token);
+    } finally {
+      vi.unstubAllGlobals();
+    }
   });
 });
 
