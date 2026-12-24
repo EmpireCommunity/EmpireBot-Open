@@ -140,10 +140,14 @@ export function createJoinQueue(options: JoinQueueOptions): JoinQueue {
       // A join that waited into a pause would get its role during it.
       if (now() < server.pausedUntil) continue;
       try {
-        if (await give(guildId, member.userId)) continue;
+        if (await give(guildId, member.userId)) {
+          // Judged again: an earlier spell counts against nobody.
+          for (const other of server.waiting) delete other.since;
+          continue;
+        }
       } catch (error) {
+        // A settings or screening read that fails is one more way not to be able to judge.
         logger.error('roles.join_failed', { guildId, ...errorSummary(error) });
-        continue;
       }
       if (stopped) return;
       server.waiting.unshift(member);

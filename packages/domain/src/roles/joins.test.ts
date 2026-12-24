@@ -9,6 +9,7 @@ import {
   UNAVAILABLE_RETRY_MS,
   UNJUDGED_MAX_MS,
 } from './joins.js';
+import { createRoleService } from './service.js';
 
 const guild = (end: number) => String(1_300_000_000_000_000_000n + BigInt(end));
 const logger = { debug: () => undefined, info: () => undefined, warn: () => undefined, error: () => undefined, fatal: () => undefined } as Logger;
@@ -83,7 +84,8 @@ describe('a join that fails', () => {
       alerts: { tell: async () => true },
     });
 
-  it('is logged and does not hold back the next', async () => {
+  it('is logged and tried again, ahead of the next', async () => {
+    vi.useFakeTimers();
     const failures: string[] = [];
     let calls = 0;
     const queue = queueWith(async () => {
@@ -94,8 +96,12 @@ describe('a join that fails', () => {
 
     await queue.arrived(guild(1), arrivals(2));
     await queue.idle();
+    expect(calls).toBe(1);
+    await vi.advanceTimersByTimeAsync(UNAVAILABLE_RETRY_MS);
+    await queue.idle();
 
-    expect([calls, failures]).toEqual([2, ['roles.join_failed']]);
+    expect([calls, failures]).toEqual([3, ['roles.join_failed']]);
+    await queue.stop();
   });
 
   it('is not tried while the module is off, or once the queue stopped', async () => {
@@ -176,6 +182,87 @@ describe('the join queue', () => {
 
     expect(given).toEqual([guild(1002)]);
     expect(told).toEqual([{ key: 'roles.alerts.dropped', params: { count: 2 } }]);
+    await queue.stop();
+  });
+
+  it('drops nobody for two short spells more than 10 minutes apart', async () => {
+    vi.useFakeTimers();
+    const given: string[] = [];
+    const told: unknown[] = [];
+    let calls = 0;
+    const queue = createJoinQueue({
+      logger,
+      configuration: settings(false),
+      roles: {
+        join: async ({ userId }) => {
+          calls += 1;
+          // The first try, and the second member 12 minutes later.
+          if (calls === 3) vi.setSystemTime(Date.now() + 12 * 60_000);
+          if (calls === 1 || calls === 3) return { ok: false, reasonKey: 'errors.permissions_unavailable' };
+          given.push(userId);
+          return { ok: true };
+        },
+      },
+      alerts: {
+        tell: async (_, line) => {
+          told.push(line);
+          return true;
+        },
+      },
+    });
+
+    await queue.arrived(guild(1), arrivals(3));
+    for (let spell = 0; spell < 2; spell += 1) await vi.advanceTimersByTimeAsync(UNAVAILABLE_RETRY_MS);
+    await queue.idle();
+
+    expect([given, told]).toEqual([[guild(1000), guild(1001), guild(1002)], []]);
+    await queue.stop();
+  });
+
+  it.each([
+    ['give both the role when the stop ends', 1, 2, []],
+    ['drop and count both when Discord still refuses', Infinity, 0, [{ count: 2 }]],
+  ])('after a refused call keeps who waits, to %s', async (_, refusals, expected, dropped) => {
+    vi.useFakeTimers();
+    let calls = 0;
+    let given = 0;
+    const told: { key: string; params?: unknown }[] = [];
+    const alerts = {
+      tell: async (__: string, line: unknown) => {
+        told.push(line as { key: string });
+        return true;
+      },
+    };
+    const roles = createRoleService({
+      authorizer: { authorize: async () => ({ allowed: true }) },
+      configuration: {
+        isModuleEnabled: async () => true,
+        readSettings: async () => ({ revision: 1, value: { joinRoleIds: [guild(5)] } }),
+      },
+      alerts,
+      logger,
+      pending: async () => false,
+      botMayGive: async () => true,
+      port: {
+        timedOutUntil: async () => null,
+        addRole: async () => {
+          calls += 1;
+          if (calls <= refusals) return 'refused';
+          given += 1;
+          return 'done';
+        },
+      },
+    });
+    const queue = createJoinQueue({ logger, roles, configuration: settings(false), alerts });
+
+    await queue.arrived(guild(1), arrivals(2));
+    await queue.idle();
+    expect(calls).toBe(1);
+    await vi.advanceTimersByTimeAsync(10 * 60_000);
+    await queue.idle();
+
+    expect(given).toBe(expected);
+    expect(told.filter(({ key }) => key === 'roles.alerts.dropped').map(({ params }) => params)).toEqual(dropped);
     await queue.stop();
   });
 
