@@ -1,7 +1,24 @@
 import type { ModuleManifest } from '@empirecommunity/bot-contracts';
-import { loadStaffFacts, type Pool, type StaffServer } from '@empirecommunity/bot-db';
+import { loadStaffFacts, type Pool, type StaffMemberFacts, type StaffServer } from '@empirecommunity/bot-db';
 
 import { holdsCapability } from './holding.js';
+import { STAFF_PERMISSIONS } from './permissions.js';
+
+/**
+ * Who is staff in a server (docs/contracts/permissions.md, "Staff roles"): the list every contract means by "staff
+ * role". `grantedRoleIds` are those granted a sensitive capability. A role nobody can resolve counts, as it may be any.
+ */
+export function isStaffMember(guildId: string, userId: string, facts: StaffMemberFacts): boolean {
+  if (userId === facts.ownerId) return true;
+  if (facts.suspended) return false;
+  const roles = new Map(facts.roles.map((role) => [role.roleId, BigInt(role.permissions)]));
+  const granted = new Set(facts.grantedRoleIds);
+  return facts.roleIds.some((roleId) => {
+    if (roleId === guildId) return false;
+    const permissions = roles.get(roleId);
+    return permissions === undefined || (permissions & STAFF_PERMISSIONS) !== 0n || granted.has(roleId);
+  });
+}
 
 /**
  * Who the two-factor verification page records (docs/contracts/panel.md, "Eligibility"). The record gives nothing by

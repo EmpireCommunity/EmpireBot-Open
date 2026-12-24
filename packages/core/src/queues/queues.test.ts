@@ -21,6 +21,16 @@ describe('the origins of system actors', () => {
   });
 });
 
+describe('a rule of one module with a capability of another', () => {
+  const rule = { id: 'lab', data: NO_MEMBER_DATA, systemOrigins: { 'lab.flood': ['moderation.ban'] } };
+  const moderation = { id: 'moderation', data: NO_MEMBER_DATA, capabilities: [{ key: 'moderation.ban', sensitive: true }] };
+
+  it('boots only with the other module installed', () => {
+    expect(() => collectQueues([rule, moderation])).not.toThrow();
+    expect(() => collectQueues([rule])).toThrow('moderation.ban is used by a rule but no module declares it');
+  });
+});
+
 describe('declared queues', () => {
   it('writes out every option, with 7 days of retention, and puts dead letter queues first', () => {
     const queues = collectQueues([

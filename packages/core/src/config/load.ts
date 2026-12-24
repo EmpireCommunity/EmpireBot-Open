@@ -40,6 +40,8 @@ export interface AlertVolume {
 export interface PunishmentLimit {
   readonly punishments: number;
   readonly windowMinutes: number;
+  /** Automatic bans a server may get in the window, and mutes apart. */
+  readonly rules: number;
 }
 
 export interface BotConfig extends CommonConfig, StaffSecurity {
@@ -233,7 +235,11 @@ function readPunishmentLimit(env: Environment) {
     if (number < 1 || number > max) problems.push({ key, reason: `must be a number from 1 to ${max}` });
     return number;
   };
-  const limit = { punishments: read('PUNISHMENT_LIMIT', 100), windowMinutes: read('PUNISHMENT_WINDOW_MINUTES', 1440) };
+  const limit = {
+    punishments: read('PUNISHMENT_LIMIT', 100),
+    windowMinutes: read('PUNISHMENT_WINDOW_MINUTES', 1440),
+    rules: read('AUTOMOD_LIMIT', 100),
+  };
   return { limit, problems };
 }
 
@@ -279,7 +285,7 @@ function load(processName: ProcessName, env: Environment) {
   const none = { volume: { threshold: 10, windowMinutes: 10 }, problems: [] };
   const alerts = processName === 'bot' ? readAlertVolume(env) : none;
   const punishments =
-    processName === 'bot' ? readPunishmentLimit(env) : { limit: { punishments: 10, windowMinutes: 10 }, problems: [] };
+    processName === 'bot' ? readPunishmentLimit(env) : { limit: { punishments: 10, windowMinutes: 10, rules: 10 }, problems: [] };
   const grace = processName === 'migrate' ? readGraceDays(env) : { days: DEFAULT_GRACE_DAYS, problems: [] };
   const cases = readCaseDays(env, processName);
   const messages = processName === 'migrate' ? readMessageLogDays(env) : { days: 7, problems: [] };

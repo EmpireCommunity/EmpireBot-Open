@@ -13,6 +13,7 @@ import {
 import { createExpiry, type Expired } from './expiry.js';
 import { punish, type PunishRequest } from './punish.js';
 import { reconcile, recover } from './recovery.js';
+import { punishByRule, resumeBans, type RulePunished, type RulePunishment, type RuleRefused } from './rule.js';
 import { undo, type UndoRequest, type Undone, voidWarning, type VoidRequest } from './undo.js';
 
 /** Punishments, their undo and their history. Later modules punish through it too. */
@@ -28,6 +29,10 @@ export interface History {
 
 export interface ModerationService {
   punish(request: PunishRequest): Promise<Punished | Refused>;
+  /** A mute or a temporary ban by a rule of the bot: only its code asks, never data read from anywhere. */
+  punishByRule(request: RulePunishment): Promise<RulePunished | RuleRefused>;
+  /** Automatic bans that stopped at their limit start again, counted from now. */
+  resumeRuleBans(staff: Parameters<typeof resumeBans>[1]): Promise<{ readonly ok: true } | Refused>;
   undo(request: UndoRequest): Promise<Undone | Refused>;
   voidWarning(request: VoidRequest): Promise<Undone | Refused>;
   /** Capability only, no hierarchy; each read is audited. */
@@ -44,6 +49,8 @@ export function createModerationService(options: ModerationOptions): ModerationS
 
   return {
     punish: (request) => punish(context, request),
+    punishByRule: (request) => punishByRule(context, request),
+    resumeRuleBans: (staff) => resumeBans(context, staff),
     undo: (request) => undo(context, request),
     voidWarning: (request) => voidWarning(context, request),
     async history(staff, targetId, page) {

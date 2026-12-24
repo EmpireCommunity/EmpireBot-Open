@@ -83,6 +83,8 @@ export interface AlertOptions {
   readonly threshold: number;
   readonly windowMinutes: number;
   readonly now?: () => number;
+  /** Of what moderation tells staff: a timer when absent. */
+  readonly schedule?: (run: () => Promise<unknown>, ms: number) => void;
   /** Ends a post that takes too long, asked once for each place tried; after 15 s when absent. */
   readonly postLimit?: () => AbortSignal;
 }

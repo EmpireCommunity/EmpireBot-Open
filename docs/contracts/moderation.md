@@ -107,19 +107,32 @@ with these differences:
 | Point | Rule |
 |---|---|
 | Actor | `{ kind: 'system', origin: <the rule> }` ([system origins](permissions.md#system-origins)), with the member as target in both `authorize` calls, so never the owner or the bot; a mirror that is not fresh refuses. No two-factor, no staff limit, no suspension |
-| Case | **a rule and no author**: the new column `rule` holds the origin. It is not an erased author. History shows "by automod"; the reason is a fixed text per rule in the server's language, **never any message content** |
+| Case | **a rule and no author**: the new column `rule` holds the origin. It is not an erased author. History shows "by a rule"; the reason is a fixed text per rule in the server's language, **never any message content** |
 | Audit log reason | `#<case> <rule> <reason>`, cut as any other |
 | Audit rows | actor `system`, the rule, also when recovery or expiry writes them |
-| Idempotency | the interaction id is `automod:<message id>`: an event delivered again answers with the same case. An open mute or ban of the member refuses a second one |
-| Undo | `/moderation unmute` and `unban`, as for any case. A message posted before the member's last undo starts no new punishment |
+| Idempotency | the interaction id is `automod:<message id>`: an event delivered again answers with the same case. An open mute or ban of the member refuses a second one. A rule leaves a member who is being unbanned, unmuted or punished by a moderator; no moderator waits for a rule |
+| Undo | `/moderation unmute` and `unban`, as for any case. A message posted before the member's last undo starts no new punishment, also when staff undid it in Discord itself; the two clocks get 5 s of slack. An unmute or unban with no answer counts only if Discord no longer shows the punishment, and a case closed as not found was never lifted |
 | Member | the same direct message as a staff punishment |
+| Staff | told on the route of the change alerts, ids and codes only: each automatic punishment, or that Discord did not confirm it, also when only recovery settles it; the first refusal over a limit in a window; and that bans stopped, this one to the owner by direct message too. Each process tells that bans stopped again, at the first ban asked of it, until staff heard it |
+
+A member already timed out in Discord with no case is left alone: the rule's mute would replace that timeout.
+The service itself refuses the owner, the bot, whoever is above the bot and [staff](permissions.md#staff-roles), and no
+origin of the `moderation` module counts as a rule. The roles and channels a server exempts in the settings are the
+rule's to spare before it asks ([automod](messages.md#threads-exempt-roles-and-channels)).
+
+The answer says which was done: where bans are stopped a rule that asked for a ban gets a mute, which deletes no
+message. A rule's origin that declares `moderation.ban` declares `moderation.mute` too, or gets `not_allowed` there.
+It can also answer `in_progress`, with or without a case number, while another punishment or a lift of the member is under
+way, and it rejects when the database fails: a rule catches that, and takes its action for not done.
 
 **Limits**, counted over the cases with a rule, per server, in `PUNISHMENT_WINDOW_MINUTES`, under the case counter's lock,
 apart from those of staff, and for cases of every state:
 
 - **bans:** at most `AUTOMOD_LIMIT` (default 10, the number of OD-43). When automatic bans reach it, no rule bans in that
   server any more and a mute is given instead, until someone who may choose the ban sets it again
-  ([automod](messages.md#automatic-punishment)). A new window does not bring bans back, nor does a restart.
+  ([automod](messages.md#automatic-punishment)). A new window does not bring bans back, nor does a restart; saving the
+  ban again does, and the bans are counted from then. Only the moderation service resumes them, for a member who holds
+  `moderation.ban`, two-factor included, and it writes an audit row.
 - **mutes:** at most `AUTOMOD_LIMIT` too, counted apart, so that stopped bans still leave mutes. Past it nobody is
   punished; the messages are still deleted.
 
@@ -199,10 +212,10 @@ change alerts nor close their window, so a change of grants is still posted alon
 
 | Closed as | When | `audit_event` |
 |---|---|---|
-| `expired` | the bot lifted it at its end, or found it gone once the end had passed | actor `system` `moderation.expiry`, `success`, whoever noticed (expiry, reconciliation or a command) |
+| `expired` | the bot lifted it at its end, or found it gone once the end had passed | actor `system` `moderation.expiry`, or the rule for a ban a rule made, `success`, whoever noticed (expiry, reconciliation or a command) |
 | `lifted` | a staff member's unban, also one found done later | the staff member, as today |
 | `lifted_by_hand` | an `applied` case found gone before its end | none |
-| `replaced` | at the end, the ban in force is not the case's | actor `system` `moderation.expiry`, `failure` |
+| `replaced` | at the end, the ban in force is not the case's | actor `system` `moderation.expiry`, or the rule, `failure` |
 | `not_found` | an `unknown` case found not in force before its end | as written when it was settled |
 
 A ban still open 1 hour after its end also gets one `failure` row, when staff are told. [Audit](#audit) says what these
