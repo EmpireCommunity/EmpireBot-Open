@@ -31,7 +31,13 @@ import { botManagesRoles, createRoleSetup, type RoleSetup, type RolesPatch } fro
 import { createMirror, type Mirror } from '../../packages/gateway/src/mirror.js';
 import { createRenderer } from '../../packages/gateway/src/render.js';
 import { createTranslator, readCatalogs, sharedCatalogDirectory } from '../../packages/i18n/src/index.js';
-import { panelMessage, rolesBotPart, screenOf, verificationMessage } from '../../packages/modules/src/roles/bot.js';
+import {
+  panelMessage,
+  panelScreen,
+  rolesBotPart,
+  screenOf,
+  verificationMessage,
+} from '../../packages/modules/src/roles/bot.js';
 import { rolesManifest } from '../../packages/modules/src/roles/index.js';
 
 const id = (end: number) => String(1_300_000_000_000_000_000n + BigInt(end));
@@ -864,6 +870,31 @@ describe('panels', () => {
     expect(added.map(([, roleId]) => roleId)).toEqual([HOBBY, JOIN, JOIN]);
   });
 
+  it('is set up from its screen, and only by who may', async () => {
+    const staffed = part(bot);
+    await staffed.press('panel-new', await revision());
+    const [created] = (await settings())['panels'] as { id: string }[];
+    const made = created?.id ?? '';
+    const on = async () => `${made}-${await revision()}`;
+    await staffed.press('panel-roles', await on(), [JOIN, HOBBY]);
+    await staffed.press('panel-channel', await on(), [CHANNEL]);
+    await staffed.press('panel-one', await on());
+    expect(keys(await staffed.press('panel-post', await on()))).toEqual(['roles.settings.panel.screen']);
+
+    expect(await settings()).toMatchObject({
+      panels: [{ id: made, channelId: CHANNEL, roleIds: [JOIN, HOBBY], menu: false, exclusive: true }],
+      panelRoleIds: [JOIN, HOBBY],
+      panelMessageIds: { [made]: expect.any(String) },
+    });
+    // An old screen changes nothing, and another member nothing at all.
+    const stale = refusedWith(await staffed.press('panel-delete', `${made}-0`));
+    expect(stale).toEqual(['roles.settings.panel.screen', 'errors.stale_revision']);
+    expect((await part(bot, ANA).press('panel-delete', await on()))[0]?.key).toMatch(/^errors\./);
+    expect(await settings()).toMatchObject({ panelRoleIds: [JOIN, HOBBY] });
+    await staffed.press('panel-delete', await on());
+    expect(await settings()).toMatchObject({ panels: [], panelRoleIds: [], panelMessageIds: {} });
+  });
+
   it('fits 25 roles in one message in every language', () => {
     const many = Array.from({ length: 25 }, (_, at) => ({ roleId: id(400 + at), name: 'n'.repeat(100) }));
     const shown = { panel: { ...panel, roleIds: many.map(({ roleId }) => roleId) }, roles: many };
@@ -873,9 +904,21 @@ describe('panels', () => {
     });
     const renderer = createRenderer(translator, 'roles', (action) => components.get(action as 'chosen'));
 
+    const ids = shown.panel.roleIds;
+    const panels = Array.from({ length: 10 }, (_, at) => ({ ...shown.panel, id: `p${at}` }));
+    const view = {
+      revision: 9,
+      roleIds: ids,
+      channelIds: [CHANNEL],
+      opens: ids.map((roleId) => ({ roleId, channelId: CHANNEL })),
+      warnings: ids.map((roleId) => ({ code: 'roleAbove' as const, roleId })),
+      settings: { panels, panelMessageIds: {} } as unknown as Parameters<typeof panelScreen>[0]['settings'],
+    };
     for (const locale of ['en', 'pt-BR'] as const) {
-      const message = renderer.message(panelMessage(shown), { locale, gender: null }) as { content: string };
-      expect(message.content.length).toBeLessThanOrEqual(2000);
+      for (const spec of [panelMessage(shown), panelScreen(view, 'p0')]) {
+        const message = renderer.message(spec, { locale, gender: null }) as { content: string };
+        expect(message.content.length).toBeLessThanOrEqual(2000);
+      }
     }
   });
 });

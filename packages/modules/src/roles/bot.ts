@@ -19,7 +19,14 @@ import type {
   ShownPanel,
 } from '@empirecommunity/bot-domain';
 
-import { ACCOUNT_AGE_DAYS, MAX_JOIN_ROLES, MAX_PANEL_BUTTONS, rolesManifest } from './index.js';
+import {
+  ACCOUNT_AGE_DAYS,
+  MAX_JOIN_ROLES,
+  MAX_PANEL_BUTTONS,
+  MAX_PANEL_ROLES,
+  MAX_PANELS,
+  rolesManifest,
+} from './index.js';
 
 /** The settings screen, the verification button and what happens when members and roles change. */
 
@@ -221,15 +228,95 @@ export function screenOf(view: RolesView): MessageSpec {
         labelKey: `roles.settings.raidButton.${view.settings.raidPause ? 'off' : 'on'}`,
       },
       { action: 'post', shortId, labelKey: 'roles.settings.postButton', style: 'primary' },
+      { action: 'panels', shortId, labelKey: 'roles.settings.panelsButton' },
     ],
   };
 }
 
-/** What was refused is a line of the screen, not a second reply. */
-async function redraw(context: ComponentContext, { setup }: RoleServices, refusal?: MessageLine): Promise<void> {
+type Panel = RolesView['settings']['panels'][number];
+
+/** The panels, and what one of them offers and where. The one named, or the first. */
+export function panelScreen(view: RolesView, chosen?: string): MessageSpec {
+  const { revision, settings, roleIds, channelIds, opens, warnings } = view;
+  const { panels, panelMessageIds } = settings;
+  const panel = panels.find(({ id }) => id === chosen) ?? panels[0];
+  const created = { action: 'panel-new', shortId: String(revision), labelKey: 'roles.settings.panel.new' } as const;
+  const back = { action: 'back', shortId: 'back', labelKey: 'roles.settings.back' } as const;
+  if (!panel) return { key: 'roles.settings.panel.none', buttons: [created, back] };
+
+  const shortId = `${panel.id}-${revision}`;
+  const offered = (roleId: string) => panel.roleIds.includes(roleId);
+  const opened = opens.filter(({ roleId }) => offered(roleId));
+  const above = warnings.filter((warning) => warning.code === 'roleAbove' && offered(warning.roleId));
+  const state = panel.id in panelMessageIds ? 'posted' : 'notPosted';
+  const toggle = (action: string, label: string) => ({ action, shortId, labelKey: `roles.settings.panel.${label}` });
+  return {
+    key: 'roles.settings.panel.screen',
+    params: { number: panels.indexOf(panel) + 1 },
+    lines: [
+      panel.channelId === null ? line('panel.noChannel') : line(`panel.${state}`, { channel: panel.channelId }),
+      ...panel.roleIds.map((role) => line('panel.role', { role })),
+      line(`panel.${panel.menu || panel.roleIds.length > MAX_PANEL_BUTTONS ? 'asMenu' : 'asButtons'}`),
+      line(`panel.${panel.exclusive ? 'one' : 'any'}`),
+      ...opened.slice(0, MAX_OPENS).map(({ roleId, channelId }) => line('opens', { role: roleId, channel: channelId })),
+      ...(opened.length > MAX_OPENS ? [line('moreOpens', { count: opened.length - MAX_OPENS })] : []),
+      ...above.slice(0, MAX_WARNINGS).map(warningLine),
+      line('panel.help'),
+    ],
+    selects: [
+      {
+        action: 'panel-list',
+        shortId: String(revision),
+        placeholderKey: 'roles.settings.panel.pick',
+        kind: 'string',
+        options: panels.map(({ id, roleIds: held }, at) => ({
+          value: id,
+          labelKey: 'roles.settings.panel.option',
+          params: { number: at + 1, length: held.length },
+          selected: id === panel.id,
+        })),
+      },
+      {
+        action: 'panel-roles',
+        shortId,
+        placeholderKey: 'roles.settings.panel.pickRoles',
+        min: 0,
+        max: MAX_PANEL_ROLES,
+        kind: 'role',
+        // What was deleted cannot be shown as chosen: Discord refuses the whole message.
+        selected: panel.roleIds.filter((id) => roleIds.includes(id)),
+      },
+      {
+        action: 'panel-channel',
+        shortId,
+        placeholderKey: 'roles.settings.panel.pickChannel',
+        min: 0,
+        kind: 'channel',
+        channelTypes: POSTABLE,
+        selected: panel.channelId !== null && channelIds.includes(panel.channelId) ? [panel.channelId] : [],
+      },
+    ],
+    buttons: [
+      toggle('panel-menu', panel.menu ? 'useButtons' : 'useMenu'),
+      toggle('panel-one', panel.exclusive ? 'allowSeveral' : 'allowOne'),
+      { ...toggle('panel-post', 'post'), style: 'primary' as const },
+      { ...toggle('panel-delete', 'delete'), style: 'danger' as const },
+      created,
+      back,
+    ],
+  };
+}
+
+/** What was refused is a line of the screen, not a second reply. `panelId` draws the screen of the panels. */
+async function redraw(
+  context: ComponentContext,
+  { setup }: RoleServices,
+  refusal?: MessageLine,
+  panelId?: string,
+): Promise<void> {
   const view = await setup.view(askingOf(context));
   if (!view.ok) return context.reply({ key: view.reasonKey });
-  const screen = screenOf(view);
+  const screen = panelId === undefined ? screenOf(view) : panelScreen(view, panelId);
   await context.update(refusal ? { ...screen, lines: [...(screen.lines ?? []), refusal] } : screen);
 }
 
@@ -238,18 +325,25 @@ interface Waiting {
   readonly guildId: string;
   readonly revision: number;
   readonly patch: RolesPatch;
+  readonly panelId: string | undefined;
 }
 
 function components(services: RoleServices): NonNullable<BotPart['components']> {
   const waiting = new Map<string, Waiting>();
 
   // The screen then shows what is stored; a refusal is said beside it.
-  const save = async (context: ComponentContext, revision: number, patch: RolesPatch, confirmed = false) => {
+  const save = async (
+    context: ComponentContext,
+    revision: number,
+    patch: RolesPatch,
+    confirmed = false,
+    panelId?: string,
+  ) => {
     const asking = askingOf(context);
     const outcome = await services.setup.save({ ...asking, revision, patch, confirmed });
     if (!outcome.ok && outcome.reasonKey === 'errors.confirm_role_settings') {
       const token = randomBytes(12).toString('base64url');
-      waiting.set(token, { userId: context.actor.userId, guildId: context.guildId, revision, patch });
+      waiting.set(token, { userId: context.actor.userId, guildId: context.guildId, revision, patch, panelId });
       const [oldest] = waiting.keys();
       if (waiting.size > MAX_WAITING && oldest !== undefined) waiting.delete(oldest);
       return context.update({
@@ -264,7 +358,19 @@ function components(services: RoleServices): NonNullable<BotPart['components']> 
     const refusal = outcome.ok
       ? undefined
       : { key: outcome.reasonKey, ...(outcome.params && { params: outcome.params }) };
-    await redraw(context, services, refusal);
+    await redraw(context, services, refusal, panelId);
+  };
+
+  // A change of one panel, over the panels as they were when the screen was drawn: an older one is refused.
+  const edit = async (context: ComponentContext, patch: (panel: Panel) => Panel | null) => {
+    const [panelId = '', revision] = context.shortId.split('-');
+    const view = await services.setup.view(askingOf(context));
+    if (!view.ok) return context.reply({ key: view.reasonKey });
+    const panels = view.settings.panels.flatMap((panel) => {
+      const next = panel.id === panelId ? patch(panel) : panel;
+      return next ? [next] : [];
+    });
+    await save(context, Number(revision), { panels }, false, panelId);
   };
 
   // The revision the screen was drawn from: a change made over an older one is refused.
@@ -303,9 +409,32 @@ function components(services: RoleServices): NonNullable<BotPart['components']> 
         return context.reply({ key: 'errors.stale_revision' });
       }
       waiting.delete(context.shortId);
-      await save(context, found.revision, found.patch, true);
+      await save(context, found.revision, found.patch, true, found.panelId);
     },
     back: (context) => redraw(context, services),
+    panels: (context) => redraw(context, services, undefined, ''),
+    'panel-list': (context) => redraw(context, services, undefined, context.values[0] ?? ''),
+    'panel-new': async (context) => {
+      const view = await services.setup.view(askingOf(context));
+      if (!view.ok) return context.reply({ key: view.reasonKey });
+      const { panels } = view.settings;
+      if (panels.length >= MAX_PANELS) {
+        return redraw(context, services, line('errors.panelLimit'), '');
+      }
+      const id = randomBytes(4).toString('hex');
+      const panel = { id, channelId: null, roleIds: [], menu: false, exclusive: false };
+      await save(context, Number(context.shortId), { panels: [...panels, panel] }, false, id);
+    },
+    'panel-roles': (context) => edit(context, (panel) => ({ ...panel, roleIds: [...context.values] })),
+    'panel-channel': (context) => edit(context, (panel) => ({ ...panel, channelId: context.values[0] ?? null })),
+    'panel-menu': (context) => edit(context, (panel) => ({ ...panel, menu: !panel.menu })),
+    'panel-one': (context) => edit(context, (panel) => ({ ...panel, exclusive: !panel.exclusive })),
+    'panel-delete': (context) => edit(context, () => null),
+    'panel-post': async (context) => {
+      const [panelId = ''] = context.shortId.split('-');
+      const outcome = await services.setup.post({ ...askingOf(context), panelId });
+      await redraw(context, services, outcome.ok ? undefined : { key: outcome.reasonKey }, panelId);
+    },
   };
 }
 

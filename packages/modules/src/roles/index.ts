@@ -95,6 +95,17 @@ export const rolesManifest = {
     })),
     ...(['join', 'role', 'channel', 'age'] as const).map((action) => ({ action, type: 'select' as const, ...SCREEN })),
     ...(['raid', 'post', 'confirm', 'back'] as const).map((action) => ({ action, type: 'button' as const, ...SCREEN })),
+    // The panels, on a screen of their own.
+    ...(['panel-list', 'panel-roles', 'panel-channel'] as const).map((action) => ({
+      action,
+      type: 'select' as const,
+      ...SCREEN,
+    })),
+    ...(['panels', 'panel-new', 'panel-menu', 'panel-one', 'panel-post', 'panel-delete'] as const).map((action) => ({
+      action,
+      type: 'button' as const,
+      ...SCREEN,
+    })),
   ],
   settings: {
     version: 1,
