@@ -17,6 +17,18 @@
     "!dist/tsconfig.tsbuildinfo"
   ],
   "exports": {
+    "./automod": {
+      "types": "./dist/automod/index.d.ts",
+      "default": "./dist/automod/index.js"
+    },
+    "./message-log": {
+      "types": "./dist/message-log/index.d.ts",
+      "default": "./dist/message-log/index.js"
+    },
+    "./message-log/bot": {
+      "types": "./dist/message-log/bot.d.ts",
+      "default": "./dist/message-log/bot.js"
+    },
     "./moderation": {
       "types": "./dist/moderation/index.d.ts",
       "default": "./dist/moderation/index.js"

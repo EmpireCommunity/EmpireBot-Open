@@ -85,6 +85,7 @@ export function runMigrate(database: TestDatabase, overrides: Partial<MigrateSet
     memberGraceDays: 30,
     caseRetentionDays: 365,
     caseLinkDays: 365,
+    messageLogRetentionDays: 7,
     logger: silentLogger(),
     ...overrides,
   });

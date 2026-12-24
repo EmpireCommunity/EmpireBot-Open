@@ -7,6 +7,7 @@ import {
   runMigrations,
   setCaseRetention,
   setMemberGraceDays,
+  setMessageLogRetention,
   withOwnerSession,
 } from '@empirecommunity/bot-db';
 import { PgBoss } from 'pg-boss';
@@ -97,6 +98,7 @@ export interface MigrateSettings {
   readonly memberGraceDays: number;
   readonly caseRetentionDays: number;
   readonly caseLinkDays: number;
+  readonly messageLogRetentionDays: number;
   readonly logger: Logger;
 }
 
@@ -106,11 +108,13 @@ export async function migrate(settings: MigrateSettings): Promise<void> {
   // Before anything is changed: an invalid manifest stops the step.
   const queues = collectQueues(manifests);
   const onError = (error: Error) => logger.error('database.error', { error: errorSummary(error) });
+  const { messageLogRetentionDays } = settings;
   await withOwnerSession(connection, onError, async ({ client, pool }) => {
     const applied = await runMigrations(client, series);
     for (const { series: name, number } of applied) logger.info('migration.applied', { series: name, number });
     await setMemberGraceDays(client, memberGraceDays);
     await setCaseRetention(client, { retentionDays: caseRetentionDays, linkDays: caseLinkDays });
+    await setMessageLogRetention(client, messageLogRetentionDays);
     await provisionQueues(pool, queues, logger);
     await grantJobsRights(client);
     logger.info('migrate.done', { applied: applied.length, queues: queues.length });

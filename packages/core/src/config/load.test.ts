@@ -63,6 +63,7 @@ describe('configuration', () => {
       'database',
       'logLevel',
       'memberGraceDays',
+      'messageLogRetentionDays',
     ]);
   });
 
@@ -220,6 +221,22 @@ describe('configuration', () => {
     const refused = failure(() => loadBotConfig({ ...bot, MESSAGE_CONTENT_INTENT: 'yes' }));
 
     expect(keys(refused)).toEqual(['MESSAGE_CONTENT_INTENT']);
+  });
+
+  it.each([
+    [undefined, 7],
+    ['1', 1],
+    ['30', 30],
+  ])('reads how long messages are kept: %s', (value, days) => {
+    const loaded = loadMigrateConfig({ ...database, MESSAGE_LOG_RETENTION_DAYS: value });
+
+    expect(loaded.messageLogRetentionDays).toBe(days);
+  });
+
+  it.each(['0', '31', '7d', '-1'])('refuses a message retention of %s days', (value) => {
+    const refused = failure(() => loadMigrateConfig({ ...database, MESSAGE_LOG_RETENTION_DAYS: value }));
+
+    expect(keys(refused)).toEqual(['MESSAGE_LOG_RETENTION_DAYS']);
   });
 
   it.each(['0', '-1', '45d', '3651'])('refuses a tombstone retention of %s days', (value) => {

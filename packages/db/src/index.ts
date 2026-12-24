@@ -69,7 +69,17 @@ export type { OwnerSession } from './migrate.js';
 export { createMirrorStore, markMirrorStale } from './mirror.js';
 export { MigrationError, planMigrations, readSeries } from './plan.js';
 export type { AppliedMigration, Migration, MigrationSeries, SeriesFiles } from './plan.js';
-export { setCaseRetention, setMemberGraceDays } from './retention.js';
+export { loadMessageLogRetentionDays, setCaseRetention, setMemberGraceDays, setMessageLogRetention } from './retention.js';
+export { eraseFromAutomodState, eraseServerAutomodState, exportAutomodState } from './automod-data.js';
+export {
+  eraseFromMessageLog,
+  eraseServerMessageLog,
+  exportMessageLog,
+  MAX_VERSIONS,
+  PURGE_MESSAGES,
+  purgeMessageLog,
+  writeMessageLog,
+} from './message-log.js';
 export { personFilter } from './person.js';
 export type { PersonFilter } from './person.js';
 export {
