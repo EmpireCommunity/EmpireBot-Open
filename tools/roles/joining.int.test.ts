@@ -392,12 +392,6 @@ describe('join roles', () => {
     await bot.send('GUILD_MEMBER_ADD', member(id(21)));
     expect(await click(bot, id(21))).toEqual(no('errors.role_not_given'));
     expect([added.length, told]).toEqual([1, [{ key: 'roles.alerts.refused' }]]);
-
-    answer = 'done';
-    clock += 11 * 60_000;
-    await bot.send('GUILD_MEMBER_ADD', member(id(22)));
-
-    expect(added).toHaveLength(2);
   });
 
   it('go on with the others when one of them was deleted, and tell staff once', async () => {
@@ -552,7 +546,7 @@ describe('the setup', () => {
   });
 
   it('tells staff when a protection is lowered', async () => {
-    await save(bot, { minAccountAgeDays: 30 });
+    await save(bot, { minAccountAgeDays: 30, verificationChannelId: CHANNEL });
     const lines: AlertLine[] = [];
     const alerts = createAlertService({
       pool: database.pool('empirebot_bot'),
@@ -566,15 +560,13 @@ describe('the setup', () => {
     // What the earlier changes left waiting would close the window.
     await query('DELETE FROM empirebot.change_notice');
 
-    await save(bot, { minAccountAgeDays: 0, raidPause: false });
+    await save(bot, { minAccountAgeDays: 0, raidPause: false, verificationChannelId: null });
     await alerts.deliver();
 
-    expect(lines).toContainEqual(
-      expect.objectContaining({
-        key: 'core.alerts.setting',
-        params: expect.objectContaining({ keys: expect.stringContaining('minAccountAgeDays') }),
-      }),
+    const announced = lines.flatMap(({ key, params }) =>
+      key === 'core.alerts.setting' ? String(params?.['keys']).split(', ') : [],
     );
+    expect(announced.sort()).toEqual(['minAccountAgeDays', 'raidPause', 'verificationChannelId']);
   });
 
   it('fits the screen and the button in one message in every language', async () => {

@@ -170,7 +170,7 @@ these texts, the verification message or a panel, must hold `ViewChannel` and `S
 |---|---|
 | Role work on join | a queue per server of 1,000 (5,000 in all), one at a time per server; the library waits on rate limits |
 | A full queue | dropped and **counted**; staff are told how many got no join role, at most once in 10 minutes |
-| A role call Discord refuses | none in that server for 10 minutes; staff are told once |
+| A role call Discord refuses | none in that server for 10 minutes; staff are told once; who waits for a join role keeps waiting |
 | Welcome and farewell | at most one message per channel every 10 s, naming up to 10 and counting the rest |
 | Clicks | one change at a time per member |
 

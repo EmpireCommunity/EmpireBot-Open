@@ -181,7 +181,10 @@ export function createRoleService(options: RoleServiceOptions): RoleService {
       if ((await options.pending(person)) !== false) return unverified('pending');
       const actor = { kind: 'system', origin: 'roles.join' } as const;
       const request = { guildId, actor, capability: CAPABILITY, target: { roleId, userId } };
-      return add(person, roleId, request, 'on join');
+      const outcome = await add(person, roleId, request, 'on join');
+      // After a refused call the member waits, as one who cannot be judged, instead of going without the role.
+      const stopped = !outcome.ok && now() < (refusedUntil.get(guildId) ?? 0);
+      return stopped && outcome.reasonKey === 'errors.role_not_given' ? refuse('permissions_unavailable') : outcome;
     },
 
     async verify(request) {
