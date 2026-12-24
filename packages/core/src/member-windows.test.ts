@@ -1,10 +1,11 @@
-import { describe, expect, it } from 'vitest';
+import { afterEach, describe, expect, it, vi } from 'vitest';
 
 import { createMemberWindows, MEMBER_WINDOW_LIMITS } from './member-windows.js';
 
 const small = { entriesPerMember: 3, members: 5, membersPerServer: 3 };
 
 describe('member windows', () => {
+  afterEach(() => void vi.useRealTimers());
   it('keeps the latest entries of a member', () => {
     const windows = createMemberWindows<number>(60_000, small);
     for (const entry of [1, 2, 3]) windows.add('a', 'u', entry);
@@ -58,6 +59,30 @@ describe('member windows', () => {
     // The idle one left its place: two more members fit a server of three.
     for (const user of ['u1', 'u2']) windows.add('a', user, 1);
     expect(windows.add('a', 'busy', 5)).toEqual([3, 4, 5]);
+    windows.stop();
+  });
+
+  it('forgets an idle member within a window and a quarter, with nothing else happening', () => {
+    vi.useFakeTimers();
+    const windows = createMemberWindows<number>(1000, small);
+    vi.advanceTimersByTime(10);
+    windows.add('a', 'idle', 1);
+
+    vi.advanceTimersByTime(1250);
+
+    expect(windows.size).toBe(0);
+    windows.stop();
+  });
+
+  it('does not count an old entry again when the clock of the machine is set back', () => {
+    vi.useFakeTimers();
+    const windows = createMemberWindows<number>(1000, small);
+    windows.add('a', 'u', 1);
+
+    vi.setSystemTime(Date.now() - 3_600_000);
+    vi.advanceTimersByTime(1500);
+
+    expect(windows.add('a', 'u', 2)).toEqual([2]);
     windows.stop();
   });
 });

@@ -1,7 +1,8 @@
 /**
  * What a rule counts per member, in memory and bounded (docs/contracts/messages.md, "Under a flood"). One server takes
  * only its share, so that a large one does not empty the others; the least recently seen member is forgotten and starts
- * from zero. Nothing is kept longer than the window of the rule.
+ * from zero. Nothing older than the window of the rule is counted, and an idle member is gone within a window and a
+ * quarter.
  */
 
 export interface MemberWindowLimits {
@@ -17,6 +18,8 @@ export const MEMBER_WINDOW_LIMITS: MemberWindowLimits = {
 };
 
 export interface MemberWindows<T> {
+  /** How many members are held. */
+  readonly size: number;
   /** Adds an entry and returns what is kept of the member, the oldest first. */
   add(guildId: string, userId: string, entry: T): readonly T[];
   stop(): void;
@@ -26,7 +29,8 @@ export interface MemberWindows<T> {
 export function createMemberWindows<T>(
   keepMs: number,
   limits: MemberWindowLimits = MEMBER_WINDOW_LIMITS,
-  now: () => number = Date.now,
+  // Not the wall clock: one set back would keep old entries and count them as new.
+  now: () => number = () => performance.now(),
 ): MemberWindows<T> {
   // Both keep the least recently seen first.
   const members = new Map<string, { readonly guildId: string; readonly entries: { at: number; entry: T }[] }>();
@@ -48,7 +52,7 @@ export function createMemberWindows<T>(
       forget(key);
     }
   };
-  const timer = setInterval(sweep, keepMs).unref();
+  const timer = setInterval(sweep, keepMs / 4).unref();
 
   const makeRoom = (guildId: string) => {
     const server = servers.get(guildId);
@@ -59,6 +63,9 @@ export function createMemberWindows<T>(
   };
 
   return {
+    get size() {
+      return members.size;
+    },
     add(guildId, userId, entry) {
       sweep();
       const at = now();
