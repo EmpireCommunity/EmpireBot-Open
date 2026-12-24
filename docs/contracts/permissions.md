@@ -214,12 +214,13 @@ channels the bot cannot view, so those cannot be checked: the setup diagnostics 
 A sensitive capability, used by an actor of kind `member` or `panel` (**the server owner included**), also needs that
 person to have **signed in with Discord on the web, with two-factor enabled, within the last 30 days** (OD-35).
 
-- The record is `staff_verification` ([data.md](data.md)), written by `web` from the `mfa_enabled` value of the Discord
+- The record is `staff_verification` ([data.md](data.md)), dated by the database and written by `web` from the
+  `mfa_enabled` value of the Discord
   login ([the verification page](panel.md#first-version-the-verification-page), later also the panel login). A login
   that returns no two-factor removes it.
 - A record counts when it is at most 30 days old and dated **at most 5 minutes ahead** of the clock of the process that
   checks, because the clock that dated it may differ. One dated further ahead is refused, so that a future date never
-  keeps a verification alive. `web` dates the record with the time of the login.
+  keeps a verification alive.
 - Anyone who holds `core.panel.access` or any sensitive capability can log in for this. Without panel access the login
   records the verification and opens no session.
 - Checked at execution time, also by the executor of [action requests](jobs.md). Without it: deny with

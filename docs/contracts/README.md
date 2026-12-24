@@ -43,7 +43,7 @@ the same day. It stays **proposed** until the maintainers approve it; the code i
 |---|---|---|
 | One page records the two-factor login, with no session; the panel's login, session and API wait | panel, permissions | `web`; nothing published yet |
 | The login flow is kept in a cookie and derived values, not in `oauth_flow` | panel | no table and no purge job until the panel |
-| `web` loses the writes it does not use until the panel is built | runtime | new migration; the role tests change with it |
+| `web` loses the reads and writes it does not use until the panel is built; the database dates `staff_verification` | runtime, panel, permissions | new migration; the role tests change with it |
 | New `web` configuration keys; `bot` reads `PUBLIC_URL`; `createWebApp` takes its ports | panel, runtime, packages | `.env.example`, Compose file, apps |
 
 ## Requirements already fixed for later contracts

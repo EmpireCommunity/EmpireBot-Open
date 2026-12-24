@@ -93,10 +93,15 @@ Created by whoever operates the database (a Compose init script when self-hostin
 - A downstream process gets its own role with the same rules (`empirebot_<host>`).
 
 **Until the panel is built (proposed),** `web` serves only the
-[verification page](panel.md#first-version-the-verification-page), so a migration takes back every write it does not
-use: on settings, module switches, grants, command rules, `permission_revision` and `audit_event`. It keeps its reads and
-`SELECT`, `INSERT`, `UPDATE` and `DELETE` on `staff_verification`. The table below is what the panel needs; its
-migration grants those writes again.
+[verification page](panel.md#first-version-the-verification-page), so a migration takes back every right it does not
+use. It keeps:
+
+- `SELECT` on `guild`, `guild_role`, `member`, `member_role`, `guild_sync`, `permission_grant` and `staff_verification`,
+  and on `guild_module` only if the eligibility check reads it;
+- on `staff_verification`, `INSERT` on the user id column only and `DELETE`, no `UPDATE`: the database dates the record.
+
+The audit log, settings, command rules and every other table are closed to it, reads included. The table below is what
+the panel needs; its migration grants those rights again.
 
 | Table group ([data.md](data.md)) | `bot` | `web` |
 |---|---|---|

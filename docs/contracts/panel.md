@@ -24,6 +24,7 @@ Discord facts, checked 2026-12-24 (`discord-dev` plugin and the pages named):
 |---|---|
 | Scope `identify` returns the user `id` and `mfa_enabled` (whether the account has two-factor on) | [User object](https://docs.discord.com/developers/resources/user#user-object) |
 | `state` binds the request to the browser; the response carries `iss` = `https://discord.com` | [State and security](https://docs.discord.com/developers/topics/oauth2#state-and-security), [issuer identification](https://docs.discord.com/developers/topics/oauth2#issuer-identification) |
+| A code works once: the OAuth standard, not stated by Discord, so the page does not depend on it | [RFC 6749, 4.1.2](https://www.rfc-editor.org/rfc/rfc6749#section-4.1.2) |
 | PKCE: only `S256`; a verifier of 43 to 128 characters, sent again at the exchange | [PKCE](https://docs.discord.com/developers/topics/oauth2#authorization-code-grant-pkce) |
 | Token and revocation requests are form encoded only; revoking a token ends the whole authorization | [OAuth2](https://docs.discord.com/developers/topics/oauth2#authorization-code-grant) |
 | 401, 403 and 429 answers count towards a temporary block of the address, shared with anything else behind it | [Invalid request limit](https://docs.discord.com/developers/topics/rate-limits#invalid-request-limit-aka-cloudflare-bans) |
@@ -34,7 +35,8 @@ typed in that browser session, so a browser already signed in to Discord passes 
 ### Routes
 
 All `GET`, below the path of `PUBLIC_URL`. Any other path or method is 404; `HEAD` is not answered, so that nothing but a
-real visit consumes a callback. Request bodies are refused and each query value is at most 512 characters.
+real visit consumes a callback. Request bodies are refused and each query value is at most 512 characters. A repeated
+query parameter or flow cookie is invalid.
 
 | Route | Does |
 |---|---|
@@ -47,8 +49,9 @@ real visit consumes a callback. Request bodies are refused and each query value 
 **Start** (`/auth/login`), with no database write:
 
 1. Build the flow value `v1.<expiry>.<nonce>`: expiry 10 minutes ahead, nonce 32 random bytes.
-2. Derive, with HMAC-SHA-256 under the session key and a distinct label each, `state` and the PKCE `code_verifier` from
-   the flow value (both base64url). The verifier never leaves the server.
+2. Derive, with HMAC-SHA-256 under the session key, `state` (label `empirebot/verify/state/v1`) and the PKCE
+   `code_verifier` (label `empirebot/verify/pkce/v1`) from the flow value, both base64url. The verifier goes only to
+   Discord, at the exchange. Nothing else may use these labels, the panel included.
 3. Set the flow cookie to the flow value and redirect to `https://discord.com/oauth2/authorize` with
    `response_type=code`, `client_id`, `scope=identify`, `redirect_uri`, `state`, `code_challenge`,
    `code_challenge_method=S256` and `prompt=consent`.
@@ -57,20 +60,25 @@ real visit consumes a callback. Request bodies are refused and each query value 
 
 1. With `error`: say it was cancelled. Nothing else happens.
 2. The flow cookie is present, well formed and not expired, and `state` equals the one derived from it (constant time).
-   Then `iss` = `https://discord.com` and `code` is present. Otherwise: invalid or expired, **no call to Discord**.
+   Then `iss` = `https://discord.com` and `code` is present. **A flow is used once**: its nonce is remembered in memory
+   until the flow expires, before the exchange. Otherwise: invalid or expired, **no call to Discord**.
 3. Exchange the code at `https://discord.com/api/v10/oauth2/token`: form encoded, client secret by HTTP Basic,
    `grant_type=authorization_code`, `code`, `redirect_uri`, `code_verifier`. The answer must be a `Bearer` token whose
    `scope` holds `identify`.
-4. `GET /users/@me` with that token. Only `id` and `mfa_enabled` are read.
+4. `GET /users/@me` with that token. Only `id` and `mfa_enabled` are read. The body is at most 64 KiB and must hold a
+   valid snowflake `id`; `mfa_enabled` is a boolean or absent. Anything else is a Discord failure: nothing is written or
+   deleted.
 5. `mfa_enabled` not `true` (absent included): **delete** the person's `staff_verification`, whatever their roles or the
    state of the mirror, and stop.
-6. [Eligibility](#eligibility). Eligible: insert or replace `staff_verification` with the time of this login.
+6. [Eligibility](#eligibility). Eligible: record the login in `staff_verification`, dated by the database
+   ([lifetimes](#cookie-and-lifetimes)).
 7. After a successful exchange, on every path, failures included: revoke the token
    (`/oauth2/token/revoke`, form encoded, same client authentication). No access or refresh token is stored. A failed
-   revocation is tried once more, logged, and does not change the answer.
+   revocation is tried once more, logged, and does not change the answer. Revocation is exempt from the pause after a 429
+   ([limits](#limits)), and continues if the browser disconnects or the process is stopping.
 
-Calls to Discord go to fixed URLs, follow no redirect and time out after 10 seconds. The exchange is never retried: a
-code works once. A second callback with the same code is refused by Discord and shows "invalid or expired".
+Calls to Discord go to fixed URLs, follow no redirect and time out after 10 seconds. The exchange is never retried. A
+second callback of the same flow, at the same time included, shows "invalid or expired".
 
 ### Eligibility
 
@@ -96,8 +104,9 @@ says which one counted. The record gives nothing by itself: the bot still checks
 | `staff_verification` | counts for 30 days ([two-factor](permissions.md#recent-two-factor-verification)); purged after that; removed by a login without two-factor and by "my data" erase |
 
 Stored: the Discord user id and the time, one row per person. Written by `web` only (callback, steps 5 and 6), only for
-the id Discord returned in that request, never for an id from the address, a cookie or a form. `bot` reads it and
-deletes it (erase, purge). No `audit_event`: the record is per person, not per server; the log line below is the trail.
+the id Discord returned in that request, never for an id from the address, a cookie or a form. **The database dates the
+record**: the time is `DEFAULT now()`, `web` has `INSERT` on the user id column only and no `UPDATE`, and a renewal is a
+`DELETE` and an `INSERT` in one transaction. `bot` reads it and deletes it (erase, purge). No `audit_event`: the record is per person, not per server; the log line below is the trail.
 
 The database role of `web` needs no other write until the panel exists ([runtime](runtime.md#database-roles)).
 
@@ -131,22 +140,28 @@ No CORS header.
 ### Limits
 
 Kept in memory (one instance; a restart forgets them). A client is its [address](#session), IPv6 by /64; at most 10,000
-are remembered, the oldest dropped first. Over a limit: 429 with `Retry-After`.
+are remembered, the oldest dropped first. IPv4-mapped addresses are converted to IPv4 before limits and proxy matching.
+Over a limit: 429 with `Retry-After`.
 
 | Limit | Value |
 |---|---|
 | `/auth/login` and `/auth/callback` together, per client | 10 in 5 minutes |
 | `/` and assets, per client | 60 in 1 minute |
-| Code exchanges, all clients together | 30 in 1 minute, counted after step 2 of the callback |
-| After a 429 from Discord | no call to Discord until its `Retry-After` has passed |
+| Code exchanges, counted after step 2 of the callback | 5 in 5 minutes per client, 20 in 5 minutes per IPv6 /48, 300 in 1 minute in total, at most 20 at once |
+| After a 429 from Discord | no call to Discord, revocation excepted, until its `Retry-After` has passed; 60 s when that is missing or invalid |
+| Connections | headers at most 16 KiB, received within 10 s; a request ends after 60 s; a maximum of open connections |
 
-Behind a proxy that is not listed as trusted, every visitor shares one address and so one limit.
+Behind a proxy that is not listed as trusted, every visitor shares one address and so one limit. A host reachable from the
+whole internet should turn the [edge access check](#optional-edge-access-check-cloudflare-access) on: the limits slow an
+attack with many addresses, they do not stop it.
 
 ### Logs
 
 Event types and opaque ids only: `verify.recorded` and `verify.removed` (user id), `verify.refused` (user id, cause code),
 `verify.invalid_flow` (cause code), `verify.discord_error` (step, status), `verify.revoke_failed` (status),
-`verify.rate_limited` (a count, at most once a minute), `security.access_denied`. Never an address (the request's or the
+`verify.rate_limited` (a count, at most once a minute), `verify.failed` (step; database errors), `security.access_denied`.
+The request log of the framework is off, because it prints the callback address; the reverse proxy should not log query
+strings either. Never an address (the request's or the
 client's), a code, `state`, verifier, cookie, token or secret.
 
 ### Configuration
@@ -160,8 +175,8 @@ Read by the config module, with the [rules for configuration](runtime.md#configu
 | `DISCORD_CLIENT_SECRET[_FILE]` | required |
 | `SESSION_KEY[_FILE]` | required; derives the flow values. Changing it only ends logins in progress |
 | `WEB_HOST`, `WEB_PORT` | listener; `127.0.0.1` and `8080` by default. A container sets `WEB_HOST` |
-| `TRUSTED_PROXIES`, `CLIENT_ADDRESS_HEADER` | both or neither: addresses or CIDR ranges, and the one header read from them. With a list in the header, the right-most address that is not a trusted proxy |
-| `ACCESS_TEAM_DOMAIN`, `ACCESS_AUDIENCE` | both or neither: turns the edge access check on |
+| `TRUSTED_PROXIES`, `CLIENT_ADDRESS_HEADER` | both or neither: addresses or CIDR ranges, and the one header read from them. With a list in the header, the right-most address that is not a trusted proxy. Missing, repeated or invalid from a trusted proxy: the connection address |
+| `ACCESS_TEAM_DOMAIN`, `ACCESS_AUDIENCE` | both or neither: turns the edge access check on. Only RS256; keys only from `https://<team domain>/cdn-cgi/access/certs`, 5 s timeout, at most one refetch in 30 s for unknown key ids; no usable key: 403 |
 
 `bot` also reads `PUBLIC_URL`, optional: when set, the `two_factor_required` refusal includes it.
 
@@ -188,7 +203,13 @@ variable changes where those calls go.
 - Eligibility: owner, grant, deny over grant, `Manage Server`, no role, a member who left, a server left, stale mirror.
 - Token revoked on refusal and on a database failure.
 - Edge check, forged forwarded address, each limit at its boundary (clock injected), headers on errors too.
-- `web` is refused writes on grants, command rules, settings, modules, the revision and the audit log.
+- `web`, on a real PostgreSQL, is refused writes on grants, command rules, settings, modules, the revision and the audit log,
+  the reads it does not use, and setting the time of a record; a renewal works, and a failed one keeps the old record.
+- One flow used twice, or by two callbacks at once: one exchange. One flow's code in another flow, a repeated parameter or
+  cookie: refused.
+- Junk codes from one client, or from many /64s of one /48, stop at their caps while another client still completes.
+- Malformed, oversized or redirecting answers of Discord, and timeouts: no write and no delete. The token is revoked after a
+  disconnect, during a 429 pause and after a database failure.
 
 ## Optional edge access check (Cloudflare Access)
 
