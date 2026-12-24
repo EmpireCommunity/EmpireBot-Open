@@ -12,7 +12,7 @@ import {
 } from '@empirecommunity/bot-core';
 import { createJobs } from '@empirecommunity/bot-core/queues';
 import { createMirrorStore, pingDatabase } from '@empirecommunity/bot-db';
-import { createModerationService } from '@empirecommunity/bot-domain';
+import { createMessageLogService, createModerationService } from '@empirecommunity/bot-domain';
 import { type BotApp, createBotApp } from '@empirecommunity/bot-gateway';
 import { createTranslator, readCatalogs } from '@empirecommunity/bot-i18n';
 
@@ -22,6 +22,8 @@ import { recoverOnceConnected, startModerationJobs } from './moderation-jobs.js'
 import { deferredModerationPort } from './moderation-port.js';
 import { catalogTrees, installedManifests, installedModules } from './modules.js';
 import { withPanelAddress } from './panel-address.js';
+
+const NOTICE_LIMIT_MS = 10_000;
 
 guardProcess('bot');
 await runProcess('bot', async () => {
@@ -46,7 +48,11 @@ await runProcess('bot', async () => {
     logger,
   });
   try {
-    const { data, ...composed } = composeBot({
+    const connectedApp = () => {
+      if (!app) throw new Error('the bot has not started');
+      return app;
+    };
+    const { data, configuration, ...composed } = composeBot({
       pool,
       authorizer,
       manifests,
@@ -73,8 +79,22 @@ await runProcess('bot', async () => {
       limit: config.punishments,
       logger,
     });
+    const messageLog = createMessageLogService({
+      pool,
+      authorize: authorizer.authorize,
+      configuration,
+      alerts: composed.alerts,
+      view: {
+        view: async (guildId, signal) => connectedApp().view.view(guildId, signal),
+        threadExists: async (guildId, threadId, signal) => connectedApp().view.threadExists(guildId, threadId, signal),
+      },
+      post: async (guildId, channelId, lines) =>
+        connectedApp().sendAlert(guildId, { channelId }, lines, AbortSignal.timeout(NOTICE_LIMIT_MS)),
+      messageContent: config.messageContent,
+      logger,
+    });
     app = createBotApp({
-      modules: installedModules(moderation),
+      modules: installedModules(moderation, messageLog),
       translator: withPanelAddress(
         createTranslator(readCatalogs(catalogTrees), (key) => logger.warn('i18n.missing', { key })),
         config.publicUrl,
@@ -104,6 +124,7 @@ await runProcess('bot', async () => {
       logger.info('process.stopping');
     } finally {
       giveUpRecovery();
+      messageLog.stop();
       await connected.stop();
       await health.close();
     }
