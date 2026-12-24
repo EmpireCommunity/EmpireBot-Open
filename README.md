@@ -10,8 +10,10 @@ Licensed under GPL-3.0.
 
 **Early development: there are few features yet.** `migrate` prepares the database, and `bot` and `web` start, connect to
 it and answer a health check. `bot` connects to Discord and has `/bot` (the member's preferences and the server's
-modules, language, permissions, alerts and blocks) and a sample command, whose module is off in a server until staff
-switch it on. Members export and delete their own data with `/bot data`. The commands that change permissions or block members ask for a recent two-factor confirmation, which
+modules, language, permissions, alerts and blocks) and a first moderation module (ban, kick, mute, warn, their undo and
+a member's history), which is off in a server until staff switch it on with `/bot modules` and grant its capabilities
+with `/bot permissions`. Its commands need the bot to have Ban Members, Kick Members and Moderate Members, and a role
+above the members it acts on. Members export and delete their own data with `/bot data`. The commands that change permissions or block members ask for a recent two-factor confirmation, which
 `web` records: staff sign in with Discord on [its one page](#two-factor-verification-page). It needs the Server Members Intent turned on, and its commands are registered by a
 separate step ([gateway](packages/gateway/README.md)). The web process serves no panel yet. The phase 0 contracts were
 approved by the maintainers on 2026-12-08. The development plan and roadmap are in [docs/plan.md](docs/plan.md).

@@ -13,6 +13,8 @@ Discord gateway, interaction router and command deploy.
   allowed role or channel; `sendAlert` posts one message that mentions nobody.
 - A blocked member gets no reply and a module that is off refuses; only the core's member data commands
   pass both. A module is off in a server until staff switch it on.
+- `BotApp.moderation`: what the moderation service asks of Discord (ban, kick, timeout, their reads and the direct
+  message), with a signal that stops a call that was not sent yet.
 - `deployCommands`: registers the commands of the installed modules. A dry run unless told to apply, and never run by
   the bot itself.
 
@@ -23,8 +25,8 @@ docker compose run --rm --no-deps bot node apps/bot/dist/deploy.js --guild <serv
 ```
 
 `--global` registers for every server instead. The overwrite removes whatever is not in the list, so read the dry run.
-The shipped `bot` refuses `--global` while the sample module is installed. Do not register the sample module globally
-from a host of your own either: it is for development.
+The `bot` app refuses `--global` while the command of the sample module is installed, which the shipped one does not do.
+Do not register the sample module globally from a host of your own either: it is for development.
 
 A host of `createBotApp` ends its process when `fatal` rejects, and runs under a supervisor that waits longer after each
 failure: the library may go on trying a failed first connection until the process ends.
