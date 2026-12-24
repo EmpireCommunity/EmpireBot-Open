@@ -84,7 +84,7 @@ describe('a join that fails', () => {
       alerts: { tell: async () => true },
     });
 
-  it('is logged and tried again, ahead of the next', async () => {
+  it('is logged and tried again', async () => {
     vi.useFakeTimers();
     const failures: string[] = [];
     let calls = 0;
@@ -263,6 +263,60 @@ describe('the join queue', () => {
 
     expect(given).toBe(expected);
     expect(told.filter(({ key }) => key === 'roles.alerts.dropped').map(({ params }) => params)).toEqual(dropped);
+    await queue.stop();
+  });
+
+  it('puts a member whose read fails behind the others, so that they are tried', async () => {
+    vi.useFakeTimers();
+    const tried: string[] = [];
+    const queue = createJoinQueue({
+      logger,
+      configuration: settings(false),
+      roles: {
+        join: async ({ userId }) => {
+          tried.push(userId);
+          if (userId === guild(1000)) throw new Error('down');
+          return { ok: true };
+        },
+      },
+      alerts: { tell: async () => true },
+    });
+
+    await queue.arrived(guild(1), arrivals(2));
+    await vi.advanceTimersByTimeAsync(UNAVAILABLE_RETRY_MS);
+    await queue.idle();
+
+    expect(tried).toEqual([guild(1000), guild(1001), guild(1000)]);
+    await queue.stop();
+  });
+
+  it('goes on after a wait with the roles not yet given, so that one taken off meanwhile stays off', async () => {
+    vi.useFakeTimers();
+    let fresh = false;
+    const tried: string[] = [];
+    const queue = createJoinQueue({
+      logger,
+      configuration: {
+        isModuleEnabled: async () => true,
+        readSettings: async () => ({ revision: 1, value: { joinRoleIds: [guild(5), guild(6)], raidPause: false } }),
+      },
+      roles: {
+        join: async (_, roleId) => {
+          tried.push(roleId);
+          if (roleId === guild(6) && !fresh) return { ok: false, reasonKey: 'errors.permissions_unavailable' };
+          return { ok: true };
+        },
+      },
+      alerts: { tell: async () => true },
+    });
+
+    await queue.arrived(guild(1), arrivals(1));
+    await queue.idle();
+    fresh = true;
+    await vi.advanceTimersByTimeAsync(UNAVAILABLE_RETRY_MS);
+    await queue.idle();
+
+    expect(tried).toEqual([guild(5), guild(6), guild(6)]);
     await queue.stop();
   });
 
