@@ -10,7 +10,13 @@ import {
   STAFF_PERMISSIONS,
   VIEW_AND_SPEAK_PERMISSIONS,
 } from '@empirecommunity/bot-core';
-import { areRuleBansStopped, loadAlertDestination, loadServerRoles, type Pool } from '@empirecommunity/bot-db';
+import {
+  areRuleBansStopped,
+  loadAlertDestination,
+  loadHiddenChannelIds,
+  loadServerRoles,
+  type Pool,
+} from '@empirecommunity/bot-db';
 
 import type { ModerationService } from '../moderation/service.js';
 import { type BaitFacts, baitProblem } from './bait.js';
@@ -41,6 +47,8 @@ export interface AutomodView {
   /** Roles no rule acts on because they are staff roles. */
   readonly staffRoleIds: readonly string[];
   readonly hiddenChannelIds: readonly string[];
+  /** The bait channel while a channel select can show it: a text channel the server has. */
+  readonly baitShown: string | null;
   readonly missingPermissions: readonly string[];
   readonly moderationOn: boolean;
   readonly messageContent: boolean;
@@ -117,13 +125,23 @@ export function createAutomodSetup(options: AutomodSetupOptions): AutomodSetup {
   }
 
   /** Why the channel cannot be the bait, or null. */
-  async function baitRefusal(guildId: string, channelId: string, settings: AutomodSettings): Promise<string | null> {
+  async function baitRefusal(
+    guildId: string,
+    channelId: string,
+    settings: AutomodSettings,
+    // Asked the first time only: the screen asks for a notice in the channel before the yes.
+    quietDay: boolean,
+  ): Promise<string | null> {
     const facts = await options.channelFacts(guildId, channelId);
     if (!facts) return 'not_text';
     const exempt = settings.exemptChannelIds;
     if (facts.categoryId !== null && exempt.includes(facts.categoryId)) return 'exempt';
     const alerts = await loadAlertDestination(pool, guildId);
-    const context = { alertChannelId: alerts?.channelId ?? null, exemptChannelIds: exempt, now: now() };
+    const context = {
+      alertChannelId: alerts?.channelId ?? null,
+      exemptChannelIds: exempt,
+      ...(quietDay && { now: now() }),
+    };
     return baitProblem(channelId, facts, context);
   }
 
@@ -139,6 +157,16 @@ export function createAutomodSetup(options: AutomodSetupOptions): AutomodSetup {
       const channels = await options.channels(guildId, AbortSignal.timeout(CALL_MS));
       const permissions = effectivePermissions(roles, guildId, server.botRoleIds);
       const bot = { guildId, userId: botId, roleIds: server.botRoleIds, permissions };
+      const bait = current.value.bait.channelId;
+      const shown = bait !== null && (await options.channelFacts(guildId, bait))?.type === 0 ? bait : null;
+      // Discord hides some channels whole, and then only the mirror knows.
+      const unseen = channels.filter(
+        ({ overwrites }) => (channelPermissions(bot, overwrites) & VIEW_AND_SPEAK_PERMISSIONS.ViewChannel) === 0n,
+      );
+      const hidden = new Set([
+        ...(await loadHiddenChannelIds(pool, guildId)),
+        ...unseen.map(({ channelId }) => channelId),
+      ]);
       return {
         ok: true,
         revision: current.revision,
@@ -149,11 +177,8 @@ export function createAutomodSetup(options: AutomodSetupOptions): AutomodSetup {
           .filter((role) => role.granted || (BigInt(role.permissions) & STAFF_PERMISSIONS) !== 0n)
           .filter(({ roleId, managed }) => !managed && roleId !== guildId)
           .map(({ roleId }) => roleId),
-        hiddenChannelIds: channels
-          .filter(
-            ({ overwrites }) => (channelPermissions(bot, overwrites) & VIEW_AND_SPEAK_PERMISSIONS.ViewChannel) === 0n,
-          )
-          .map(({ channelId }) => channelId),
+        hiddenChannelIds: [...hidden],
+        baitShown: shown,
         missingPermissions: options.missingPermissions(guildId),
         moderationOn: await configuration.isModuleEnabled({ guildId, moduleId: 'moderation' }),
         messageContent: options.messageContent,
@@ -184,7 +209,7 @@ export function createAutomodSetup(options: AutomodSetupOptions): AutomodSetup {
       if (channelId !== null && (moved || patch.exemptChannelIds)) {
         // The quiet day is asked of a channel being chosen only.
         const problem = moved
-          ? await baitRefusal(guildId, channelId, value)
+          ? await baitRefusal(guildId, channelId, value, !confirmed)
           : value.exemptChannelIds.includes(channelId)
             ? 'exempt'
             : null;

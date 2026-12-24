@@ -40,6 +40,8 @@ export const DELETE_LIMITS = { total: 20, perServer: 4 };
 const BAN_DELETE_SECONDS = 86_400;
 const DELETE_CALL_MS = 10_000;
 const BULK_MAX = 100;
+/** After this a batch of follow-ups is no longer added to: its action may have found no room in the queue. */
+const BATCH_MS = 10_000;
 const MAX_TRIGGERED = 20_000;
 
 export const ORIGINS = { bait: 'automod.bait', flood: 'automod.flood', repeated: 'automod.repeated' } as const;
@@ -125,6 +127,7 @@ export function createAutomodStage(deps: AutomodDependencies) {
   /** Members who triggered a rule: until when what they post is only deleted, once it is known they are acted on. */
   const triggered = new Map<string, { readonly until: number; readonly decided: Promise<Verdict | null> }>();
   const refused = new Map<string, number>();
+  const batches = new Map<string, { readonly since: number; readonly messages: Seen[] }>();
   const told = new Map<string, number>();
   const take = createDeleteBudget(now, sleep);
 
@@ -225,6 +228,24 @@ export function createAutomodStage(deps: AutomodDependencies) {
     return judge({ ...settings, bait: { ...settings.bait, channelId: null } }, seen, current);
   }
 
+  // Follow-ups wait together, one request a channel: a raid does not fill the action queue with single deletes.
+  function followUp(guildId: string, rule: RuleName, current: Seen): MessageAction | null {
+    const key = `${guildId}:${current.channelId}:${rule}`;
+    const held = batches.get(key);
+    if (held && now() - held.since < BATCH_MS && held.messages.length < BULK_MAX) {
+      held.messages.push(current);
+      return null;
+    }
+    const batch = { since: now(), messages: [current] };
+    batches.set(key, batch);
+    return async () => {
+      if (batches.get(key) === batch) batches.delete(key);
+      const fresh = batch.messages.filter(({ at }) => now() - at <= LATE_MS);
+      if (fresh.length === 0) throw new LateAction();
+      return removal(rule, await remove(guildId, rule, fresh));
+    };
+  }
+
   async function check(message: GuardedMessage): Promise<MessageAction | null> {
     const { guildId, authorId, messageId, channelId, postedAt } = message;
     const settings = await deps.settings(guildId);
@@ -236,8 +257,7 @@ export function createAutomodStage(deps: AutomodDependencies) {
     const held = triggered.get(member);
     if (held && postedAt < held.until) {
       const acted = await held.decided;
-      if (!acted) return null;
-      return inTime(message, async () => removal(acted.rule, await remove(guildId, acted.rule, [current])));
+      return acted && followUp(guildId, acted.rule, current);
     }
     const matched = judge(settings, seen, current);
     if (!matched) return null;
@@ -255,6 +275,8 @@ export function createAutomodStage(deps: AutomodDependencies) {
       triggered.delete(member);
       return null;
     }
+    // A rule that took over from the bait has a window of its own.
+    triggered.set(member, { until: postedAt + verdict.seconds * 1000, decided });
     // The settings the verdict was reached with: a bait that did not qualify is not punished as one.
     return act(message, verdict, settings);
   }

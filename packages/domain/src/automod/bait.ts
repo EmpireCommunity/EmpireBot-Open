@@ -9,9 +9,11 @@ export interface BaitFacts {
   readonly systemChannelId: string | null;
   readonly rulesChannelId: string | null;
   readonly hasThreads: boolean;
+  /** The bot sees the channel and may delete in it. */
+  readonly botMayAct: boolean;
 }
 
-export type BaitProblem = 'not_text' | 'system' | 'rules' | 'alert' | 'exempt' | 'threads' | 'busy';
+export type BaitProblem = 'not_text' | 'system' | 'rules' | 'alert' | 'exempt' | 'threads' | 'permissions' | 'busy';
 
 const TEXT = 0;
 const DAY_MS = 86_400_000;
@@ -35,6 +37,7 @@ export function baitProblem(channelId: string, facts: BaitFacts, context: BaitCo
   if (channelId === context.alertChannelId) return 'alert';
   if (context.exemptChannelIds.includes(channelId)) return 'exempt';
   if (facts.hasThreads) return 'threads';
+  if (!facts.botMayAct) return 'permissions';
   const { lastMessageId } = facts;
   const busy = context.now !== undefined && lastMessageId !== null && postedAtOf(lastMessageId) > context.now - DAY_MS;
   return busy ? 'busy' : null;

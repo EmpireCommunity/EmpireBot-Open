@@ -43,7 +43,7 @@
       "ban_2w": "→ delete and ban for 2 weeks",
       "ban_30d": "→ delete and ban for 30 days"
     },
-    "exempt": "Exempt: {{roles}} roles and {{channels}} channels",
+    "exempt": "Exempt roles: {{roles}}. Exempt channels: {{channels}}.",
     "staffExempt": "Staff roles, which no rule acts on ({{count}}):",
     "hidden": "Channels hidden from the bot, which no rule covers ({{count}}):",
     "named": {
@@ -53,7 +53,7 @@
     },
     "needsModeration": "⚠ The moderation module is off: messages are deleted, but nobody is muted or banned.",
     "noContent": "⚠ This bot does not read message content, so repeated messages are not detected.",
-    "missingPermissions": "⚠ The bot lacks these permissions: {{permissions}}",
+    "missingPermissions": "⚠ The bot lacks these permissions:",
     "bansStopped": "⚠ Automatic bans reached their limit: members are muted instead until the bans are resumed.",
     "level": {
       "off": "Off",
@@ -94,7 +94,14 @@
       "bait_alert": "The bot's alert channel cannot be the bait.",
       "bait_exempt": "An exempt channel cannot be the bait.",
       "bait_threads": "A channel with threads in use cannot be the bait.",
-      "bait_busy": "This channel had a message in the last 24 hours. Choose one where nobody writes."
+      "bait_busy": "This channel had a message in the last 24 hours. Choose one where nobody writes.",
+      "bait_permissions": "The bot needs View Channel and Manage Messages in the bait channel."
+    },
+    "permission": {
+      "ViewChannel": "• View Channels",
+      "ManageMessages": "• Manage Messages",
+      "ModerateMembers": "• Timeout Members",
+      "BanMembers": "• Ban Members"
     }
   },
   "reason": {

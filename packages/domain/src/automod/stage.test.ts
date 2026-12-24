@@ -92,6 +92,17 @@ describe('the stage of automod', () => {
     expect([state.punished.length, state.deleted.at(-1)?.ids.length, state.audited]).toEqual([1, 1, []]);
   });
 
+  it('gathers what follows into one request', async () => {
+    const { state, stage, message, post } = setUp();
+    await post(BAIT);
+
+    const first = await stage.check(message(CHANNEL));
+    const second = await stage.check(message(CHANNEL));
+    await first?.();
+
+    expect([second, state.deleted.at(-1)?.ids.length, state.punished.length]).toEqual([null, 2, 1]);
+  });
+
   it('bans from the bait with an end, and deletes the last day of the member', async () => {
     const { state, post } = setUp();
 

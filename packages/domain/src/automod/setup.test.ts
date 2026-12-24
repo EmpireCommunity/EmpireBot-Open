@@ -32,6 +32,7 @@ describe('the bait channel', () => {
     systemChannelId: '1',
     rulesChannelId: '2',
     hasThreads: false,
+    botMayAct: true,
   };
   const context = { alertChannelId: '3', exemptChannelIds: ['4'], now: NOW };
 
@@ -43,6 +44,7 @@ describe('the bait channel', () => {
     ['exempt', facts, '4'],
     ['threads', { ...facts, hasThreads: true }, BAIT],
     ['not_text', { ...facts, type: 4 }, BAIT],
+    ['permissions', { ...facts, botMayAct: false }, BAIT],
     [null, facts, BAIT],
   ])('is refused as %s', (problem, of, channelId) => {
     expect(baitProblem(channelId, of, context)).toBe(problem);
@@ -58,6 +60,8 @@ describe('saving the settings', () => {
 
   function setUp(refused: readonly string[] = []) {
     const done = { written: [] as unknown[], resumed: 0 };
+    let lastMessageId: string | null = null;
+    const noticePosted = () => (lastMessageId = at(Date.now()));
     const setup = createAutomodSetup({
       pool: { query: async () => ({ rows: [] }) } as never,
       configuration: {
@@ -71,11 +75,12 @@ describe('saving the settings', () => {
       channels: async () => [],
       channelFacts: async () => ({
         type: 0,
-        lastMessageId: null,
+        lastMessageId,
         categoryId: null,
         systemChannelId: null,
         rulesChannelId: null,
         hasThreads: false,
+        botMayAct: true,
       }),
       missingPermissions: () => [],
       botUserId: () => '1300000000000000009',
@@ -84,7 +89,7 @@ describe('saving the settings', () => {
     });
     const save = (patch: AutomodPatch, revision = 3, confirmed = false) =>
       setup.save({ guildId: GUILD, staff, patch, revision, confirmed });
-    return { done, save };
+    return { done, save, noticePosted };
   }
 
   it('writes no ban of who may not ban, and no stale change', async () => {
@@ -96,12 +101,14 @@ describe('saving the settings', () => {
   });
 
   it('asks for a yes before a channel becomes the bait', async () => {
-    const { done, save } = setUp();
+    const { done, save, noticePosted } = setUp();
 
     expect(await save({ bait: { channelId: BAIT } })).toMatchObject({
       reasonKey: 'automod.settings.errors.confirm_bait',
     });
     expect(done.written).toEqual([]);
+    // The notice the screen asked for does not make the channel busy.
+    noticePosted();
     expect(await save({ bait: { channelId: BAIT } }, 3, true)).toEqual({ ok: true });
   });
 

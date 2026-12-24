@@ -45,14 +45,20 @@ export function composeAutomod(options: {
     missingPermissions: (guildId) => app().automod.missingPermissions(guildId),
   };
 
-  const cache = new Map<string, { readonly at: number; readonly value: AutomodSettings }>();
-  const settings = async (guildId: string) => {
+  // The read itself is held, so that a flood after it expired asks the database once.
+  const cache = new Map<string, { readonly at: number; readonly value: Promise<AutomodSettings> }>();
+  const read = async (guildId: string) => {
+    const stored = await configuration.readSettings({ guildId, moduleId: 'automod' });
+    return { ...AUTOMOD_DEFAULTS, ...(stored.value as Partial<AutomodSettings>) };
+  };
+  const settings = (guildId: string) => {
     const held = cache.get(guildId);
     if (held && performance.now() - held.at < SETTINGS_MS) return held.value;
-    const at = performance.now();
-    const read = await configuration.readSettings({ guildId, moduleId: 'automod' });
-    const value = { ...AUTOMOD_DEFAULTS, ...(read.value as Partial<AutomodSettings>) };
-    cache.set(guildId, { at, value });
+    const value = read(guildId);
+    cache.set(guildId, { at: performance.now(), value });
+    value.catch(() => {
+      if (cache.get(guildId)?.value === value) cache.delete(guildId);
+    });
     return value;
   };
 

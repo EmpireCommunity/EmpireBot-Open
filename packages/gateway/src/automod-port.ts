@@ -28,6 +28,7 @@ export interface AutomodPort {
     readonly systemChannelId: string | null;
     readonly rulesChannelId: string | null;
     readonly hasThreads: boolean;
+    readonly botMayAct: boolean;
   } | null>;
   /** The permissions of automod the bot does not hold in the server. */
   missingPermissions(guildId: string): readonly string[];
@@ -57,7 +58,11 @@ export function createAutomodPort(connection: (guildId: string) => { readonly gu
       const { guild } = connection(guildId);
       const channel = guild.channels.cache.get(channelId);
       if (!channel || channel.isThread()) return null;
+      const { me } = guild.members;
       return {
+        botMayAct:
+          me !== null &&
+          channel.permissionsFor(me).has([PermissionFlagsBits.ViewChannel, PermissionFlagsBits.ManageMessages]),
         type: channel.type,
         lastMessageId: 'lastMessageId' in channel ? channel.lastMessageId : null,
         categoryId: channel.parentId,

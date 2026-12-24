@@ -43,7 +43,7 @@
       "ban_2w": "→ apagar e banir por 2 semanas",
       "ban_30d": "→ apagar e banir por 30 dias"
     },
-    "exempt": "Isentos: {{roles}} cargos e {{channels}} canais",
+    "exempt": "Cargos isentos: {{roles}}. Canais isentos: {{channels}}.",
     "staffExempt": "Cargos da equipe, em que nenhuma regra age ({{count}}):",
     "hidden": "Canais ocultos para o bot, que nenhuma regra cobre ({{count}}):",
     "named": {
@@ -53,7 +53,7 @@
     },
     "needsModeration": "⚠ O módulo de moderação está desligado: as mensagens são apagadas, mas ninguém é silenciado nem banido.",
     "noContent": "⚠ Este bot não lê o conteúdo das mensagens, então mensagens repetidas não são detectadas.",
-    "missingPermissions": "⚠ Faltam ao bot estas permissões: {{permissions}}",
+    "missingPermissions": "⚠ Faltam ao bot estas permissões:",
     "bansStopped": "⚠ Os banimentos automáticos atingiram o limite: os membros são silenciados até os banimentos serem retomados.",
     "level": {
       "off": "Desligado",
@@ -94,7 +94,14 @@
       "bait_alert": "O canal de alertas do bot não pode ser o canal-isca.",
       "bait_exempt": "Um canal isento não pode ser o canal-isca.",
       "bait_threads": "Um canal com tópicos em uso não pode ser o canal-isca.",
-      "bait_busy": "Este canal recebeu mensagem nas últimas 24 horas. Escolha um em que ninguém escreva."
+      "bait_busy": "Este canal recebeu mensagem nas últimas 24 horas. Escolha um em que ninguém escreva.",
+      "bait_permissions": "O bot precisa de Ver canal e Gerenciar mensagens no canal-isca."
+    },
+    "permission": {
+      "ViewChannel": "• Ver canais",
+      "ManageMessages": "• Gerenciar mensagens",
+      "ModerateMembers": "• Castigar membros",
+      "BanMembers": "• Banir membros"
     }
   },
   "reason": {

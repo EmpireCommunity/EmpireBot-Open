@@ -80,9 +80,8 @@ function missingLines(view: AutomodView): MessageLine[] {
   return [
     ...(moderationOn ? [] : [line('needsModeration')]),
     ...(messageContent ? [] : [line('noContent')]),
-    ...(missingPermissions.length > 0
-      ? [line('missingPermissions', { permissions: missingPermissions.join(', ') })]
-      : []),
+    ...(missingPermissions.length > 0 ? [line('missingPermissions')] : []),
+    ...missingPermissions.map((name) => line(`permission.${name}`)),
     ...(hiddenChannelIds.length > 0 ? named('channel', hiddenChannelIds, 'hidden') : []),
   ];
 }
@@ -151,7 +150,7 @@ function ruleScreen(view: AutomodView, name: 'flood' | 'repeated'): MessageSpec 
 }
 
 function baitScreen(view: AutomodView): MessageSpec {
-  const { channelId, action, mute, ban } = view.settings.bait;
+  const { action, mute, ban } = view.settings.bait;
   const shortId = `bait-${view.revision}`;
   return {
     key: 'automod.settings.section.bait',
@@ -163,7 +162,7 @@ function baitScreen(view: AutomodView): MessageSpec {
         channelTypes: BAIT_TYPES,
         min: 0,
         // What was deleted or hidden cannot be shown as chosen: Discord refuses the whole message.
-        selected: channelId !== null && view.channelIds.includes(channelId) ? [channelId] : [],
+        selected: view.baitShown === null ? [] : [view.baitShown],
       },
       choices('action', shortId, ['mute', 'ban'], action, 'action'),
       choices('time', shortId, MUTE_CHOICES, mute, 'time'),
