@@ -66,7 +66,8 @@ async function expireCase(context: Context, due: ModerationCase, signal: AbortSi
     // With no target: a refusal then names nobody, and a banned person has no place in the hierarchy.
     const actor = { kind: 'system', origin: EXPIRY_ORIGIN } as const;
     const allowed = await authorizer.authorize({ actor, guildId, capability: CAPABILITIES.ban });
-    if (!allowed.allowed || !(await port.mayUnban(guildId))) return 'server';
+    // A server that is not connected is the server's failure, not the case's.
+    if (!allowed.allowed || !(await port.mayUnban(guildId).catch(() => false))) return 'server';
     return await lift(context, theCase, signal);
   } catch (error) {
     context.logger.error('moderation.expiry_failed', { guildId, case: number, ...errorSummary(error) });

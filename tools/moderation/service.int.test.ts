@@ -52,6 +52,7 @@ const manifest: ModuleManifest = {
     key: `moderation.${name}`,
     sensitive: name !== 'history',
   })),
+  systemOrigins: { 'moderation.expiry': ['moderation.ban'] },
 };
 
 const lines: string[] = [];

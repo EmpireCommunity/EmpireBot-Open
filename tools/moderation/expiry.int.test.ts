@@ -328,6 +328,19 @@ describe('at the end of a ban', () => {
   });
 });
 
+describe('the system actor of the expiry', () => {
+  it.each<[string, string, boolean]>([
+    ['moderation.expiry', 'moderation.ban', true],
+    ['moderation.expiry', 'moderation.kick', false],
+    ['moderation.expiry', 'core.permissions.manage', false],
+    ['moderation.other', 'moderation.ban', false],
+  ])('as %s may use %s: %s', async (origin, capability, allowed) => {
+    const answer = await authorizer.authorize({ actor: { kind: 'system', origin }, guildId: A, capability });
+
+    expect(answer.allowed).toBe(allowed);
+  });
+});
+
 describe('a server that fails', () => {
   it('holds up no other with a read that never answers', async () => {
     await seed({ guildId: A });
@@ -374,14 +387,14 @@ describe('a server that fails', () => {
 
 describe('a run', () => {
   it('takes 20 cases of a server, serves the others, then goes on', async () => {
-    await seedMany(45);
+    await seedMany(200);
     await seed({ guildId: B });
 
     await run();
 
     const served = removals().map((request) => request.split(' ')[1]?.split(':')[0]);
     expect(served.indexOf(B)).toBe(20);
-    expect(served).toHaveLength(46);
+    expect(served).toHaveLength(201);
   });
 
   it('out of time stops taking cases, and the next one starts after the last server served', async () => {
