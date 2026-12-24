@@ -41,6 +41,14 @@
       "types": "./dist/moderation/bot.d.ts",
       "default": "./dist/moderation/bot.js"
     },
+    "./welcome": {
+      "types": "./dist/welcome/index.d.ts",
+      "default": "./dist/welcome/index.js"
+    },
+    "./welcome/bot": {
+      "types": "./dist/welcome/bot.d.ts",
+      "default": "./dist/welcome/bot.js"
+    },
     "./roles/bot": {
       "types": "./dist/roles/bot.d.ts",
       "default": "./dist/roles/bot.js"

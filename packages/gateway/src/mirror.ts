@@ -1,6 +1,7 @@
 import type {
   LostCommand,
   MemberArrival,
+  MemberDeparture,
   MirrorChannel,
   MirrorGuild,
   MirrorRole,
@@ -32,6 +33,8 @@ export interface MirrorDependencies {
   lost(guildId: string, commands: readonly LostCommand[]): void;
   /** New memberships and screening ends, after they are written. */
   arrived?(guildId: string, arrivals: readonly MemberArrival[]): void;
+  /** A member left, after it is written. */
+  left?(guildId: string, departure: MemberDeparture): void;
   /** A role was made or changed, after it is written. */
   roleChanged?(guildId: string): void;
   /** Sends Request Guild Members for all members; throws when it cannot. */
@@ -240,7 +243,14 @@ const HANDLERS: Readonly<Record<string, Handler>> = {
   GUILD_MEMBER_UPDATE: saveMember,
   GUILD_MEMBER_REMOVE: within(payloads.memberRemove, byGuildId, (context, server, { user }) => {
     context.sync.change(server.guildId, user.id, null);
-    enqueue(context, server, (store) => store.removeMember(server.guildId, user.id));
+    enqueue(context, server, async (store) => {
+      const removed = await store.removeMember(server.guildId, user.id);
+      // Who left before the list was read is not announced as arriving.
+      if (server.held) server.held = server.held.filter(({ userId }) => userId !== user.id);
+      if (!removed) return;
+      const { id: userId, username = '', bot = false } = user;
+      context.deps.left?.(server.guildId, { userId, username, bot, pending: removed.pending });
+    });
   }),
   GUILD_MEMBERS_CHUNK: (context, raw) => context.sync.chunk(payloads.membersChunk.parse(raw)),
   RATE_LIMITED(context, raw) {
@@ -321,8 +331,8 @@ function createSync(context: Context): MemberSync {
         // Never fresh over a write that failed or a server that is gone.
         if (server.dirty || server.broken || server.presence !== 'present') return;
         const written = await store.saveMemberList(guildId, members);
-        // What waited for the list goes with what the list found.
-        const arrivals = [...(server.held ?? []), ...written];
+        // What waited for the list goes with what the list found, and may be as old: it may tell of an outage.
+        const arrivals = [...(server.held ?? []), ...written].map((arrival) => ({ ...arrival, listed: true }));
         server.held = null;
         if (arrivals.length > 0) deps.arrived?.(guildId, arrivals);
         context.sync.saved(guildId);

@@ -1,6 +1,6 @@
 import type { InteractionContext, MemberActor } from './authorization.js';
 import type { MessageHandler } from './messages.js';
-import type { MemberArrival } from './mirror.js';
+import type { MemberArrival, MemberDeparture } from './mirror.js';
 import type { Gender } from './records.js';
 
 /**
@@ -85,6 +85,8 @@ export interface ModalSpec {
   /** An action of this module declared with type "modal". */
   readonly action: string;
   readonly shortId: string;
+  /** What each text input starts with, by field id. */
+  readonly values?: Readonly<Record<string, string>>;
 }
 
 export interface HandlerContext {
@@ -152,7 +154,8 @@ export type AutocompleteHandler = (context: AutocompleteContext) => Promise<void
  * event is a hint, and what matters is read from the mirror or from Discord.
  */
 export interface MemberHandler {
-  arrived(guildId: string, arrivals: readonly MemberArrival[]): Promise<void>;
+  arrived?(guildId: string, arrivals: readonly MemberArrival[]): Promise<void>;
+  left?(guildId: string, departure: MemberDeparture): Promise<void>;
   /** A role was made or changed. */
   rolesChanged?(guildId: string): Promise<void>;
   /** The process is ending: nothing new is started. */

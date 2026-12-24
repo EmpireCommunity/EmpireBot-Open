@@ -52,6 +52,8 @@ interface AuthorizationScope {
   readonly channelId?: string;
   /** Key of the command whose command rules apply. */
   readonly command?: string;
+  /** Requests given the same object share one read of the server's channels: a save that asks about several roles. */
+  readonly batch?: object;
   /** With `roleId` it is a role change, otherwise an action on the member. */
   readonly target?: { readonly userId: string } | RoleTarget;
 }

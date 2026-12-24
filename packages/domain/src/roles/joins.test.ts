@@ -17,7 +17,10 @@ const logger = { debug: () => undefined, info: () => undefined, warn: () => unde
 afterEach(() => vi.useRealTimers());
 
 const arrivals = (count: number): MemberArrival[] =>
-  Array.from({ length: count }, (_, at) => ({ userId: guild(1000 + at), joinedAt: null, kind: 'screened', pending: false }));
+  Array.from({ length: count }, (_, at) => {
+    const userId = guild(1000 + at);
+    return { userId, joinedAt: null, kind: 'screened', pending: false, bot: false };
+  });
 
 describe('the join queue', () => {
   it('is bounded per server and in all, and tells each how many it dropped, at most once in 10 minutes', async () => {
@@ -81,7 +84,7 @@ describe('a join that fails', () => {
       alerts: { tell: async () => true },
     });
 
-  it('is logged and tried again, ahead of the next', async () => {
+  it('is logged and tried again', async () => {
     vi.useFakeTimers();
     const failures: string[] = [];
     let calls = 0;
@@ -172,7 +175,7 @@ describe('the join queue', () => {
 
     await queue.arrived(guild(1), arrivals(2));
     await vi.advanceTimersByTimeAsync(UNJUDGED_MAX_MS);
-    await queue.arrived(guild(1), [{ userId: guild(1002), joinedAt: null, kind: 'screened', pending: false }]);
+    await queue.arrived(guild(1), [{ userId: guild(1002), joinedAt: null, kind: 'screened', pending: false, bot: false }]);
     fresh = true;
     await vi.advanceTimersByTimeAsync(UNAVAILABLE_RETRY_MS);
     await queue.idle();
@@ -263,6 +266,140 @@ describe('the join queue', () => {
     await queue.stop();
   });
 
+  it('puts a member whose read fails behind the others, so that they are tried', async () => {
+    vi.useFakeTimers();
+    const tried: string[] = [];
+    const queue = createJoinQueue({
+      logger,
+      configuration: settings(false),
+      roles: {
+        join: async ({ userId }) => {
+          tried.push(userId);
+          if (userId === guild(1000)) throw new Error('down');
+          return { ok: true };
+        },
+      },
+      alerts: { tell: async () => true },
+    });
+
+    await queue.arrived(guild(1), arrivals(2));
+    await vi.advanceTimersByTimeAsync(UNAVAILABLE_RETRY_MS);
+    await queue.idle();
+
+    expect(tried).toEqual([guild(1000), guild(1001), guild(1000)]);
+    await queue.stop();
+  });
+
+  it('goes on after a wait with the roles not yet given, so that one taken off meanwhile stays off', async () => {
+    vi.useFakeTimers();
+    let fresh = false;
+    const tried: string[] = [];
+    const queue = createJoinQueue({
+      logger,
+      configuration: {
+        isModuleEnabled: async () => true,
+        readSettings: async () => ({ revision: 1, value: { joinRoleIds: [guild(5), guild(6)], raidPause: false } }),
+      },
+      roles: {
+        join: async (_, roleId) => {
+          tried.push(roleId);
+          if (roleId === guild(6) && !fresh) return { ok: false, reasonKey: 'errors.permissions_unavailable' };
+          return { ok: true };
+        },
+      },
+      alerts: { tell: async () => true },
+    });
+
+    await queue.arrived(guild(1), arrivals(1));
+    await queue.idle();
+    fresh = true;
+    await vi.advanceTimersByTimeAsync(UNAVAILABLE_RETRY_MS);
+    await queue.idle();
+
+    expect(tried).toEqual([guild(5), guild(6), guild(6)]);
+    await queue.stop();
+  });
+
+  it('drops once a member whose read always fails, while the others get their roles', async () => {
+    vi.useFakeTimers();
+    let fresh = true;
+    const given: string[] = [];
+    const told: unknown[] = [];
+    const queue = createJoinQueue({
+      logger,
+      configuration: settings(false),
+      roles: {
+        join: async ({ userId }) => {
+          if (userId === guild(1000)) throw new Error('unreadable');
+          if (!fresh) return { ok: false, reasonKey: 'errors.permissions_unavailable' };
+          given.push(userId);
+          return { ok: true };
+        },
+      },
+      alerts: {
+        tell: async (_, line) => {
+          told.push(line);
+          return true;
+        },
+      },
+    });
+    const healthy = Array.from({ length: 15 }, (_, at) => guild(1001 + at));
+
+    await queue.arrived(guild(1), arrivals(1));
+    for (const [minute, userId] of healthy.entries()) {
+      // The server cannot be judged for a while too: nobody else is dropped for it.
+      fresh = minute < 3 || minute > 6;
+      await queue.arrived(guild(1), [{ userId, joinedAt: null, kind: 'screened', pending: false, bot: false }]);
+      await vi.advanceTimersByTimeAsync(60_000);
+    }
+    await queue.idle();
+
+    expect(given.sort()).toEqual(healthy);
+    expect(told).toEqual([{ key: 'roles.alerts.dropped', params: { count: 1 } }]);
+    await queue.stop();
+  });
+
+  it('drops nobody for one failure that passed, when another fails much later', async () => {
+    vi.useFakeTimers();
+    const [first, second] = [guild(1001), guild(1002)];
+    const tried = new Set<string>();
+    const given: string[] = [];
+    const told: unknown[] = [];
+    const queue = createJoinQueue({
+      logger,
+      configuration: settings(false),
+      roles: {
+        join: async ({ userId }) => {
+          if (tried.has(userId)) {
+            given.push(userId);
+            return { ok: true };
+          }
+          tried.add(userId);
+          // The second is slow to fail: by then the failure of the first is 11 minutes old.
+          if (userId === second) await new Promise((resolve) => setTimeout(resolve, 11 * 60_000));
+          throw new Error('once');
+        },
+      },
+      alerts: {
+        tell: async (_, line) => {
+          told.push(line);
+          return true;
+        },
+      },
+    });
+
+    // In one batch: both wait when the first fails.
+    await queue.arrived(
+      guild(1),
+      [first, second].map((userId) => ({ userId, joinedAt: null, kind: 'screened', pending: false, bot: false })),
+    );
+    await vi.advanceTimersByTimeAsync(13 * 60_000);
+    await queue.idle();
+
+    expect([given.sort(), told]).toEqual([[first, second], []]);
+    await queue.stop();
+  });
+
   it('counts a member once towards the raid pause, however often they return', async () => {
     const told: unknown[] = [];
     const queue = createJoinQueue({
@@ -281,6 +418,7 @@ describe('the join queue', () => {
       joinedAt: new Date().toISOString(),
       kind: 'joined',
       pending: false,
+      bot: false,
     } as const;
 
     for (let at = 0; at < 60; at += 1) await queue.arrived(guild(1), [again]);

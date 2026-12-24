@@ -204,9 +204,11 @@ export function createConfigurationService(deps: {
       // The stored settings cannot say it yet of a role new to both.
       if (roles.offered.some(({ roleId }) => roles.powered.includes(roleId))) return refuse('role_grants');
       // Nobody offers a role they could not give: the staff member's row and that of the way it will be given.
+      // Discord is asked for the channels once, not once per role.
+      const batch = {};
       for (const { roleId, purpose } of roles.offered) {
         const request = requestFor(guildId, staff, capability);
-        const decision = await authorize({ ...request, target: { roleId, purpose } });
+        const decision = await authorize({ ...request, batch, target: { roleId, purpose } });
         if (!decision.allowed) return { ok: false, reasonKey: decision.reasonKey };
       }
       const setting = { moduleId, schemaVersion: version, data: parsed.data, expected: revision };

@@ -11,7 +11,8 @@ describe('the installed bot', () => {
     const installed = installedModules(
       {} as Parameters<typeof installedModules>[0],
       {} as Parameters<typeof installedModules>[1],
-      { messages: { stage: 'guard' } } as Parameters<typeof installedModules>[2],
+      {} as Parameters<typeof installedModules>[2],
+      { messages: { stage: 'guard' } } as Parameters<typeof installedModules>[3],
     );
     expect(installed.map(({ manifest }) => manifest)).toEqual([...installedManifests]);
 

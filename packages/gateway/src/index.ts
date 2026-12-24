@@ -9,4 +9,5 @@ export type { GatewayPorts } from './ports.js';
 export { createRegistry } from './registry.js';
 export type { InstalledModule } from './registry.js';
 export type { CoreServices } from './core-commands.js';
+export { escapeText } from './render.js';
 export type { AutomodPort } from './automod-port.js';

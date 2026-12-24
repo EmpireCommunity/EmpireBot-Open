@@ -1,4 +1,4 @@
-import type { MirrorStore } from '@empirecommunity/bot-contracts';
+import type { MemberArrival, MirrorStore } from '@empirecommunity/bot-contracts';
 import { afterEach, describe, expect, it, vi } from 'vitest';
 
 import { REQUEST_GAP_MS } from './member-sync.js';
@@ -41,7 +41,7 @@ afterEach(async () => {
   await Promise.all(open.splice(0).map((mirror) => mirror.stop()));
 });
 
-function start() {
+function start(arrived?: (guildId: string, arrivals: readonly MemberArrival[]) => void) {
   const calls: string[] = [];
   const failures = new Map<string, number>();
   const store = Object.fromEntries(
@@ -53,13 +53,13 @@ function start() {
         if (left > 0) throw Object.assign(new Error(), { code: '57P01' });
         calls.push(typeof first === 'string' ? `${method} ${first}` : method);
         // A removal answers with the commands it left with nothing: none here. One member written is no arrival.
-        return method === 'saveMember' ? null : [];
+        return method === 'saveMember' || method === 'removeMember' ? null : [];
       }),
     ]),
   ) as unknown as MirrorStore;
   const requestMembers = vi.fn<(shardId: number, guildId: string, nonce: string) => void>();
   const { logger, entries } = recordingLogger();
-  const mirror = createMirror({ store, logger, signal: abort.signal, isAllowedGuild: () => true, requestMembers, lost: () => undefined });
+  const mirror = createMirror({ store, logger, signal: abort.signal, isAllowedGuild: () => true, requestMembers, lost: () => undefined, ...(arrived && { arrived }) });
   open.push(mirror);
   const send = async (type: string, data: unknown, shardId = 0) => {
     mirror.dispatch(type, data, shardId);
@@ -88,6 +88,23 @@ describe('role mirror', () => {
     await test.mirror.heartbeat();
 
     expect(test.calls.slice(1)).toEqual(['markAllStale', 'markLeftExcept', 'saveGuild', 'heartbeat']);
+  });
+
+  it('marks what waited for the member list as found in it: it may tell of long ago', async () => {
+    vi.useFakeTimers();
+    const arrived = vi.fn();
+    const test = start(arrived);
+    const screened = { userId: '8', joinedAt: null, kind: 'screened', pending: false, bot: false } as const;
+    vi.mocked(test.store.saveMember).mockResolvedValueOnce(screened);
+
+    await test.send('GUILD_CREATE', guild(GUILD));
+    await test.send('GUILD_MEMBER_UPDATE', { guild_id: GUILD, user: { id: '8' }, roles: [], pending: false });
+    expect(arrived).not.toHaveBeenCalled();
+    await vi.advanceTimersByTimeAsync(REQUEST_GAP_MS);
+    const nonce = test.requestMembers.mock.calls[0]?.[2];
+    await test.send('GUILD_MEMBERS_CHUNK', { guild_id: GUILD, members: [], chunk_index: 0, chunk_count: 1, nonce });
+
+    expect(arrived).toHaveBeenCalledWith(GUILD, [{ ...screened, listed: true }]);
   });
 
   it('retries a departure of a new session until it is written', async () => {

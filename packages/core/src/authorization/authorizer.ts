@@ -57,7 +57,7 @@ const powerModulesOf = (manifests: readonly ModuleManifest[]): PowerModules =>
 
 // A staff member gives or takes no role that opens a channel they have less of, read from Discord at that moment.
 async function channelAccess(
-  channels: AuthorizerOptions['channels'],
+  channels: ((guildId: string) => ReturnType<RolePort['channels']>) | undefined,
   request: AuthorizationRequest,
   facts: AuthorizationFacts,
 ): Promise<Refusal | null> {
@@ -69,7 +69,7 @@ async function channelAccess(
   const roles = new Map(facts.roles.map((role) => [role.roleId, role]));
   const permissions = effectivePermissions(roles, guildId, roleIds);
   const holder = { guildId, userId: actor.userId, roleIds, permissions };
-  const read = await channels(guildId, AbortSignal.timeout(CHANNEL_READ_MS));
+  const read = await channels(guildId);
   return opensMoreThan(holder, target.roleId, read) ? 'role_channel_access' : null;
 }
 
@@ -126,6 +126,18 @@ export function createAuthorizer(options: AuthorizerOptions): Authorizer {
   );
   const sensitive = [...capabilities].filter(([, rule]) => rule.sensitive).map(([key]) => key);
   const powered = powerModulesOf(options.manifests);
+  // By object and server, gone with the object: nothing read for one save is used for another.
+  const batches = new WeakMap<object, Map<string, ReturnType<RolePort['channels']>>>();
+  const { channels } = options;
+  const channelsFor = ({ batch }: AuthorizationRequest) =>
+    channels &&
+    ((guildId: string) => {
+      const reads = (batch && batches.get(batch)) ?? new Map<string, ReturnType<RolePort['channels']>>();
+      if (batch) batches.set(batch, reads);
+      const read = reads.get(guildId) ?? channels(guildId, AbortSignal.timeout(CHANNEL_READ_MS));
+      reads.set(guildId, read);
+      return read;
+    });
   const denials = createDenialLog({ write: (attempt) => insertDeniedAttempt(pool, attempt), now, logger });
 
   const check = async (request: AuthorizationRequest, capability: CapabilityRule | undefined) => {
@@ -140,7 +152,7 @@ export function createAuthorizer(options: AuthorizerOptions): Authorizer {
       const rolePower = listing?.map((settings) => settings.capability) ?? null;
       const circumstances = { capability, botUserId: bot, originDeclared, requireTwoFactor, now: now(), rolePower };
       // Discord is asked only about a change that everything else allows.
-      return decide(request, facts, circumstances) ?? (await channelAccess(options.channels, request, facts));
+      return decide(request, facts, circumstances) ?? (await channelAccess(channelsFor(request), request, facts));
     } catch (error) {
       logger.error('permissions.check_failed', { guildId: request.guildId, ...errorSummary(error) });
       return 'permissions_unavailable';

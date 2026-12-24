@@ -15,6 +15,20 @@ export async function isMemberBlocked(pool: Pick<Pool, 'query'>, guildId: string
   return rowCount === 1;
 }
 
+/** Which of these members are blocked from the bot now. */
+export async function loadBlockedMembers(
+  pool: Pick<Pool, 'query'>,
+  guildId: string,
+  userIds: readonly string[],
+): Promise<ReadonlySet<string>> {
+  const { rows } = await pool.query<{ user_id: string }>(
+    `SELECT user_id FROM empirebot.member_block
+      WHERE guild_id = $1 AND user_id = ANY($2) AND (expires_at IS NULL OR expires_at > now())`,
+    [guildId, userIds],
+  );
+  return new Set(rows.map((row) => row.user_id));
+}
+
 export interface NewBlock {
   readonly userId: string;
   readonly reason: string;

@@ -1,4 +1,4 @@
-import type { MemberArrival } from '@empirecommunity/bot-contracts';
+import type { MemberArrival, MemberDeparture } from '@empirecommunity/bot-contracts';
 import { errorSummary, type Logger } from '@empirecommunity/bot-core';
 
 import type { GatewayPorts } from './ports.js';
@@ -8,6 +8,7 @@ import type { InstalledModule } from './registry.js';
 
 export interface MemberEvents {
   arrived(guildId: string, arrivals: readonly MemberArrival[]): void;
+  left(guildId: string, departure: MemberDeparture): void;
   roleChanged(guildId: string): void;
   stop(): Promise<void>;
 }
@@ -51,7 +52,8 @@ export function createMemberEvents(
   };
 
   return {
-    arrived: (guildId, arrivals) => void each(guildId, (members) => members.arrived(guildId, arrivals)),
+    arrived: (guildId, arrivals) => void each(guildId, (members) => members.arrived?.(guildId, arrivals)),
+    left: (guildId, departure) => void each(guildId, (members) => members.left?.(guildId, departure)),
     roleChanged,
     async stop() {
       stopped = true;

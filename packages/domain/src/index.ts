@@ -11,6 +11,10 @@ export { createJoinQueue, JOIN_QUEUE_PER_SERVER, JOIN_QUEUE_TOTAL, RAID_JOINS, R
 export type { JoinQueue, JoinQueueOptions } from './roles/joins.js';
 export { botManagesRoles, createRoleSetup } from './roles/setup.js';
 export type { RoleSetup, RoleSetupOptions, RolesPatch, RolesSettings, RolesView, RoleWarning } from './roles/setup.js';
+export { createGreeter, GREETING_INTERVAL_MS, GREETINGS_NAMED } from './welcome/greeter.js';
+export type { Greeter, GreeterOptions, Greeting, WelcomeSettings } from './welcome/greeter.js';
+export { createWelcomeSetup } from './welcome/setup.js';
+export type { WelcomeSetup, WelcomeSetupOptions, WelcomeView } from './welcome/setup.js';
 export * from './automod/rules.js';
 export * from './automod/bait.js';
 export * from './automod/stage.js';

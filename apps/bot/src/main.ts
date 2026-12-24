@@ -24,6 +24,7 @@ import { deferredModerationPort } from './moderation-port.js';
 import { catalogTrees, installedManifests, installedModules } from './modules.js';
 import { withPanelAddress } from './panel-address.js';
 import { composeRoles } from './roles.js';
+import { composeWelcome } from './welcome.js';
 
 guardProcess('bot');
 await runProcess('bot', async () => {
@@ -84,6 +85,13 @@ await runProcess('bot', async () => {
       logger,
       app: () => app,
     });
+    const welcome = composeWelcome({
+      pool,
+      configuration,
+      alerts: composed.alerts,
+      logger,
+      app: () => app,
+    });
     const translator = withPanelAddress(
       createTranslator(readCatalogs(catalogTrees), (key) => logger.warn('i18n.missing', { key })),
       config.publicUrl,
@@ -102,7 +110,7 @@ await runProcess('bot', async () => {
       app: () => app,
     });
     app = createBotApp({
-      modules: installedModules(moderation, roles, automod),
+      modules: installedModules(moderation, roles, welcome, automod),
       translator,
       ...composed,
       logger,

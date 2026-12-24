@@ -58,6 +58,7 @@ export {
 } from './member-data.js';
 export {
   isMemberBlocked,
+  loadBlockedMembers,
   loadLocaleFacts,
   removeMemberBlock,
   saveMemberBlock,
@@ -143,5 +144,5 @@ export {
   voidCase,
 } from './moderation.js';
 export type { CaseAudit, CaseHistory, CaseSubject, Reservation, Reserved, Settlement, UntoldBan } from './moderation.js';
-export { loadMemberPending, loadServerRoles } from './joining.js';
+export { loadMemberPending, loadServerRoles, loadServerSummary } from './joining.js';
 export type { ServerRoles } from './joining.js';

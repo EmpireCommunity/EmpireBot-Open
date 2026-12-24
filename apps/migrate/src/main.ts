@@ -12,6 +12,7 @@ import { messageLogDataManifest } from '@empirecommunity/bot-modules/message-log
 import { moderationManifest } from '@empirecommunity/bot-modules/moderation';
 import { rolesManifest } from '@empirecommunity/bot-modules/roles';
 import { sampleDataManifest } from '@empirecommunity/bot-modules/sample';
+import { welcomeManifest } from '@empirecommunity/bot-modules/welcome';
 
 // Installed modules: an explicit list, the same as in apps/bot. Manifests only (docs/contracts/packages.md).
 const manifests = [
@@ -19,6 +20,7 @@ const manifests = [
   sampleDataManifest,
   moderationManifest,
   rolesManifest,
+  welcomeManifest,
   automodManifest,
   messageLogDataManifest,
 ];
