@@ -14,6 +14,7 @@ security before code and **approved by the maintainers on 2026-12-08**. Threat m
 | [jobs.md](jobs.md) | requests between processes and Discord actions | T-22 | JB-1 to JB-4 |
 | [panel.md](panel.md) | panel login, session and API | T-22 | PN-1 to PN-5 |
 | [runtime.md](runtime.md) | configuration, secrets and database roles | T-22 | RT-1 to RT-3 |
+| [joining-roles.md](joining-roles.md) (**proposed**) | role on join, verification, welcome, role panels, staff and temporary roles | F1 | role grants, personal data, bot output |
 | [moderation.md](moderation.md) (**proposed**) | punishments, cases, staff limit | F1 | punishments, staff powers, personal data |
 
 A change to a contract is announced to those who build on it and states the migration path.
@@ -61,6 +62,3 @@ Not written yet. Each of these contracts must include its rows.
 |---|---|
 | The first action type (F1) | The [conditions of `action_request`](jobs.md#action_request): table, row-level security and grants in one change |
 | The first mass action | An absolute maximum of targets for one action |
-| `roles.md` (T-35) | A role menu's `custom_id` or selected value is accepted only if the role is in the set configured in the database for that menu |
-| `roles.md` (T-35) | The verification role gives nothing beyond viewing and speaking |
-| `roles.md` (T-35) | Every way of giving a role (staff, self-assigned, reaction, verification, automatic) follows [role contents](permissions.md#role-contents), checked when the role is given |
