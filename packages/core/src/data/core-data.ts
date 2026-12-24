@@ -22,6 +22,9 @@ const MIRROR = 'while in the server, then the grace period';
 const AUDIT = 'accountability';
 const YEAR = '1 year';
 
+// Small enough that a batch commits well within the statement timeout of whoever waits for one of its rows.
+const PURGE_BATCH = 100;
+
 const fields: readonly DataField[] = [
   field('guild', 'owner_id', 'keep', 'authorization', 'deleted with the server', 'authorization while the bot is there'),
   // Of someone still in the server the id and roles stay.
@@ -55,7 +58,7 @@ export const coreData: ModuleData = {
     let deleted = 0;
     let anonymized = 0;
     // Leaving removes what an erase would, but not the two-factor record: that one is not of this server.
-    for (const person of await lockDepartedMembers(tx, now)) {
+    for (const person of await lockDepartedMembers(tx, now, PURGE_BATCH)) {
       const report = await eraseMemberOfServer(tx, person, context.pseudonymOf(person));
       deleted += report.deleted;
       anonymized += report.anonymized;

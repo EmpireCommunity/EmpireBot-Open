@@ -16,6 +16,7 @@ import {
   closeGone,
   type Context,
   isInForce,
+  oneAtATime,
   PENDING_GRACE_MS,
   personOf,
   refuse,
@@ -93,19 +94,16 @@ async function lift(context: Context, theCase: ModerationCase, staff: Staff, rea
   return undone(theCase);
 }
 
-/** `running` holds the cases whose call is out, so that one undo is asked of Discord at a time. */
-export async function undo(context: Context, request: UndoRequest, running: Set<string>): Promise<Undone | Refused> {
+/** One at a time for a member: a ban, its undo and its expiry, and one undo of a mute. */
+export async function undo(context: Context, request: UndoRequest): Promise<Undone | Refused> {
   const { staff, kind, targetId } = request;
   const reason = cleanReason(request.reason);
   if (reason === null) return refuse({ error: 'invalid_reason' });
   const refused = await authorizeStaff(context, staff, CAPABILITIES[kind], targetId);
   if (refused) return refused;
-  const open = await openCase(context, request);
-  if ('ok' in open) return open;
-  const key = `${open.guildId}:${open.number}`;
-  if (running.has(key)) return refuse({ error: 'in_progress', caseNumber: open.number });
-  running.add(key);
-  try {
+  return oneAtATime(context, { guildId: staff.guildId, targetId }, kind, async () => {
+    const open = await openCase(context, request);
+    if ('ok' in open) return open;
     let allowed: boolean;
     try {
       allowed = await context.port.mayAct(personOf(open), kind);
@@ -120,10 +118,8 @@ export async function undo(context: Context, request: UndoRequest, running: Set<
       await closeGone(context, open);
       return undone(open, true);
     }
-    return await lift(context, open, staff, reason);
-  } finally {
-    running.delete(key);
-  }
+    return lift(context, open, staff, reason);
+  });
 }
 
 export async function voidWarning(context: Context, request: VoidRequest): Promise<Undone | Refused> {

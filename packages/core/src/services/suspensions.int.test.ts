@@ -37,8 +37,12 @@ const query = async (sql: string, values: unknown[] = []) =>
   (await database.pool('postgres').query(sql, values)).rows as Record<string, unknown>[];
 const rows = () =>
   query('SELECT guild_id, user_id, lifted_by, lifted_at IS NOT NULL AS lifted FROM empirebot.staff_suspension ORDER BY 1, 2');
-const suspend = (userId: string, guildId = HERE) =>
-  query('INSERT INTO empirebot.staff_suspension (guild_id, user_id) VALUES ($1, $2)', [guildId, userId]);
+const suspend = (userId: string, guildId = HERE, suspends = true) =>
+  query('INSERT INTO empirebot.staff_suspension (guild_id, user_id, suspends) VALUES ($1, $2, $3)', [
+    guildId,
+    userId,
+    suspends,
+  ]);
 const may = async (userId: string, capability: string, guildId = HERE) =>
   authorizer.authorize({ actor: { kind: 'panel', userId }, guildId, capability });
 const refused = { allowed: false, reasonKey: 'errors.actor_suspended' };
@@ -127,6 +131,19 @@ describe('a suspended staff member', () => {
   });
 });
 
+describe('a row that suspends nothing', () => {
+  it('refuses its person nothing, also once they are not the owner, and is no suspension to lift', async () => {
+    await suspend(MOD, HERE, false);
+
+    expect(await may(MOD, 'lab.manage')).toEqual({ allowed: true });
+    expect(await suspensions.lift({ guildId: HERE, userId: MOD, staff: staff(OWNER) })).toEqual({
+      ok: false,
+      reasonKey: 'errors.not_suspended',
+    });
+    expect(await rows()).toMatchObject([{ lifted: false }]);
+  });
+});
+
 describe('lifting a suspension', () => {
   const lift = (by: string, userId = MOD) => suspensions.lift({ guildId: HERE, userId, staff: staff(by) });
 
@@ -165,7 +182,7 @@ describe('what is kept of a suspension', () => {
     const sections = await coreData.export(context(), person(MOD));
 
     const found = sections.find(({ name }) => name === 'suspension');
-    expect(Object.keys(found?.records[0] ?? {}).sort()).toEqual(['liftedAt', 'suspendedAt']);
+    expect(Object.keys(found?.records[0] ?? {}).sort()).toEqual(['liftedAt', 'suspendedAt', 'suspends']);
   });
 
   it('stays when its person erases, and forgets who lifted it when that one erases', async () => {
@@ -191,16 +208,17 @@ describe('what is kept of a suspension', () => {
     expect(await rows()).toEqual([]);
   });
 
-  it('of the owner goes a day later once announced, and one that stands never does', async () => {
+  it('that suspends nothing goes a day later once announced, and one that stands never does', async () => {
     await query('DELETE FROM empirebot.staff_suspension');
+    // By the mark, not by who owns the server now: ADMIN was owner once, and OWNER was suspended before being it.
+    await suspend(ADMIN, HERE, false);
     await suspend(OWNER);
-    await suspend(MOD);
 
     await purge(1.1);
     expect(await rows()).toHaveLength(2);
     await query('UPDATE empirebot.staff_suspension SET announced_at = now()');
     await purge(1.1);
 
-    expect(await rows()).toMatchObject([{ user_id: MOD }]);
+    expect(await rows()).toMatchObject([{ user_id: OWNER }]);
   });
 });

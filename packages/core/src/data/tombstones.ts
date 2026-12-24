@@ -35,20 +35,24 @@ export function instantOf(at: string): Date {
 
 const id = z.string().refine((value) => /^[0-9]{1,19}$/.test(value) && BigInt(value) <= MAX_BIGINT);
 
-function fileSchema(now: Date) {
-  const latest = microsecondsOfNow(now) + CLOCK_SKEW_MICROSECONDS;
-  const at = z.string().refine((value) => (microsecondsOf(value) ?? latest + 1n) <= latest);
-  return z.strictObject({
-    version: z.literal(1),
-    tombstones: z.array(z.strictObject({ guildId: id, userId: id, scope: z.literal('member'), at })),
-  });
-}
+const at = z.string().refine((value) => microsecondsOf(value) !== null);
+
+const fileSchema = z.strictObject({
+  version: z.literal(1),
+  tombstones: z.array(z.strictObject({ guildId: id, userId: id, scope: z.literal('member'), at })),
+});
+
+const PROBLEMS = {
+  invalid_tombstone_file: 'this is not a tombstone file',
+  tombstone_in_future: 'a tombstone is dated in the future',
+} as const;
 
 export class TombstoneFileError extends Error {
-  readonly code = 'invalid_tombstone_file';
+  readonly code: keyof typeof PROBLEMS;
 
-  constructor() {
-    super('this is not a tombstone file');
+  constructor(code: keyof typeof PROBLEMS = 'invalid_tombstone_file') {
+    super(PROBLEMS[code]);
+    this.code = code;
     this.name = 'TombstoneFileError';
   }
 }
@@ -58,11 +62,17 @@ export const tombstoneFile = (tombstones: readonly Tombstone[]): string =>
 
 /** The whole file is checked before anything is erased. Its content is never repeated in an error. */
 export function parseTombstones(text: string, now = new Date()): Tombstone[] {
+  let tombstones: Tombstone[];
   try {
-    return fileSchema(now).parse(JSON.parse(text)).tombstones;
+    tombstones = fileSchema.parse(JSON.parse(text)).tombstones;
   } catch {
     throw new TombstoneFileError();
   }
+  const latest = microsecondsOfNow(now) + CLOCK_SKEW_MICROSECONDS;
+  if (tombstones.some((entry) => (microsecondsOf(entry.at) ?? 0n) > latest)) {
+    throw new TombstoneFileError('tombstone_in_future');
+  }
+  return tombstones;
 }
 
 /**

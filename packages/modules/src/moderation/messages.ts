@@ -9,25 +9,43 @@ export interface NoticeText {
   readonly kind: PunishmentKind;
   readonly number: number;
   readonly reason: string;
+  /** Of a temporary ban or a mute. */
+  readonly endsAt: Date | null;
   readonly applied: boolean;
-}
-
-/** No name of staff. `duration` is the choice of a mute, such as "1h". */
-export function notice({ kind, number, reason, applied }: NoticeText, duration?: string): MessageSpec {
-  if (!applied) return { key: 'moderation.notice.not_applied', params: { number } };
-  const lines: MessageLine[] = duration ? [{ key: `moderation.notice.duration.${duration}` }] : [];
-  lines.push({ key: 'moderation.notice.reason', params: { reason } });
-  return { key: `moderation.notice.${kind}`, params: { number }, lines };
 }
 
 const date = (at: Date) => `${at.toISOString().slice(0, 16).replace('T', ' ')} UTC`;
 
-function linesOf({ number, kind, state, createdAt, endsAt, closedAt, closedAs, authorId, reason }: ModerationCase) {
-  const lines: MessageLine[] = [{ key: `moderation.history.kind.${kind}`, params: { number, date: date(createdAt) } }];
+/** When a ban ends, or that it does not, under the keys of `prefix`. */
+export const banEnd = (prefix: string, endsAt: Date | null): MessageLine =>
+  endsAt ? { key: `${prefix}.ends`, params: { date: date(endsAt) } } : { key: `${prefix}.permanent` };
+
+/** No name of staff. `duration` is the choice of a mute or a temporary ban, such as "1h". */
+export function notice({ kind, number, reason, endsAt, applied }: NoticeText, duration?: string): MessageSpec {
+  if (!applied) return { key: 'moderation.notice.not_applied', params: { number } };
+  const lines: MessageLine[] = duration ? [{ key: `moderation.notice.duration.${duration}` }] : [];
+  if (kind === 'ban') lines.push(banEnd('moderation.notice', endsAt));
+  lines.push({ key: 'moderation.notice.reason', params: { reason } });
+  return { key: `moderation.notice.${kind}`, params: { number }, lines };
+}
+
+// A ban says its end, or that it has none, open or closed: on the first line, so that a page still fits one message.
+function headOf({ number, kind, createdAt, endsAt }: ModerationCase): MessageLine {
+  const made = date(createdAt);
+  if (kind === 'ban' && endsAt) {
+    const params = { number, date: made.replace(' UTC', ''), end: date(endsAt) };
+    return { key: 'moderation.history.kind.temporary_ban', params };
+  }
+  return { key: `moderation.history.kind.${kind}`, params: { number, date: made } };
+}
+
+function linesOf(theCase: ModerationCase) {
+  const { kind, state, endsAt, closedAt, closedAs, authorId, reason } = theCase;
+  const lines: MessageLine[] = [headOf(theCase)];
   if (state !== 'applied') lines.push({ key: `moderation.history.state.${state}` });
   if (closedAs && closedAt) {
     lines.push({ key: `moderation.history.closed.${closedAs}`, params: { date: date(closedAt) } });
-  } else if (endsAt) {
+  } else if (endsAt && kind !== 'ban') {
     lines.push({ key: 'moderation.history.ends', params: { date: date(endsAt) } });
   }
   if (authorId !== null) lines.push({ key: 'moderation.history.by', params: { author: authorId } });
