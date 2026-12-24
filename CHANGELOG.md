@@ -10,6 +10,8 @@ All notable changes to this project are documented here. The format follows
 
 - **The tombstone export** puts its new file on disk before it takes the place of the previous one, never writes a file
   that `apply` would refuse, and both commands tell the age of an entry by the database clock, not the host's.
+- **A tombstone dated in the future** is refused with its own error code, `tombstone_in_future`, instead of the one for
+  a file that is not a tombstone file.
 
 ### Changed
 
