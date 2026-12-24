@@ -22,6 +22,10 @@
     "verify": {
       "name": "verify",
       "description": "Get the verification role"
+    },
+    "pick": {
+      "name": "pick",
+      "description": "Choose your roles"
     }
   },
   "settings": {
@@ -69,6 +73,7 @@
       "openServer": "⚠ Everyone already sees some channels: verification does not protect those."
     },
     "errors": {
+      "verifyInPanel": "The verification role cannot be in a panel: it would be had without the verification.",
       "unavailable": "The server cannot be read right now. Try again in a moment.",
       "botChannel": "The bot cannot view and write in that channel.",
       "actorChannel": "You cannot view and write in that channel, so you cannot choose it.",

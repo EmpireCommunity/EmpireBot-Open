@@ -6,8 +6,23 @@ import { z } from 'zod';
 export const MAX_JOIN_ROLES = 3;
 /** Youngest account that may verify, in days; 0 is none. */
 export const ACCOUNT_AGE_DAYS = [0, 1, 7, 30] as const;
+export const MAX_PANELS = 10;
+export const MAX_PANEL_ROLES = 25;
+/** More roles than this are a menu: one row holds five buttons. */
+export const MAX_PANEL_BUTTONS = 5;
 
 const snowflake = z.string().regex(/^[0-9]{1,20}$/);
+const distinct = (ids: readonly string[]) => new Set(ids).size === ids.length;
+
+const panel = z.strictObject({
+  /** Short, and unique in the server: it is part of the custom ids. */
+  id: z.string().regex(/^[a-z0-9]{1,8}$/),
+  channelId: snowflake.nullable(),
+  roleIds: z.array(snowflake).max(MAX_PANEL_ROLES).refine(distinct, 'a role appears twice'),
+  menu: z.boolean(),
+  /** One role of the panel at a time. */
+  exclusive: z.boolean(),
+});
 
 // Every part of the settings screen asks again, and changes what it shows.
 const SCREEN = { capability: 'roles.configure', command: 'roles.settings', defer: 'update' } as const;
@@ -26,12 +41,32 @@ export const rolesSettingsSchema = z
     raidPause: z.boolean().default(true),
     /** When the join roles were last chosen: a join found late counts only after this. */
     joinRolesSince: z.iso.datetime().nullable().default(null),
+    panels: z
+      .array(panel)
+      .max(MAX_PANELS)
+      .refine((all) => distinct(all.map(({ id }) => id)), 'a panel appears twice')
+      .default([]),
+    /** The message the bot posted for each panel, by its id: only a click on it is accepted. */
+    panelMessageIds: z.record(z.string(), snowflake).default({}),
+    /** Every role some panel offers, kept beside `panels`: the core checks it as roles that members get by themselves. */
+    panelRoleIds: z
+      .array(snowflake)
+      .max(MAX_PANELS * MAX_PANEL_ROLES)
+      .default([]),
   })
   // Otherwise it would be had without the verification.
   .refine(
     ({ joinRoleIds, verificationRoleId }) => !joinRoleIds.includes(verificationRoleId ?? ''),
     'the verification role is no join role',
-  );
+  )
+  .refine(
+    ({ verificationRoleId, panelRoleIds }) => !panelRoleIds.includes(verificationRoleId ?? ''),
+    'the verification role is in no panel',
+  )
+  .refine(({ panels, panelRoleIds }) => {
+    const offered = new Set(panels.flatMap(({ roleIds }) => roleIds));
+    return offered.size === panelRoleIds.length && panelRoleIds.every((id) => offered.has(id));
+  }, 'panelRoleIds lists the roles of the panels');
 
 export const rolesManifest = {
   id: 'roles',
@@ -61,12 +96,15 @@ export const rolesManifest = {
       minAccountAgeDays: 0,
       raidPause: true,
       joinRolesSince: null,
+      panels: [],
+      panelMessageIds: {},
+      panelRoleIds: [],
     },
     upgrade: (data: unknown) => data,
     capability: 'roles.configure',
     // Every key staff choose: the other two are written by the bot.
-    announce: ['joinRoleIds', 'verificationRoleId', 'verificationChannelId', 'minAccountAgeDays', 'raidPause'],
-    selfRoles: { joinRoleIds: 'join', verificationRoleId: 'verification' },
+    announce: ['joinRoleIds', 'verificationRoleId', 'verificationChannelId', 'minAccountAgeDays', 'raidPause', 'panels'],
+    selfRoles: { joinRoleIds: 'join', verificationRoleId: 'verification', panelRoleIds: 'panel' },
   },
   // Settings hold role ids, never member ids.
   data: NO_MEMBER_DATA,

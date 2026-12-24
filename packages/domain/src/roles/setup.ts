@@ -28,6 +28,14 @@ const CALL_MS = 10_000;
 const STAFF_ROLES_NAMED = 20;
 const { ViewChannel } = VIEW_AND_SPEAK_PERMISSIONS;
 
+export interface Panel {
+  readonly id: string;
+  readonly channelId: string | null;
+  readonly roleIds: readonly string[];
+  readonly menu: boolean;
+  readonly exclusive: boolean;
+}
+
 export interface RolesSettings {
   readonly joinRoleIds: readonly string[];
   readonly verificationRoleId: string | null;
@@ -36,10 +44,16 @@ export interface RolesSettings {
   readonly minAccountAgeDays: number;
   readonly raidPause: boolean;
   readonly joinRolesSince: string | null;
+  readonly panels: readonly Panel[];
+  readonly panelMessageIds: Readonly<Record<string, string>>;
+  readonly panelRoleIds: readonly string[];
 }
 
 export type RolesPatch = Partial<
-  Pick<RolesSettings, 'joinRoleIds' | 'verificationRoleId' | 'verificationChannelId' | 'minAccountAgeDays' | 'raidPause'>
+  Pick<
+    RolesSettings,
+    'joinRoleIds' | 'verificationRoleId' | 'verificationChannelId' | 'minAccountAgeDays' | 'raidPause' | 'panels'
+  >
 >;
 
 export type RoleWarning =
@@ -128,7 +142,7 @@ function warningsOf(
 ): RoleWarning[] {
   const roles = factsOf(server);
   const top = highestPosition(roles, server.botRoleIds);
-  const { verificationRoleId, verificationChannelId, joinRoleIds } = settings;
+  const { verificationRoleId, verificationChannelId } = settings;
   const warnings: RoleWarning[] = [];
   if (!managesRoles(server, guildId)) warnings.push({ code: 'noManageRoles' });
   if (verificationChannelId !== null) {
@@ -137,7 +151,7 @@ function warningsOf(
       warnings.push({ code: 'noChannel' });
     }
   }
-  for (const roleId of [...joinRoleIds, ...(verificationRoleId === null ? [] : [verificationRoleId])]) {
+  for (const roleId of chosenRoles(settings)) {
     if ((roles.get(roleId)?.position ?? 0) >= top) warnings.push({ code: 'roleAbove', roleId });
   }
   for (const roleId of staffBelow(server, guildId)) warnings.push({ code: 'staffBelow', roleId });
@@ -151,17 +165,32 @@ function warningsOf(
   return warnings;
 }
 
+// Every role that members get by themselves, each once.
+function chosenRoles({ joinRoleIds, verificationRoleId, panelRoleIds }: RolesSettings): string[] {
+  const verification = verificationRoleId === null ? [] : [verificationRoleId];
+  return [...new Set([...joinRoleIds, ...verification, ...panelRoleIds])];
+}
+
 function opensOf(settings: RolesSettings, channels: Channels): RolesView['opens'] {
-  const chosen = [...settings.joinRoleIds, settings.verificationRoleId];
-  return chosen.flatMap((roleId) =>
-    roleId === null
-      ? []
-      : channels
-          .filter(({ overwrites }) =>
-            overwrites.some((one) => one.id === roleId && (BigInt(one.allow) & ViewChannel) !== 0n),
-          )
-          .map(({ channelId }) => ({ roleId, channelId })),
+  return chosenRoles(settings).flatMap((roleId) =>
+    channels
+      .filter(({ overwrites }) =>
+        overwrites.some((one) => one.id === roleId && (BigInt(one.allow) & ViewChannel) !== 0n),
+      )
+      .map(({ channelId }) => ({ roleId, channelId })),
   );
+}
+
+// What follows from a change of the panels. A panel moved or removed has no message any more.
+function panelsKept(before: RolesSettings, panels: readonly Panel[]) {
+  const stays = (id: string) => {
+    const was = before.panels.find((panel) => panel.id === id)?.channelId;
+    return panels.some((panel) => panel.id === id && panel.channelId === was);
+  };
+  return {
+    panelRoleIds: [...new Set(panels.flatMap(({ roleIds }) => roleIds))],
+    panelMessageIds: Object.fromEntries(Object.entries(before.panelMessageIds).filter(([id]) => stays(id))),
+  };
 }
 
 export function createRoleSetup(options: RoleSetupOptions): RoleSetup {
@@ -231,13 +260,23 @@ export function createRoleSetup(options: RoleSetupOptions): RoleSetup {
         const allowed = await mayPost(request, channelId);
         if (!allowed.ok) return allowed;
       }
+      // A channel given to a panel is checked as that of the verification message.
+      for (const { id, channelId: chosen } of patch.panels ?? []) {
+        if (chosen === null || chosen === before.panels.find((panel) => panel.id === id)?.channelId) continue;
+        const allowed = await mayPost(request, chosen);
+        if (!allowed.ok) return allowed;
+      }
       const value = {
         ...before,
         ...patch,
         // A button left in another channel stops working.
         ...(moved && { verificationMessageId: null }),
         ...(patch.joinRoleIds && { joinRolesSince: new Date(now()).toISOString() }),
+        ...(patch.panels && panelsKept(before, patch.panels)),
       };
+      // The schema refuses it too, without saying why.
+      const verification = value.verificationRoleId;
+      if (verification !== null && value.panelRoleIds.includes(verification)) return refuse('verifyInPanel');
       return write(request, revision, value, confirmed);
     },
 
@@ -257,7 +296,7 @@ export function createRoleSetup(options: RoleSetupOptions): RoleSetup {
       const { value } = await configuration.readSettings({ guildId, moduleId: MODULE });
       const settings = value as unknown as RolesSettings;
       // Before anything is set up, the screen says it.
-      if (settings.joinRoleIds.length === 0 && settings.verificationRoleId === null) return;
+      if (chosenRoles(settings).length === 0) return;
       const found = await serverOf(guildId);
       if (!found) return;
       const roleIds = staffBelow(found.server, guildId).filter((roleId) => !told.has(`${guildId}:${roleId}`));

@@ -122,6 +122,8 @@ function offered(standing: Standing, role: FactRole, purpose: RoleTarget['purpos
 
 function onAdding(standing: Standing, role: FactRole, target: RoleTarget, giving: Giving): Refusal | null {
   if (giving === 'staff') return onOrder(standing, role) ?? offered(standing, role, target.purpose);
+  // A panel role never restricts: one that came to restrict after it was offered is not taken on either.
+  if (target.purpose === 'panel' && standing.roleRestricts) return 'role_restricts';
   const holder = effectivePermissions(standing.roles, standing.guildId, standing.actor?.roleIds ?? []);
   return ofOwnAccord(standing, role, giving, holder);
 }

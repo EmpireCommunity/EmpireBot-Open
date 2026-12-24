@@ -24,6 +24,10 @@
     "verify": {
       "name": "verificar",
       "description": "Receber o cargo de verificação"
+    },
+    "pick": {
+      "name": "escolher",
+      "description": "Escolha os seus cargos"
     }
   },
   "settings": {
@@ -71,6 +75,7 @@
       "openServer": "⚠ Todo mundo já vê alguns canais: a verificação não protege esses."
     },
     "errors": {
+      "verifyInPanel": "O cargo de verificação não pode estar em um painel: seria obtido sem a verificação.",
       "unavailable": "Não deu para ler o servidor agora. Tente de novo em instantes.",
       "botChannel": "O bot não consegue ver e escrever nesse canal.",
       "actorChannel": "Você não consegue ver e escrever nesse canal, então não pode escolhê-lo.",
