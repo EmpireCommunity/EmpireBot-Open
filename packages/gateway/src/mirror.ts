@@ -58,6 +58,8 @@ interface Server {
   dirty: boolean;
   /** A payload could not be read: not fresh until Discord sends the server again. */
   broken: boolean;
+  /** Arrivals written while the member list is still to be saved; null once it is. */
+  held: MemberArrival[] | null;
   /** Everything but the members, as of the last dispatch. */
   details: Pick<MirrorGuild, 'name' | 'ownerId' | 'joinedAt'>;
   roles: Map<string, MirrorRole>;
@@ -67,6 +69,7 @@ interface Server {
 
 /** Half of the pool of `bot`: the permission check of an interaction must not wait behind a restart. */
 export const MAX_WRITES = 5;
+const MAX_HELD = 10_000;
 
 interface Context {
   readonly deps: MirrorDependencies;
@@ -84,6 +87,7 @@ const newServer = (guildId: string, shardId: number): Server => ({
   presence: 'unavailable',
   dirty: false,
   broken: false,
+  held: [],
   details: { name: '', ownerId: '', joinedAt: null },
   roles: new Map(),
   channels: new Map(),
@@ -119,7 +123,11 @@ function saveAll(context: Context, server: Server): void {
     roles: [...server.roles.values()],
     channels: [...server.channels.values()],
   };
-  removal(context, server, (store) => store.saveGuild(guild));
+  removal(context, server, (store) => {
+    // Until the list is in, the mirror is not fresh and every role change would be refused.
+    server.held ??= [];
+    return store.saveGuild(guild);
+  });
   context.sync.schedule(server.guildId);
 }
 
@@ -192,7 +200,9 @@ const saveMember = within(payloads.member, byGuildId, (context, server, _, raw) 
   context.sync.change(server.guildId, member.userId, member);
   enqueue(context, server, async (store) => {
     const arrival = await store.saveMember(server.guildId, member);
-    if (arrival) context.deps.arrived?.(server.guildId, [arrival]);
+    if (!arrival) return;
+    if (!server.held) context.deps.arrived?.(server.guildId, [arrival]);
+    else if (server.held.length < MAX_HELD) server.held.push(arrival);
   });
 });
 
@@ -308,7 +318,10 @@ function createSync(context: Context): MemberSync {
       enqueue(context, server, async (store) => {
         // Never fresh over a write that failed or a server that is gone.
         if (server.dirty || server.broken || server.presence !== 'present') return;
-        const arrivals = await store.saveMemberList(guildId, members);
+        const written = await store.saveMemberList(guildId, members);
+        // What waited for the list goes with what the list found.
+        const arrivals = [...(server.held ?? []), ...written];
+        server.held = null;
         if (arrivals.length > 0) deps.arrived?.(guildId, arrivals);
         context.sync.saved(guildId);
         deps.logger.info('mirror.synced', { guildId, members: members.length });

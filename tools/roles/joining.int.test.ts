@@ -72,6 +72,8 @@ interface Bot {
   send(type: string, data: unknown): Promise<void>;
   /** The whole member list, as after a start. */
   sync(members: unknown[]): Promise<void>;
+  /** The member list Discord answers with. */
+  chunk(members: unknown[]): Promise<void>;
 }
 
 // What a start of the process builds: nothing of it survives a restart but the database.
@@ -128,11 +130,13 @@ function start(): Bot {
     await Promise.all(caused.splice(0));
     await joins.idle();
   };
+  const chunk: Bot['chunk'] = (members) =>
+    send('GUILD_MEMBERS_CHUNK', { guild_id: GUILD, members, chunk_index: 0, chunk_count: 1, nonce });
   const sync: Bot['sync'] = async (members) => {
     await send('GUILD_CREATE', server());
-    await send('GUILD_MEMBERS_CHUNK', { guild_id: GUILD, members, chunk_index: 0, chunk_count: 1, nonce });
+    await chunk(members);
   };
-  return { roles, setup, joins, send, sync };
+  return { roles, setup, joins, send, sync, chunk };
 }
 
 const role = (roleId: string, position: number, permissions = 0n) => ({
@@ -222,6 +226,18 @@ describe('join roles', () => {
     await restarted.sync(everyone(screened));
     await restarted.send('GUILD_MEMBER_UPDATE', screened);
     await start().sync(everyone(screened));
+
+    expect(added).toEqual([[ANA, JOIN]]);
+  });
+
+  it('reach who joins while the member list is still being read', async () => {
+    const restarted = start();
+    const ana = member(ANA);
+    await restarted.send('GUILD_CREATE', server());
+    await restarted.send('GUILD_MEMBER_ADD', ana);
+    expect(added).toEqual([]);
+
+    await restarted.chunk(everyone(ana));
 
     expect(added).toEqual([[ANA, JOIN]]);
   });
