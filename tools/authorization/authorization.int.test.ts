@@ -153,7 +153,8 @@ beforeAll(async () => {
   const logger = silentLogger();
   authorizer = createAuthorizer({
     pool,
-    manifests: [coreManifest, labManifest],
+    // A system actor is refused unless a manifest declares its origin.
+    manifests: [coreManifest, { ...labManifest, systemOrigins: { 'lab.join': ['lab.manage'] } }],
     requireTwoFactor: true,
     botUserId: () => app.botUserId(),
     logger,

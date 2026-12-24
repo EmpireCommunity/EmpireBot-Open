@@ -11,6 +11,8 @@ export interface PendingSuspension {
   readonly guildId: string;
   readonly userId: string;
   readonly ownerId: string;
+  /** False for the row of an owner's refusal. */
+  readonly suspends: boolean;
   /** As the database holds it: it names this suspension and not a later one of the same person. */
   readonly suspendedAt: string;
 }
@@ -19,7 +21,7 @@ export interface PendingSuspension {
 export async function loadUnannouncedSuspensions(pool: Pick<Pool, 'query'>): Promise<PendingSuspension[]> {
   const { rows } = await pool.query<PendingSuspension>(
     `SELECT s.guild_id::text AS "guildId", s.user_id::text AS "userId", g.owner_id::text AS "ownerId",
-            s.suspended_at::text AS "suspendedAt"
+            s.suspends, s.suspended_at::text AS "suspendedAt"
        FROM empirebot.staff_suspension s
        JOIN empirebot.guild g ON g.id = s.guild_id AND g.left_at IS NULL
       WHERE s.announced_at IS NULL AND s.lifted_at IS NULL
@@ -48,12 +50,12 @@ export async function loadServerOwner(pool: Pick<Pool, 'query'>, guildId: string
   return rows[0]?.ownerId ?? null;
 }
 
-/** Lifts a suspension that stands, with its audit row. Says whether there was one. */
+/** Lifts a suspension that stands, with its audit row. Says whether there was one: a row that suspends nothing is none. */
 export async function liftSuspension(pool: Pool, audit: StaffAudit, userId: string): Promise<boolean> {
   return transaction(pool, async (client) => {
     const { rowCount } = await client.query(
       `UPDATE empirebot.staff_suspension SET lifted_at = now(), lifted_by = $3
-        WHERE guild_id = $1 AND user_id = $2 AND lifted_at IS NULL`,
+        WHERE guild_id = $1 AND user_id = $2 AND lifted_at IS NULL AND suspends`,
       [audit.guildId, userId, audit.actorId],
     );
     if (rowCount !== 1) return false;

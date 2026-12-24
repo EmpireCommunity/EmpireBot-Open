@@ -16,14 +16,30 @@ All notable changes to this project are documented here. The format follows
   dropped is counted in the log once a minute.
 - **`MESSAGE_CONTENT_INTENT`** (default `false`): whether `bot` asks for the privileged Message Content Intent once an
   installed module needs it. `createBotApp` takes `messageContent`.
+- **Temporary bans.** `/moderation ban` takes an optional `duration` (1 hour to 90 days); the bot lifts the ban at its
+  end, also while the module is off, and only when the ban in force is still the one it made. Staff are told of a ban
+  that was not lifted. Without `duration` a ban is permanent, as every ban made before is. Run `migrate` (migration
+  0009) before the new `bot`, then `command deploy`. An older `bot` on the new schema never lifts a temporary ban until
+  it is upgraded again. It also has no text for a `replaced` case in history, and a suspension it records again over an
+  alert-only row stays alert-only, so after rolling forward that person is not suspended.
+- Module manifests take `systemOrigins`: a `system` actor is refused unless its origin is declared with the capability.
+  `ModerationPort` gained `bans` and `mayUnban`, and the moderation service takes `staff` and has `expire`.
 
 ### Fixed
 
 - **The tombstone export** puts its new file on disk before it takes the place of the previous one, never writes a file
   that `apply` would refuse, and both commands tell the age of an entry by the database clock, not the host's.
+- **The audit row of a refused permission change** names the roles and channels of every refused entry, not only those
+  of the first.
+- **The daily purge removes departed members 100 at a time**, each batch committed, instead of all of them in one
+  transaction that a large backlog could keep open past the time of its job.
+- **A tombstone dated in the future** is refused with its own error code, `tombstone_in_future`, instead of the one for
+  a file that is not a tombstone file.
 
 ### Changed
 
+- **The daily reconciliation of moderation reads the ban list in pages** and also runs in servers where the module is
+  off.
 - **The sample command is no longer installed.** Its data stays declared, so it is still exported, erased and purged.
   `command deploy --global` is no longer refused by the shipped `bot`. Run `command deploy` again to replace the
   registered commands.

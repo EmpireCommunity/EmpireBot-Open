@@ -13,6 +13,17 @@ export const MUTE_SECONDS = {
   '28d': 2_419_200,
 } as const;
 
+/** How long a temporary ban lasts; a ban with none is permanent. */
+export const BAN_SECONDS = {
+  '1h': 3600,
+  '1d': 86_400,
+  '3d': 259_200,
+  '1w': 604_800,
+  '2w': 1_209_600,
+  '30d': 2_592_000,
+  '90d': 7_776_000,
+} as const;
+
 /** How much of a banned member's recent messages Discord deletes. */
 export const DELETE_SECONDS = { none: 0, '1h': 3600, '1d': 86_400, '7d': 604_800 } as const;
 
@@ -32,10 +43,17 @@ export const moderationManifest = {
     { key: 'moderation.warn', sensitive: true },
     { key: 'moderation.history', sensitive: false },
   ],
+  // Lifting a temporary ban at its end is the only thing done without a person.
+  systemOrigins: { 'moderation.expiry': ['moderation.ban'] },
   commands: [
     {
       ...command('ban', 'ban'),
-      options: [user, reason, { name: 'delete', type: 'string', choices: Object.keys(DELETE_SECONDS) }],
+      options: [
+        user,
+        reason,
+        { name: 'duration', type: 'string', choices: Object.keys(BAN_SECONDS) },
+        { name: 'delete', type: 'string', choices: Object.keys(DELETE_SECONDS) },
+      ],
     },
     { ...command('unban', 'ban'), options: [user, reason] },
     { ...command('kick', 'kick'), options: [user, reason] },
@@ -55,6 +73,7 @@ export const moderationManifest = {
   queues: [
     { name: 'moderation.recover', options: { retryLimit: 0 } },
     { name: 'moderation.reconcile', options: { retryLimit: 0 } },
+    { name: 'moderation.expire', options: { retryLimit: 0 } },
   ],
   data: moderationData,
 } satisfies ModuleManifest;

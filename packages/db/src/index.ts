@@ -114,6 +114,9 @@ export {
   findOpenCase,
   findPendingCase,
   loadCasesToReconcile,
+  loadDueBans,
+  loadUntoldBans,
+  markBansTold,
   loadPendingCases,
   readHistory,
   recordUndoFailure,
@@ -123,4 +126,4 @@ export {
   settleCase,
   voidCase,
 } from './moderation.js';
-export type { CaseAudit, CaseHistory, CaseSubject, Reservation, Reserved, Settlement } from './moderation.js';
+export type { CaseAudit, CaseHistory, CaseSubject, Reservation, Reserved, Settlement, UntoldBan } from './moderation.js';

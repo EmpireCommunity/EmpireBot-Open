@@ -74,13 +74,20 @@ export function createAuthorizer(options: AuthorizerOptions): Authorizer {
       .flatMap((manifest) => manifest.capabilities ?? [])
       .map(({ key, sensitive }) => [key, { sensitive, setup: isSetupCapability(key) }]),
   );
+  const origins = new Set(
+    options.manifests.flatMap(({ systemOrigins = {} }) =>
+      Object.entries(systemOrigins).flatMap(([origin, allowed]) => allowed.map((key) => `${origin} ${key}`)),
+    ),
+  );
   const denials = createDenialLog({ write: (attempt) => insertDeniedAttempt(pool, attempt), now, logger });
 
   const check = async (request: AuthorizationRequest, capability: CapabilityRule | undefined) => {
     try {
       const bot = botUserId();
       const facts = await loadAuthorizationFacts(pool, queryOf(request, bot));
-      return decide(request, facts, { capability, botUserId: bot, requireTwoFactor, now: now() });
+      const { actor } = request;
+      const originDeclared = actor.kind === 'system' && origins.has(`${actor.origin} ${request.capability}`);
+      return decide(request, facts, { capability, botUserId: bot, originDeclared, requireTwoFactor, now: now() });
     } catch (error) {
       logger.error('permissions.check_failed', { guildId: request.guildId, ...errorSummary(error) });
       return 'permissions_unavailable';

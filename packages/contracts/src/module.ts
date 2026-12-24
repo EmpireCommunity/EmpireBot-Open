@@ -18,6 +18,8 @@ export const MAX_JOB_RETENTION_SECONDS = 7 * 24 * 60 * 60;
 
 const MODULE_ID = /^(?=.{1,32}$)[a-z][a-z0-9]*(-[a-z0-9]+)*$/;
 const QUEUE_NAME = /^[a-z][a-z0-9-]*\.[a-z0-9-]+$/;
+/** `<module>.<rule>`, the shape of a queue name. */
+const ORIGIN_NAME = QUEUE_NAME;
 
 const retention = z.number().int().min(1).max(MAX_JOB_RETENTION_SECONDS);
 
@@ -128,6 +130,12 @@ function referenceIssues(manifest: ModuleManifestInput): Issue[] {
   const commands = new Set((manifest.commands ?? []).map(({ key }) => key));
   const users = [...(manifest.commands ?? []), ...(manifest.components ?? [])];
   return [
+    ...Object.entries(manifest.systemOrigins ?? {}).flatMap(([origin, allowed]): Issue[] => [
+      ...(origin.startsWith(`${manifest.id}.`) ? [] : [[['systemOrigins'], `${origin} is not of this module`] as Issue]),
+      ...allowed
+        .filter((key) => !capabilities.has(key))
+        .map((key): Issue => [['systemOrigins'], `${key} is used but not declared`]),
+    ]),
     ...users.flatMap(({ capability }): Issue[] =>
       capability === undefined || capabilities.has(capability)
         ? []
@@ -149,6 +157,7 @@ export const moduleManifestSchema = z
     queues: z.array(queueDeclarationSchema).optional(),
     intents: z.array(z.enum(INTENT_NAMES)).optional(),
     capabilities: z.array(capabilityDeclarationSchema).optional(),
+    systemOrigins: z.record(z.string().regex(ORIGIN_NAME), z.array(capabilityKeySchema)).optional(),
     commands: z.array(commandDeclarationSchema).optional(),
     components: z.array(componentDeclarationSchema).optional(),
     /** Permissions the features need, for the install link and the diagnostics. */
@@ -169,6 +178,7 @@ type ModuleManifestInput = {
   id: string;
   queues?: QueueDeclaration[] | undefined;
   capabilities?: CapabilityDeclaration[] | undefined;
+  systemOrigins?: Record<string, string[]> | undefined;
   commands?: CommandDeclaration[] | undefined;
   components?: ComponentDeclaration[] | undefined;
   settings?: SettingsDeclaration | undefined;
@@ -179,6 +189,8 @@ export interface ModuleManifest {
   readonly queues?: readonly QueueDeclaration[];
   readonly intents?: readonly IntentName[];
   readonly capabilities?: readonly CapabilityDeclaration[];
+  /** What the module's rules may do without a person: origin (`<module>.<rule>`) to the capabilities it may use. */
+  readonly systemOrigins?: Readonly<Record<string, readonly string[]>>;
   readonly commands?: readonly CommandDeclaration[];
   readonly components?: readonly ComponentDeclaration[];
   readonly botPermissions?: readonly string[];
