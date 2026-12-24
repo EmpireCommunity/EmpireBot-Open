@@ -49,6 +49,8 @@ function linesOf(theCase: ModerationCase) {
     lines.push({ key: 'moderation.history.ends', params: { date: date(endsAt) } });
   }
   if (authorId !== null) lines.push({ key: 'moderation.history.by', params: { author: authorId } });
+  // The rules of the bot are automod's.
+  else if (theCase.rule !== null) lines.push({ key: 'moderation.history.by_rule' });
   lines.push({ key: 'moderation.history.reason', params: { reason }, max: { reason: HISTORY_REASON } });
   return lines;
 }

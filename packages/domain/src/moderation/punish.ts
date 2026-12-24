@@ -44,7 +44,7 @@ export interface PunishRequest {
   readonly notice: (details: NoticeDetails) => MessageSpec;
 }
 
-const punished = ({ kind, number, state, messageSent, endsAt }: ModerationCase): Punished => ({
+export const punished = ({ kind, number, state, messageSent, endsAt }: ModerationCase): Punished => ({
   ok: true,
   number,
   state,
@@ -52,11 +52,18 @@ const punished = ({ kind, number, state, messageSent, endsAt }: ModerationCase):
   ...(kind === 'ban' && { endsAt }),
 });
 
+/** What is asked, by a person or by a rule. */
+export interface Wanted {
+  readonly guildId: string;
+  readonly targetId: string;
+  readonly kind: PunishmentKind;
+  readonly durationSeconds?: number | undefined;
+}
+
 // A pending case is in progress, or recovery's once old; a ban or mute Discord no longer shows makes way.
-async function standing(context: Context, request: PunishRequest): Promise<Refused | null> {
+export async function standing(context: Context, { guildId, targetId, kind }: Wanted): Promise<Refused | null> {
   const { pool } = context;
-  const { kind, targetId } = request;
-  const subject = { guildId: request.staff.guildId, targetId, kind };
+  const subject = { guildId, targetId, kind };
   let pending = await findPendingCase(pool, subject);
   if (pending && (await context.clock()).getTime() - pending.createdAt.getTime() >= PENDING_GRACE_MS) {
     await recoverCase(context, pending);
@@ -75,8 +82,8 @@ async function standing(context: Context, request: PunishRequest): Promise<Refus
 }
 
 // What must be true in Discord before a case is written.
-async function askDiscord(context: Context, { kind, targetId, staff, durationSeconds }: PunishRequest) {
-  const person = { guildId: staff.guildId, userId: targetId };
+export async function askDiscord(context: Context, { guildId, targetId, kind, durationSeconds }: Wanted) {
+  const person = { guildId, userId: targetId };
   try {
     const present = (await context.port.member(person)) !== null;
     if (!present && kind !== 'ban') return refuse({ error: 'not_in_server' });
@@ -110,10 +117,12 @@ const noticeOf = ({ kind, number, reason, endsAt }: ModerationCase, applied = tr
   applied,
 });
 
-async function call(context: Context, request: PunishRequest, theCase: ModerationCase, signal: AbortSignal) {
+type Delivery = Pick<PunishRequest, 'notice' | 'deleteMessageSeconds'>;
+
+async function call(context: Context, request: Delivery, theCase: ModerationCase, signal: AbortSignal) {
   const { port } = context;
   const person = personOf(theCase);
-  const options = { reason: `#${theCase.number} ${theCase.authorId} ${theCase.reason}`, signal };
+  const options = { reason: `#${theCase.number} ${theCase.rule ?? theCase.authorId} ${theCase.reason}`, signal };
   if (signal.aborted) return 'unknown';
   try {
     if (theCase.kind === 'ban') {
@@ -146,7 +155,7 @@ async function conclude(context: Context, theCase: ModerationCase, result: CallR
   return settled ?? (await findCase(context.pool, theCase.guildId, theCase.number)) ?? theCase;
 }
 
-async function apply(context: Context, request: PunishRequest, theCase: ModerationCase, present: boolean) {
+export async function apply(context: Context, request: Delivery, theCase: ModerationCase, present: boolean) {
   // Counted from the reservation: a call a rate limit is holding by then is never sent later.
   const signal = AbortSignal.timeout(context.callLimitMs);
   // Before the call: afterwards there may be no server shared with the member.
@@ -171,6 +180,10 @@ function refusedBy(context: Context, request: PunishRequest, reserved: Exclude<R
   if (status === 'in_progress') return refuse({ error: 'in_progress', caseNumber: reserved.number });
   if (status === 'open') return refuse({ error: 'already', caseNumber: reserved.number });
   if (status === 'suspended') return refuse({ error: 'not_allowed', reasonKey: 'errors.actor_suspended' });
+  // Only a rule's reservation answers these.
+  if (status === 'module_off' || status === 'lifted_since' || status === 'bans_stopped') {
+    throw new Error(`a staff punishment refused as ${status}`);
+  }
   context.authorizer.recordDenied({
     guildId: request.staff.guildId,
     actorKind: 'member',
@@ -198,9 +211,10 @@ export async function punish(context: Context, request: PunishRequest): Promise<
 async function carryOut(context: Context, request: PunishRequest, reason: string): Promise<Punished | Refused> {
   const { staff, kind, targetId, requestId } = request;
   const capability = CAPABILITIES[kind];
-  const held = await standing(context, request);
+  const wanted = { guildId: staff.guildId, targetId, kind, durationSeconds: request.durationSeconds };
+  const held = await standing(context, wanted);
   if (held) return held;
-  const asked = await askDiscord(context, request);
+  const asked = await askDiscord(context, wanted);
   if (!asked.ok) return asked;
   // Again, without the interaction, whose roles are those held before those reads, which a rate limit may have held:
   // the mirror says what the person holds now.

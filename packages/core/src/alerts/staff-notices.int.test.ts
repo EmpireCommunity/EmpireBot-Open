@@ -166,3 +166,27 @@ describe('what staff are told about temporary bans', () => {
     expect(sent[0]?.lines[0]?.key).not.toContain('summary');
   });
 });
+
+describe('what staff are told about rules', () => {
+  const punished: StaffNotice[] = [{ problem: 'punished_mute', rule: 'lab.flood', number: 1, memberId: '40' }];
+
+  it('tells the owner too that automatic bans stopped, and only that one', async () => {
+    await channel();
+    const { staffNotices } = service();
+
+    await staffNotices.tell(GUILD, punished);
+    await staffNotices.tell(GUILD, [{ problem: 'bans_stopped', rule: 'lab.bait' }]);
+
+    expect(tried).toEqual([CHANNEL, CHANNEL, 'owner']);
+  });
+
+  it('keeps the lines of rules apart from those of bans that were not lifted', async () => {
+    await channel();
+    const { staffNotices } = service();
+    for (let index = 0; index < 25; index += 1) await staffNotices.tell(GUILD, punished);
+
+    await staffNotices.tell(GUILD, notices(1));
+
+    expect(sent.at(-1)?.lines).toEqual([{ key: 'moderation.alerts.not_lifted', params: { number: 1, member: '40' } }]);
+  });
+});

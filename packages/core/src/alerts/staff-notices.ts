@@ -6,8 +6,9 @@ import type { AlertLine } from './classify.js';
 import type { Posted } from './suspensions.js';
 
 /**
- * What moderation tells staff about temporary bans (docs/contracts/moderation.md, "Telling staff"), on the route of the
- * change alerts and apart from their volume: it neither counts for their summary nor closes their window.
+ * What moderation tells staff about temporary bans and punishments by a rule (docs/contracts/moderation.md, "Telling
+ * staff"), on the route of the change alerts and apart from their volume: it neither counts for their summary nor closes
+ * their window.
  */
 
 /** Lines a server gets in one alert window; past them, a count. */
@@ -54,17 +55,34 @@ export async function channelElseOwner(
   return { posted, ...(channelId !== null && { channel }) };
 }
 
-const lineOf = ({ problem, number, memberId }: StaffNotice): AlertLine =>
-  memberId === null
-    ? { key: `moderation.alerts.${problem}_erased`, params: { number } }
-    : { key: `moderation.alerts.${problem}`, params: { number, member: memberId } };
+function lineOf(notice: StaffNotice): AlertLine {
+  if (notice.problem === 'bans_stopped') {
+    return { key: 'moderation.alerts.bans_stopped', params: { rule: notice.rule } };
+  }
+  if (notice.problem === 'over_limit') {
+    return { key: 'moderation.alerts.over_limit', params: { rule: notice.rule, member: notice.memberId } };
+  }
+  const { problem, number, memberId } = notice;
+  if (memberId === null) return { key: `moderation.alerts.${problem}_erased`, params: { number } };
+  const rule = 'rule' in notice ? { rule: notice.rule } : {};
+  return { key: `moderation.alerts.${problem}`, params: { number, member: memberId, ...rule } };
+}
+
+// What rules did has its own lines of a window: it never crowds out a ban that was not lifted.
+const windowOf = (guildId: string, notices: readonly StaffNotice[]) =>
+  `${guildId}:${notices.some((notice) => 'rule' in notice) ? 'rules' : 'bans'}`;
 
 export function createStaffNotices(options: StaffNoticeOptions): ModerationStaffPort {
   const { pool, logger, windowMinutes, now = Date.now, send } = options;
   // Kept in memory: after a restart a server starts a window anew.
   const windows = new Map<string, Window>();
 
-  async function post(guildId: string, window: Window, lines: readonly AlertLine[]): Promise<Posted> {
+  async function post(
+    guildId: string,
+    window: Window,
+    lines: readonly AlertLine[],
+    ownerToo: boolean,
+  ): Promise<Posted> {
     const destination = await loadAlertDestination(pool, guildId);
     if (!destination) return 'failed';
     const { posted, channel } = await channelElseOwner(
@@ -73,23 +91,30 @@ export function createStaffNotices(options: StaffNoticeOptions): ModerationStaff
       window.channel,
     );
     if (channel) window.channel = channel;
+    // Told in the channel: the owner hears of this one by direct message as well.
+    else if (ownerToo && destination.channelId !== null && posted === 'sent') {
+      await send(guildId, { ownerId: destination.ownerId }, lines);
+    }
     return posted;
   }
 
   return {
     async tell(guildId, notices) {
       const time = now();
-      let window = windows.get(guildId);
+      const key = windowOf(guildId, notices);
+      let window = windows.get(key);
       if (!window || time >= window.until) {
         window = { until: time + windowMinutes * 60_000, lines: 0, failed: false };
-        windows.set(guildId, window);
+        windows.set(key, window);
       }
       if (window.failed) return false;
       const shown = notices.slice(0, Math.max(0, LINES - window.lines));
       const rest = notices.length - shown.length;
-      const more = rest > 0 ? [{ key: 'moderation.alerts.more', params: { count: rest } }] : [];
+      const counted = key.endsWith(':rules') ? 'more_actions' : 'more';
+      const more = rest > 0 ? [{ key: `moderation.alerts.${counted}`, params: { count: rest } }] : [];
       try {
-        const posted = await post(guildId, window, [...shown.map(lineOf), ...more]);
+        const stopped = notices.some(({ problem }) => problem === 'bans_stopped');
+        const posted = await post(guildId, window, [...shown.map(lineOf), ...more], stopped);
         if (posted === 'failed') {
           window.failed = true;
           return false;

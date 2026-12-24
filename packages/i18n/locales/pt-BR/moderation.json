@@ -170,7 +170,12 @@
     "not_lifted_erased": "#{{number}}: banimento temporário vencido, ainda não retirado.",
     "replaced": "#{{number}}, ID {{member}}: há outro banimento em vigor; ele fica até a staff retirar.",
     "replaced_erased": "#{{number}}: há outro banimento em vigor; ele fica até a staff retirar.",
-    "more": "E mais {{count}} banimentos temporários para conferir."
+    "more": "E mais {{count}} banimentos temporários para conferir.",
+    "punished_ban": "{{rule}}: o ID {{member}} foi banido por um tempo, caso #{{number}}.",
+    "punished_mute": "{{rule}}: o ID {{member}} foi silenciado, caso #{{number}}.",
+    "over_limit": "{{rule}}: o limite de punições automáticas foi atingido, então o ID {{member}} não foi punido.",
+    "bans_stopped": "{{rule}}: os banimentos automáticos atingiram o limite e foram suspensos. Os membros são silenciados no lugar.",
+    "more_actions": "E mais {{count}} ações automáticas."
   },
   "errors": {
     "banned_outside": "Esse usuário já está banido fora dos casos do bot, e um banimento temporário daria um fim a esse banimento. Nada foi feito.",
@@ -237,6 +242,7 @@
       "not_found": "Não encontrado em {{date}}"
     },
     "by": "Por ID {{author}}",
+    "by_rule": "Pelo automod",
     "reason": "Motivo: {{reason}}"
   }
 }

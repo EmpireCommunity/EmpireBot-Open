@@ -20,8 +20,11 @@ export interface ModerationOptions {
   readonly port: ModerationPort;
   /** Where staff hear of temporary bans that were not lifted. */
   readonly staff: ModerationStaffPort;
-  /** Bans and kicks a staff member may make in the window. */
-  readonly limit: { readonly punishments: number; readonly windowMinutes: number };
+  /**
+   * Bans and kicks a staff member may make in the window; `rules`, the automatic bans a server may get in it, and mutes
+   * apart.
+   */
+  readonly limit: { readonly punishments: number; readonly windowMinutes: number; readonly rules?: number };
   readonly logger: Logger;
   /** The database's clock when absent. */
   readonly now?: () => Date;
@@ -115,13 +118,15 @@ export interface Context extends ModerationOptions {
   readonly expiryLimitMs: number;
   /** The members whose ban or mute something is working on: see `lockKey`. */
   readonly locks: Set<string>;
+  /** Until when each server has heard of a rule refused over its limit. */
+  readonly overLimit: Map<string, number>;
 }
 
 export function contextOf(options: ModerationOptions): Context {
   const { now, pool, callLimitMs = CALL_LIMIT_MS, messageLimitMs = MESSAGE_LIMIT_MS } = options;
   const { expiryLimitMs = EXPIRY_LIMIT_MS } = options;
   const clock = async () => (now ? now() : databaseNow(pool));
-  return { ...options, callLimitMs, messageLimitMs, expiryLimitMs, clock, locks: new Set() };
+  return { ...options, callLimitMs, messageLimitMs, expiryLimitMs, clock, locks: new Set(), overLimit: new Map() };
 }
 
 /** The ban, the unban and the expiry of one member of a server never run together in the process. */
@@ -155,11 +160,12 @@ export async function oneAtATime<Answer>(
  * the id is whichever the reason holds, and the whole is built with it before the cut, which its length moves.
  */
 export function isCaseBan(
-  { number, authorId, authorErased, reason }: ModerationCase,
+  { number, authorId, authorErased, rule, reason }: ModerationCase,
   banReason: string | null,
 ): boolean {
   if (banReason === null) return false;
-  const author = authorErased ? new RegExp(`^#${number} (\\d{1,20}) `).exec(banReason)?.[1] : authorId;
+  const person = authorErased ? new RegExp(`^#${number} (\\d{1,20}) `).exec(banReason)?.[1] : authorId;
+  const author = rule ?? person;
   return typeof author === 'string' && banReason === auditReason(`#${number} ${author} ${reason}`);
 }
 

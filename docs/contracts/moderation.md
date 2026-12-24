@@ -111,8 +111,12 @@ with these differences:
 | Audit log reason | `#<case> <rule> <reason>`, cut as any other |
 | Audit rows | actor `system`, the rule, also when recovery or expiry writes them |
 | Idempotency | the interaction id is `automod:<message id>`: an event delivered again answers with the same case. An open mute or ban of the member refuses a second one |
-| Undo | `/moderation unmute` and `unban`, as for any case. A message posted before the member's last undo starts no new punishment |
+| Undo | `/moderation unmute` and `unban`, as for any case. A message posted before the member's last undo starts no new punishment, also when staff undid it in Discord itself |
 | Member | the same direct message as a staff punishment |
+| Staff | told on the route of the change alerts, ids and codes only: each automatic punishment, the first refusal over a limit in a window, and that bans stopped, this one to the owner by direct message too |
+
+The service refuses the owner, the bot and whoever is above the bot. Who else a rule spares (staff, exempt roles and
+channels) is the rule's to decide before it asks ([automod](messages.md#threads-exempt-roles-and-channels)).
 
 **Limits**, counted over the cases with a rule, per server, in `PUNISHMENT_WINDOW_MINUTES`, under the case counter's lock,
 apart from those of staff, and for cases of every state:
@@ -199,10 +203,10 @@ change alerts nor close their window, so a change of grants is still posted alon
 
 | Closed as | When | `audit_event` |
 |---|---|---|
-| `expired` | the bot lifted it at its end, or found it gone once the end had passed | actor `system` `moderation.expiry`, `success`, whoever noticed (expiry, reconciliation or a command) |
+| `expired` | the bot lifted it at its end, or found it gone once the end had passed | actor `system` `moderation.expiry`, or the rule for a ban a rule made, `success`, whoever noticed (expiry, reconciliation or a command) |
 | `lifted` | a staff member's unban, also one found done later | the staff member, as today |
 | `lifted_by_hand` | an `applied` case found gone before its end | none |
-| `replaced` | at the end, the ban in force is not the case's | actor `system` `moderation.expiry`, `failure` |
+| `replaced` | at the end, the ban in force is not the case's | actor `system` `moderation.expiry`, or the rule, `failure` |
 | `not_found` | an `unknown` case found not in force before its end | as written when it was settled |
 
 A ban still open 1 hour after its end also gets one `failure` row, when staff are told. [Audit](#audit) says what these
