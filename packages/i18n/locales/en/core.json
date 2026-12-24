@@ -112,7 +112,7 @@
       "pending": "A deletion you confirmed is still running. There is nothing else you need to do.",
       "tooSoon": "You can confirm one deletion per hour. Use /bot data delete again in {{minutes}} min."
     },
-    "policy": "Privacy policy of this server: {url}"
+    "policy": "Privacy policy of this server: {{url}}"
   },
   "preferences": {
     "saved": "Done, your preferences are saved.",

@@ -45,50 +45,50 @@
   },
   "list": {
     "none": "No edited or deleted message to show here.",
-    "header": "Edited and deleted messages: {total}. Page {page} of {pages}. Read one with `/message-log show`.",
-    "edited": "`{message}` in <#{channel}> by <@{author}>, edited <t:{at}:f>",
-    "deleted": "`{message}` in <#{channel}> by <@{author}>, deleted <t:{at}:f>"
+    "header": "Edited and deleted messages: {{total}}. Page {{page}} of {{pages}}. Read one with `/message-log show`.",
+    "edited": "`{{message}}` in <#{{channel}}> by <@{{author}}>, edited <t:{{at}}:f>",
+    "deleted": "`{{message}}` in <#{{channel}}> by <@{{author}}>, deleted <t:{{at}}:f>"
   },
   "show": {
-    "header": "Message `{message}` in <#{channel}> by <@{author}>, posted <t:{posted}:f>",
-    "edited": "Last edited <t:{at}:f>",
-    "deleted": "Deleted <t:{at}:f>",
-    "removed": "Removed by the rule {rule}",
-    "attachments_one": "{count} attachment, which is not kept",
-    "attachments_other": "{count} attachments, which are not kept",
-    "stickers_one": "{count} sticker",
-    "stickers_other": "{count} stickers",
+    "header": "Message `{{message}}` in <#{{channel}}> by <@{{author}}>, posted <t:{{posted}}:f>",
+    "edited": "Last edited <t:{{at}}:f>",
+    "deleted": "Deleted <t:{{at}}:f>",
+    "removed": "Removed by the rule {{rule}}",
+    "attachments_one": "{{count}} attachment, which is not kept",
+    "attachments_other": "{{count}} attachments, which are not kept",
+    "stickers_one": "{{count}} sticker",
+    "stickers_other": "{{count}} stickers",
     "forwarded": "A forwarded message: its text is another person's and is not kept",
-    "version": "Until <t:{at}:f>: {text}",
-    "current": "Last text: {text}"
+    "version": "Until <t:{{at}}:f>: {{text}}",
+    "current": "Last text: {{text}}"
   },
   "settings": {
-    "screen": "**Message log.** The text of messages is kept for {days} days after they are posted.",
-    "address": "Privacy policy: {url}",
+    "screen": "**Message log.** The text of messages is kept for {{days}} days after they are posted.",
+    "address": "Privacy policy: {{url}}",
     "noAddress": "No privacy policy address is set: **nothing is recorded** until it is.",
     "noIntent": "The bot does not read message content (Message Content intent): **no text is stored**.",
     "noticePublic": "Members without any role can see the notice channel.",
-    "hidden": "Hidden from the bot, so not covered: <#{channel}>",
-    "hiddenMore_one": "and {count} more hidden channel",
-    "hiddenMore_other": "and {count} more hidden channels",
+    "hidden": "Hidden from the bot, so not covered: <#{{channel}}>",
+    "hiddenMore_one": "and {{count}} more hidden channel",
+    "hiddenMore_other": "and {{count}} more hidden channels",
     "pickNotice": "Notice channel (none: no notices)",
     "pickIgnored": "Channels that are not recorded",
     "setAddress": "Set the privacy policy address"
   },
   "notice": {
-    "edited": "Edited: message `{message}` in <#{channel}>",
-    "deleted": "Deleted: message `{message}` in <#{channel}>",
-    "more_one": "and {count} more change",
-    "more_other": "and {count} more changes",
-    "hidden_one": "{count} change in a channel not open to everyone",
-    "hidden_other": "{count} changes in channels not open to everyone",
-    "bulk_one": "{count} message deleted in bulk",
-    "bulk_other": "{count} messages deleted in bulk",
-    "lost_one": "{count} message event was not recorded",
-    "lost_other": "{count} message events were not recorded"
+    "edited": "Edited: message `{{message}}` in <#{{channel}}>",
+    "deleted": "Deleted: message `{{message}}` in <#{{channel}}>",
+    "more_one": "and {{count}} more change",
+    "more_other": "and {{count}} more changes",
+    "hidden_one": "{{count}} change in a channel not open to everyone",
+    "hidden_other": "{{count}} changes in channels not open to everyone",
+    "bulk_one": "{{count}} message deleted in bulk",
+    "bulk_other": "{{count}} messages deleted in bulk",
+    "lost_one": "{{count}} message event was not recorded",
+    "lost_other": "{{count}} message events were not recorded"
   },
   "alerts": {
-    "limit": "<@{member}> reached the limit of reads of the message log: 30 in 10 minutes."
+    "limit": "<@{{member}}> reached the limit of reads of the message log: 30 in 10 minutes."
   },
   "errors": {
     "not_found": "No edited or deleted message of that id can be shown to you.",
