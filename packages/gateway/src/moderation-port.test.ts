@@ -33,6 +33,7 @@ const translator = createTranslator(
 interface Sent {
   readonly method: string;
   readonly path: string;
+  readonly query: string;
   readonly headers: Record<string, string>;
   readonly body: unknown;
 }
@@ -55,6 +56,7 @@ function connected(answer: (sent: Sent) => Response = done, view: GuildView = gu
       const one = {
         method: String(init.method),
         path: new URL(url).pathname.replace('/api/v10', ''),
+        query: new URL(url).search,
         headers: init.headers as Record<string, string>,
         body: typeof init.body === 'string' ? (JSON.parse(init.body) as unknown) : undefined,
       };
@@ -249,7 +251,7 @@ describe('what the end of a temporary ban asks', () => {
     const test = connected(() => Response.json([{ reason: null, user: { id: '7' } }]));
 
     expect(await test.port.bans(GUILD, '6')).toEqual(['7']);
-    expect(test.sent).toMatchObject([{ method: 'GET', path: `/guilds/${GUILD}/bans` }]);
+    expect(test.sent).toMatchObject([{ method: 'GET', path: `/guilds/${GUILD}/bans`, query: '?limit=1000&after=6' }]);
   });
 
   it('sends nothing for a read of a ban whose signal aborted', async () => {

@@ -82,6 +82,17 @@ describe('what staff are told about temporary bans', () => {
     expect(sent[0]?.lines).toEqual([{ key: 'moderation.alerts.not_lifted', params: { number: 1, member: '40' } }]);
   });
 
+  it('does not ask a channel that refused again in the same window', async () => {
+    await channel();
+    failing.set(CHANNEL, channelRefuses);
+    const { staffNotices } = service();
+
+    await staffNotices.tell(GUILD, notices(1));
+    await staffNotices.tell(GUILD, notices(1));
+
+    expect(tried).toEqual([CHANNEL, 'owner', 'owner']);
+  });
+
   it('counts as told when Discord refuses both', async () => {
     await channel();
     failing.set(CHANNEL, channelRefuses).set('owner', ownerRefuses);

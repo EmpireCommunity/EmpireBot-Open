@@ -31,6 +31,8 @@ interface Window {
   lines: number;
   /** A message did not arrive: nothing more is tried until the window ends. */
   failed: boolean;
+  /** Why the channel did not take one: it is not asked again in this window, as a refused request counts against us. */
+  channel?: Exclude<Posted, 'sent'>;
 }
 
 const lineOf = ({ problem, number, memberId }: StaffNotice): AlertLine =>
@@ -44,12 +46,13 @@ export function createStaffNotices(options: StaffNoticeOptions): ModerationStaff
   const windows = new Map<string, Window>();
 
   // The channel, else the owner. 'refused' when neither ever will take it.
-  async function post(guildId: string, lines: readonly AlertLine[]): Promise<Posted> {
+  async function post(guildId: string, window: Window, lines: readonly AlertLine[]): Promise<Posted> {
     const destination = await loadAlertDestination(pool, guildId);
     if (!destination) return 'failed';
     const { channelId, ownerId } = destination;
-    const channel = channelId === null ? 'refused' : await send(guildId, { channelId }, lines);
+    const channel = channelId === null ? 'refused' : (window.channel ?? (await send(guildId, { channelId }, lines)));
     if (channel === 'sent') return channel;
+    if (channelId !== null) window.channel = channel;
     const owner = await send(guildId, { ownerId }, lines);
     if (owner === 'sent') return owner;
     return channel === 'refused' && owner === 'refused' ? 'refused' : 'failed';
@@ -68,7 +71,7 @@ export function createStaffNotices(options: StaffNoticeOptions): ModerationStaff
       const rest = notices.length - shown.length;
       const more = rest > 0 ? [{ key: 'moderation.alerts.more', params: { count: rest } }] : [];
       try {
-        const posted = await post(guildId, [...shown.map(lineOf), ...more]);
+        const posted = await post(guildId, window, [...shown.map(lineOf), ...more]);
         if (posted === 'failed') {
           window.failed = true;
           return false;
