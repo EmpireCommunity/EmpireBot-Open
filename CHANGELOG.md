@@ -8,6 +8,9 @@ All notable changes to this project are documented here. The format follows
 
 ### Changed
 
+- **`web` requires `PUBLIC_URL` and `DISCORD_CLIENT_ID`**, and Compose publishes it on `127.0.0.1:8080`.
+- Migration 0006 takes from the `web` database role every right the verification page does not use, until the panel is
+  built.
 - **`PSEUDONYM_KEY` and `SESSION_KEY` need at least 32 characters**: a shorter one stops the start.
 - **Module manifests take `data`**, the data about people the module holds and its export, erase and purge hooks; a
   manifest without it stops the boot. A module that holds none declares `NO_MEMBER_DATA`.
@@ -28,6 +31,9 @@ All notable changes to this project are documented here. The format follows
 
 ### Added
 
+- **Two-factor verification page:** staff sign in with Discord, and `web` records for 30 days that the account has
+  two-factor authentication on, or removes the record when it does not. The `two_factor_required` refusal says the
+  page's address when `bot` has `PUBLIC_URL`.
 - **My data:** `/bot data export` gives a member a file with what the bot holds about them in that server, once an hour,
   and `/bot data delete` deletes it after a confirmation button that works for 5 minutes, one deletion an hour. Both
   work for blocked members and for modules that are off.

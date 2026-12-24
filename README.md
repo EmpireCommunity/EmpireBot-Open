@@ -8,12 +8,12 @@ Licensed under GPL-3.0.
 
 ## Status
 
-**Early development: there are no features yet.** `migrate` prepares the database, and `bot` and `web` start, connect to
+**Early development: there are few features yet.** `migrate` prepares the database, and `bot` and `web` start, connect to
 it and answer a health check. `bot` connects to Discord and has `/bot` (the member's preferences and the server's
 modules, language, permissions, alerts and blocks) and a sample command, whose module is off in a server until staff
 switch it on. Members export and delete their own data with `/bot data`. The commands that change permissions or block members ask for a recent two-factor confirmation, which
-nothing records yet: they refuse everyone outside a development setup that turns that requirement off. It needs the Server Members Intent turned on, and its commands are registered by a
-separate step ([gateway](packages/gateway/README.md)). The web process serves no panel. The phase 0 contracts were
+`web` records: staff sign in with Discord on [its one page](#two-factor-verification-page). It needs the Server Members Intent turned on, and its commands are registered by a
+separate step ([gateway](packages/gateway/README.md)). The web process serves no panel yet. The phase 0 contracts were
 approved by the maintainers on 2026-12-08. The development plan and roadmap are in [docs/plan.md](docs/plan.md).
 
 ## Quick start (development)
@@ -68,6 +68,29 @@ The intent is that anyone can host it:
 - The shared code is also published as packages, for projects that build their own modules on it
 
 You will create your own Discord application and bot token. Setup instructions arrive with the first release.
+
+### Two-factor verification page
+
+Staff confirm that their Discord account has two-factor authentication on by signing in on the page `web` serves. The
+confirmation counts for 30 days. It needs an https address of your own.
+
+1. In the Discord Developer Portal, under OAuth2, add the redirect `<your address>/auth/callback`, exactly, for
+   example `https://staff.example.com/auth/callback`. Save the client secret in `secrets/discord_client_secret`, as
+   the header of `compose.yaml` says for every secret, `chmod 444` included.
+2. In a `.env` file beside `compose.yaml`, set `PUBLIC_URL` to the address, without a trailing slash, and `DISCORD_CLIENT_ID` to the application id. `bot`
+   reads `PUBLIC_URL` too, to say the address to whoever has to verify.
+3. Put an HTTPS reverse proxy on the same machine in front of `127.0.0.1:8080`, then `docker compose up -d`. If your
+   address has a path, the proxy keeps it. Leave query strings out of the proxy's access log: the callback address
+   carries the sign-in code. `WEB_PUBLISH` changes the published address and port. A proxy in a container cannot reach
+   `127.0.0.1` of the host: publish on an address it can reach, never one open to the internet.
+4. So that the limits count each visitor rather than the proxy, set `TRUSTED_PROXIES` to the address `web` sees the
+   proxy connect from (with a proxy on the host, the gateway that `docker network inspect empirebot_outbound` shows)
+   and `CLIENT_ADDRESS_HEADER` to the header your proxy sets, for example `X-Forwarded-For`. Without this, all visitors
+   share one limit and one of them can lock everybody out.
+
+With Cloudflare Access in front, `ACCESS_TEAM_DOMAIN` and `ACCESS_AUDIENCE` make `web` refuse every request without a
+valid Access token. An address reachable from the whole internet should turn this check on: the limits slow an attack
+from many addresses, they do not stop it.
 
 ### Deleted data and backups
 

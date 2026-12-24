@@ -1,0 +1,17 @@
+{
+  "verify": {
+    "title": "Staff verification",
+    "intro": "Confirm that your Discord account uses two-factor authentication to unlock staff commands. We keep your Discord ID and the time, for up to 30 days.",
+    "signIn": "Sign in with Discord",
+    "back": "Back to the start",
+    "recorded": "Verification complete. The commands your permissions allow work for 30 days. You can close this page.",
+    "twoFactorOff": "Your account does not have two-factor authentication on. Turn it on in User Settings > My Account and try again. Any earlier verification was removed.",
+    "notEligible": "This account has no staff permission that needs this verification. Nothing was recorded. Check that you signed in with the right account.",
+    "cancelled": "You cancelled the authorization. Nothing changed.",
+    "invalid": "This request expired or is not valid. Start again.",
+    "discordUnavailable": "We could not reach Discord. Try again in a few minutes.",
+    "syncing": "The bot is still syncing the server. Try again in a few minutes.",
+    "tooMany": "Too many attempts. Wait a few minutes.",
+    "failed": "Something went wrong. Try again later."
+  }
+}

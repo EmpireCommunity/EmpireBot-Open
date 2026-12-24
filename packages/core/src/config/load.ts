@@ -3,6 +3,7 @@ import { z } from 'zod';
 import type { Secret } from '../secret.js';
 import { ConfigError, type ConfigProblem } from './error.js';
 import { type Environment, isSet, readSecret, refuseSecrets, type SecretResult } from './secrets.js';
+import { readPublicUrl, readWebListener, type WebListener } from './web.js';
 
 export const LOG_LEVELS = ['fatal', 'error', 'warn', 'info', 'debug'] as const;
 export type LogLevel = (typeof LOG_LEVELS)[number];
@@ -44,9 +45,13 @@ export interface BotConfig extends CommonConfig, StaffSecurity {
   readonly tombstoneDays: number;
   /** Servers the bot serves; empty means every server (docs/contracts/module.md, "Interaction pipeline"). */
   readonly allowedGuildIds: readonly string[];
+  /** Where people verify two-factor; a refusal that asks for it says the address when there is one. */
+  readonly publicUrl?: string;
 }
 
-export interface WebConfig extends CommonConfig, StaffSecurity {
+export interface WebConfig extends CommonConfig, StaffSecurity, WebListener {
+  /** The address browsers use, without a trailing slash. */
+  readonly publicUrl: string;
   readonly healthPort: number;
   readonly discordClientSecret: Secret;
   readonly sessionKey: Secret;
@@ -215,6 +220,12 @@ function load(processName: ProcessName, env: Environment) {
     processName === 'migrate'
       ? { security: { appProfile: 'production', requireStaffTwoFactor: true } as const, problems: [] }
       : readStaffSecurity(env, settings.SECRETS_FILES_ONLY === 'true');
+  const development = staff.security.appProfile === 'development';
+  const address =
+    processName === 'migrate'
+      ? { url: undefined, problems: [] }
+      : readPublicUrl(env, { required: processName === 'web', development });
+  const web = processName === 'web' ? readWebListener(env) : undefined;
   const allProblems = [
     problems,
     allowed.problems,
@@ -222,6 +233,8 @@ function load(processName: ProcessName, env: Environment) {
     alerts.problems,
     tombstones.problems,
     staff.problems,
+    address.problems,
+    web?.problems ?? [],
     refused,
     read.problems,
   ].flat();
@@ -248,6 +261,8 @@ function load(processName: ProcessName, env: Environment) {
     memberGraceDays: grace.days,
     alerts: alerts.volume,
     tombstoneDays: tombstones.days,
+    publicUrl: address.url,
+    listener: web?.listener,
   };
   return { common, settings, secret, security, ...extras };
 }
@@ -255,8 +270,9 @@ function load(processName: ProcessName, env: Environment) {
 // The only place of the project that reads the environment (docs/contracts/runtime.md, "Configuration").
 
 export function loadBotConfig(env: Environment = process.env): BotConfig {
-  const { common, settings, secret, security, allowedGuildIds, alerts, tombstoneDays } = load('bot', env);
+  const { common, settings, secret, security, allowedGuildIds, alerts, tombstoneDays, publicUrl } = load('bot', env);
   return {
+    ...(publicUrl !== undefined && { publicUrl }),
     ...common,
     ...security,
     alerts,
@@ -269,10 +285,14 @@ export function loadBotConfig(env: Environment = process.env): BotConfig {
 }
 
 export function loadWebConfig(env: Environment = process.env): WebConfig {
-  const { common, settings, secret, security } = load('web', env);
+  const { common, settings, secret, security, publicUrl, listener } = load('web', env);
+  // Both are read for web, or the load above has already refused.
+  if (publicUrl === undefined || !listener) throw new ConfigError('web', [{ key: 'PUBLIC_URL', reason: 'is required' }]);
   return {
     ...common,
     ...security,
+    ...listener,
+    publicUrl,
     healthPort: settings.HEALTH_PORT,
     discordClientSecret: secret('DISCORD_CLIENT_SECRET'),
     sessionKey: secret('SESSION_KEY'),

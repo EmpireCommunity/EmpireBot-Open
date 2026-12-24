@@ -24,7 +24,13 @@ const database = {
   DATABASE_PASSWORD: 'synthetic-db-password',
 };
 const bot = { ...database, DISCORD_BOT_TOKEN: 'synthetic-token', PSEUDONYM_KEY: 'synthetic-pseudonym'.padEnd(32, '-') };
-const web = { ...database, DISCORD_CLIENT_SECRET: 'synthetic-client', SESSION_KEY: 'synthetic-session'.padEnd(32, '-') };
+const web = {
+  ...database,
+  DISCORD_CLIENT_SECRET: 'synthetic-client',
+  SESSION_KEY: 'synthetic-session'.padEnd(32, '-'),
+  DISCORD_CLIENT_ID: '100000000000000001',
+  PUBLIC_URL: 'https://staff.example.com',
+};
 const values = [...Object.values(bot), ...Object.values(web)].filter((value) => value.startsWith('synthetic'));
 
 function without(env: Record<string, string>, name: string): Record<string, string> {

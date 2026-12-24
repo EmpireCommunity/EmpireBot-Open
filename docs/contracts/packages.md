@@ -102,6 +102,9 @@ createBotApp({ modules, translator, ports, logger, token, allowedGuildIds, mirro
 createWebApp({ modules, catalogs, pages, config })
 ```
 
+Until the panel is built, `createWebApp` serves only the verification page and takes no `pages`
+([its composition](panel.md#composition), proposed).
+
 For the bot, every port and service is mandatory and has no default. It takes no migrations (`migrate` runs them), and the host
 builds the `translator` from the catalog trees, its own downstream ones included.
 
@@ -148,7 +151,7 @@ tarball holds a file outside the allow list; the secret scan finds anything. It 
 ## 8b. Coverage
 
 CI runs the unit and integration tests together with coverage and fails below the thresholds. **Critical areas** (at
-least 80% of lines and of branches): authorization and its queries, block and cooldown, the interaction router, role
+least 80% of lines and of branches): authorization and its queries, the web login, block and cooldown, the interaction router, role
 mirror, member data (export, erase, purge), configuration and secrets, job data checks and migrations. The rest has a
 global floor set to the measured value, which never goes down.
 

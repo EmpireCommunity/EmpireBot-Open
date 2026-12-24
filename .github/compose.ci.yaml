@@ -3,3 +3,9 @@
 networks:
   outbound:
     internal: true
+services:
+  # web requires both; neither is a real address or application.
+  web:
+    environment:
+      PUBLIC_URL: https://staff.example.invalid
+      DISCORD_CLIENT_ID: '100000000000000000'

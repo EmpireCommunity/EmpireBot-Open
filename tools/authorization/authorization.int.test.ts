@@ -14,6 +14,7 @@ import {
   type TestDatabase,
 } from '../../packages/core/src/testkit/database.testkit.js';
 import { createMirrorStore } from '../../packages/db/src/mirror.js';
+import { recordStaffVerification } from '../../packages/db/src/staff-verification.js';
 import { type BotApp, createBotApp } from '../../packages/gateway/src/app.js';
 import {
   APPLICATION,
@@ -239,7 +240,7 @@ describe('a sensitive capability', () => {
     expect(await send('lock')).toBe(DENIED);
     await grant('lab.manage');
     expect(await send('lock')).toBe(said('errors.two_factor_required'));
-    await database.pool('empirebot_web').query('INSERT INTO empirebot.staff_verification VALUES ($1, now())', [USER]);
+    await recordStaffVerification(database.pool('empirebot_web'), USER);
 
     expect(await send('lock')).toBe(DONE);
 
@@ -298,11 +299,7 @@ describe('the other steps of the pipeline', () => {
   });
 
   it('answer a blocked member nothing at all', async () => {
-    await database.pool('empirebot_web').query(
-      `INSERT INTO empirebot.staff_verification VALUES ($1, now())
-         ON CONFLICT (user_id) DO UPDATE SET verified_at = now()`,
-      [OWNER],
-    );
+    await recordStaffVerification(database.pool('empirebot_web'), OWNER);
     const blocks = createBlockService({ pool: database.pool('empirebot_bot'), authorize: authorizer.authorize });
     const staff = { actor: { kind: 'member', userId: OWNER } } as const;
     expect(await blocks.block({ guildId: GUILD, userId: USER, reason: 'spam', staff })).toEqual({ ok: true });

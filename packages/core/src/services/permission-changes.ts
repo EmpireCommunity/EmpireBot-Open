@@ -9,9 +9,8 @@ import type {
 import type { PermissionPlan } from '@empirecommunity/bot-db';
 
 import { acceptsNoCommandRule } from '../authorization/exemptions.js';
-import { DANGEROUS_PERMISSIONS } from '../authorization/permissions.js';
-import { effectivePermissions, highestPosition, type Roles } from '../authorization/roles.js';
-import { isSetupCapability } from '../authorization/setup.js';
+import { holdsCapability } from '../authorization/holding.js';
+import { highestPosition, type Roles } from '../authorization/roles.js';
 
 /**
  * Who may add, change or remove each grant and command rule (docs/contracts/permissions.md, "Changing grants and
@@ -71,15 +70,9 @@ function judge({ guildId, actor, snapshot, catalog }: ChangeRequest) {
   const roles: Roles = new Map(snapshot.roles.map((role) => [role.roleId, role]));
   const channels = new Set(snapshot.channelIds);
   const isOwner = actor.userId === snapshot.ownerId;
-  const held = [guildId, ...actor.roleIds];
 
-  const holds = (capability: string): boolean => {
-    const { Administrator, ManageGuild } = DANGEROUS_PERMISSIONS;
-    const permissions = effectivePermissions(roles, guildId, actor.roleIds);
-    if (isSetupCapability(capability) && (permissions & (Administrator | ManageGuild)) !== 0n) return true;
-    const own = snapshot.stored.grants.filter((g) => g.capability === capability && held.includes(g.roleId));
-    return own.length > 0 && own.every(({ effect }) => effect === 'allow');
-  };
+  const holds = (capability: string): boolean =>
+    holdsCapability({ guildId, roles, roleIds: actor.roleIds, grants: snapshot.stored.grants }, capability);
 
   // A role that no longer exists has no position to compare.
   const isBelow = (roleId: string) => {

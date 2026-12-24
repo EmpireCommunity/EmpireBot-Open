@@ -1,0 +1,17 @@
+{
+  "verify": {
+    "title": "Verificação de staff",
+    "intro": "Confirme que sua conta do Discord usa a verificação em duas etapas para liberar os comandos de staff. Guardamos seu ID do Discord e o horário, por até 30 dias.",
+    "signIn": "Entrar com o Discord",
+    "back": "Voltar ao início",
+    "recorded": "Verificação concluída. Os comandos que suas permissões liberam funcionam por 30 dias. Pode fechar esta página.",
+    "twoFactorOff": "Sua conta não tem a verificação em duas etapas ativada. Ative em Configurações de usuário > Minha conta e tente de novo. Qualquer verificação anterior foi removida.",
+    "notEligible": "Esta conta não tem permissão de staff que precise desta verificação. Nada foi registrado. Confira se entrou com a conta certa.",
+    "cancelled": "Você cancelou a autorização. Nada mudou.",
+    "invalid": "Este pedido expirou ou não é válido. Comece de novo.",
+    "discordUnavailable": "Não foi possível falar com o Discord agora. Tente de novo em alguns minutos.",
+    "syncing": "O bot ainda está sincronizando o servidor. Tente de novo em alguns minutos.",
+    "tooMany": "Muitas tentativas. Aguarde alguns minutos.",
+    "failed": "Algo deu errado. Tente de novo mais tarde."
+  }
+}
