@@ -38,7 +38,7 @@ export interface ModerationCase {
 export type CallResult = 'done' | 'refused' | 'not_found' | 'unknown';
 
 export interface CallOptions {
-  /** `#<case> <actor id> <reason>`, for the audit log: the port cuts it to what Discord takes. */
+  /** For the audit log, such as `#<case> <actor id> <reason>`: the port cuts it with `auditReason`. */
   readonly reason: string;
   /** Once aborted the call is never sent, also when a rate limit is holding it. */
   readonly signal: AbortSignal;
@@ -48,8 +48,10 @@ export interface CallOptions {
 export interface ModerationPort {
   /** Null when the person is not in the server. */
   member(person: Person): Promise<{ readonly timeoutUntil: Date | null } | null>;
-  /** Null when the person is not banned. */
-  ban(person: Person): Promise<{ readonly reason: string | null } | null>;
+  /** Null when the person is not banned. `signal` aborts the request. */
+  ban(person: Person, signal?: AbortSignal): Promise<{ readonly reason: string | null } | null>;
+  /** Whether the bot holds the permission that lifting a ban needs, with no request to Discord. */
+  mayUnban(guildId: string): Promise<boolean>;
   /** Whether the bot has the permission, and for a member may do it to them. */
   mayAct(person: Person, action: 'ban' | 'kick' | 'mute'): Promise<boolean>;
   addBan(person: Person, options: CallOptions & { readonly deleteMessageSeconds: number }): Promise<CallResult>;

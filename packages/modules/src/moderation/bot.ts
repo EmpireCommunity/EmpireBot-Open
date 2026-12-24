@@ -17,9 +17,11 @@ const option = ({ options }: CommandContext, name: string) => String(options[nam
 
 async function refused(context: CommandContext, refusal: Refused): Promise<void> {
   if (refusal.error === 'not_allowed') return context.reply({ key: refusal.reasonKey });
+  const number = 'caseNumber' in refusal ? refusal.caseNumber : undefined;
   await context.reply({
-    key: `moderation.errors.${refusal.error}`,
-    ...('caseNumber' in refusal && { params: { number: refusal.caseNumber } }),
+    // A ban being made has no case yet.
+    key: `moderation.errors.${refusal.error === 'in_progress' && number === undefined ? 'busy' : refusal.error}`,
+    ...(number !== undefined && { params: { number } }),
   });
 }
 

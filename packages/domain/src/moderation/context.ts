@@ -1,14 +1,15 @@
-import type {
-  CaseState,
-  InteractionContext,
-  MemberActor,
-  ModerationCase,
-  ModerationPort,
-  Person,
-  PunishmentKind,
+import {
+  auditReason,
+  type CaseState,
+  type InteractionContext,
+  type MemberActor,
+  type ModerationCase,
+  type ModerationPort,
+  type Person,
+  type PunishmentKind,
 } from '@empirecommunity/bot-contracts';
 import type { Authorizer, Logger } from '@empirecommunity/bot-core';
-import { type CaseAudit, closeCase, databaseNow, type Pool } from '@empirecommunity/bot-db';
+import { type CaseAudit, closeCase, databaseNow, findOpenCase, type Pool } from '@empirecommunity/bot-db';
 
 /** What the parts of the moderation service share (docs/contracts/moderation.md). */
 
@@ -25,6 +26,8 @@ export interface ModerationOptions {
   readonly callLimitMs?: number;
   /** How long a direct message may take. */
   readonly messageLimitMs?: number;
+  /** How long the expiry waits for the read of a ban, and then for its removal. */
+  readonly expiryLimitMs?: number;
 }
 
 /** Who asks, as the interaction told it. */
@@ -54,7 +57,9 @@ export type ModerationError =
         /** Nobody can say whether the undo happened: the case stays open. */
         | 'unconfirmed';
     }
-  | { readonly error: 'in_progress' | 'already'; readonly caseNumber: number };
+  /** With no number while a ban is being made that has no case yet. */
+  | { readonly error: 'in_progress'; readonly caseNumber?: number }
+  | { readonly error: 'already'; readonly caseNumber: number };
 
 export type Refused = { readonly ok: false } & ModerationError;
 
@@ -87,22 +92,75 @@ export const CAPABILITIES = {
 } as const satisfies Record<PunishmentKind, string>;
 
 export const HISTORY_CAPABILITY = 'moderation.history';
+export const EXPIRY_ORIGIN = 'moderation.expiry';
 export const MODULE_ID = 'moderation';
 
 /** How old a pending case is before something other than its own request settles it. */
 export const PENDING_GRACE_MS = 2 * 60 * 1000;
 const CALL_LIMIT_MS = 60_000;
 const MESSAGE_LIMIT_MS = 5000;
+const EXPIRY_LIMIT_MS = 10_000;
 
 export interface Context extends ModerationOptions {
   readonly clock: () => Promise<Date>;
   readonly callLimitMs: number;
   readonly messageLimitMs: number;
+  readonly expiryLimitMs: number;
+  /** The members whose ban or mute something is working on: see `lockKey`. */
+  readonly locks: Set<string>;
 }
 
 export function contextOf(options: ModerationOptions): Context {
   const { now, pool, callLimitMs = CALL_LIMIT_MS, messageLimitMs = MESSAGE_LIMIT_MS } = options;
-  return { ...options, callLimitMs, messageLimitMs, clock: async () => (now ? now() : databaseNow(pool)) };
+  const { expiryLimitMs = EXPIRY_LIMIT_MS } = options;
+  const clock = async () => (now ? now() : databaseNow(pool));
+  return { ...options, callLimitMs, messageLimitMs, expiryLimitMs, clock, locks: new Set() };
+}
+
+/** The ban, the unban and the expiry of one member of a server never run together in the process. */
+export const lockKey = (
+  { guildId, targetId }: Pick<ModerationCase, 'guildId' | 'targetId'>,
+  kind: 'ban' | 'mute',
+): string => `${guildId}:${targetId}:${kind}`;
+
+/** Runs `work` with the member taken, or answers "in progress", naming the open case when there is one. */
+export async function oneAtATime<Answer>(
+  { locks, pool }: Context,
+  subject: Pick<ModerationCase, 'guildId' | 'targetId'>,
+  kind: 'ban' | 'mute',
+  work: () => Promise<Answer>,
+): Promise<Answer | Refused> {
+  const key = lockKey(subject, kind);
+  if (locks.has(key)) {
+    const open = await findOpenCase(pool, { ...subject, kind });
+    return refuse({ error: 'in_progress', ...(open && { caseNumber: open.number }) });
+  }
+  locks.add(key);
+  try {
+    return await work();
+  } finally {
+    locks.delete(key);
+  }
+}
+
+/**
+ * Whether a ban is the case's: its reason is exactly what the bot sent for it. Once the author is erased from the case,
+ * the id is whichever the reason holds, and the whole is built with it before the cut, which its length moves.
+ */
+export function isCaseBan({ number, authorId, reason }: ModerationCase, banReason: string | null): boolean {
+  if (banReason === null) return false;
+  const author = authorId ?? new RegExp(`^#${number} (\\d{1,20}) `).exec(banReason)?.[1];
+  return author !== undefined && banReason === auditReason(`#${number} ${author} ${reason}`);
+}
+
+/** Rejects at the abort, whatever the work does: the library waits out a rate limit before it looks at a signal. */
+export function within<Answer>(work: Promise<Answer>, signal: AbortSignal): Promise<Answer> {
+  return new Promise((resolve, reject) => {
+    const abort = () => reject(signal.reason as Error);
+    if (signal.aborted) abort();
+    else signal.addEventListener('abort', abort, { once: true });
+    void work.then(resolve, reject).finally(() => signal.removeEventListener('abort', abort));
+  });
 }
 
 export const personOf = ({ guildId, targetId }: Pick<ModerationCase, 'guildId' | 'targetId'>): Person => ({
@@ -169,6 +227,14 @@ export const staffAudit = (
   outcome: CaseAudit['outcome'] = 'success',
 ): CaseAudit => ({ actorKind: 'member', actorId, capability, reason, outcome });
 
+export const expiryAudit = (reason: string, outcome: CaseAudit['outcome'] = 'success'): CaseAudit => ({
+  actorKind: 'system',
+  actorId: EXPIRY_ORIGIN,
+  capability: CAPABILITIES.ban,
+  reason,
+  outcome,
+});
+
 /**
  * Closes a ban or mute that Discord no longer shows: lifted when an undo was asked for, naming who asked, expired when
  * its end passed, and otherwise lifted by hand. Never a pending one.
@@ -181,6 +247,11 @@ export async function closeGone(context: Context, theCase: ModerationCase): Prom
     await closeCase(context.pool, theCase, { at, as: 'lifted', audit });
     return;
   }
-  const expired = endsAt !== null && endsAt <= at;
-  await closeCase(context.pool, theCase, { at, as: expired ? 'expired' : 'lifted_by_hand' });
+  if (endsAt === null || endsAt > at) {
+    await closeCase(context.pool, theCase, { at, as: 'lifted_by_hand' });
+    return;
+  }
+  // The end of a temporary ban is the bot's doing, whoever notices it.
+  const audit = kind === 'ban' ? expiryAudit(theCase.reason) : undefined;
+  await closeCase(context.pool, theCase, { at, as: 'expired', ...(audit && { audit }) });
 }

@@ -8,6 +8,19 @@ import { assertJobData, JobDataError, parseScheduleOptions, parseSendOptions } f
 
 const WEEK = 604_800;
 
+describe('the origins of system actors', () => {
+  it.each([
+    ['an origin of another module', { 'other.expiry': ['moderation.ban'] }],
+    ['a capability the module does not declare', { 'moderation.expiry': ['moderation.kick'] }],
+  ])('refuse %s', (_, systemOrigins) => {
+    const capabilities = [{ key: 'moderation.ban', sensitive: true }];
+    const manifest = { id: 'moderation', data: NO_MEMBER_DATA, capabilities, systemOrigins };
+
+    expect(() => collectQueues([manifest])).toThrow(ManifestError);
+    expect(() => collectQueues([{ ...manifest, systemOrigins: { 'moderation.expiry': ['moderation.ban'] } }])).not.toThrow();
+  });
+});
+
 describe('declared queues', () => {
   it('writes out every option, with 7 days of retention, and puts dead letter queues first', () => {
     const queues = collectQueues([

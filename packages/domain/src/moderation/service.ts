@@ -10,6 +10,7 @@ import {
   type Refused,
   type Staff,
 } from './context.js';
+import { createExpiry } from './expiry.js';
 import { punish, type PunishRequest } from './punish.js';
 import { reconcile, recover } from './recovery.js';
 import { undo, type UndoRequest, type Undone, voidWarning, type VoidRequest } from './undo.js';
@@ -34,15 +35,16 @@ export interface ModerationService {
   /** Settles pending cases older than `olderThanMs`: 0 at start, when no request of this process is running. */
   recover(olderThanMs: number): Promise<void>;
   reconcile(): Promise<void>;
+  /** Lifts the temporary bans whose end passed, until `signal` aborts. */
+  expire(signal: AbortSignal): Promise<void>;
 }
 
 export function createModerationService(options: ModerationOptions): ModerationService {
   const context = contextOf(options);
-  const running = new Set<string>();
 
   return {
     punish: (request) => punish(context, request),
-    undo: (request) => undo(context, request, running),
+    undo: (request) => undo(context, request),
     voidWarning: (request) => voidWarning(context, request),
     async history(staff, targetId, page) {
       const refused = await authorizeStaff(context, staff, HISTORY_CAPABILITY);
@@ -61,5 +63,6 @@ export function createModerationService(options: ModerationOptions): ModerationS
     },
     recover: (olderThanMs) => recover(context, olderThanMs),
     reconcile: () => reconcile(context),
+    expire: createExpiry(context),
   };
 }

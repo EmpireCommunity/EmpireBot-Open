@@ -32,6 +32,8 @@ export const moderationManifest = {
     { key: 'moderation.warn', sensitive: true },
     { key: 'moderation.history', sensitive: false },
   ],
+  // Lifting a temporary ban at its end is the only thing done without a person.
+  systemOrigins: { 'moderation.expiry': ['moderation.ban'] },
   commands: [
     {
       ...command('ban', 'ban'),
@@ -55,6 +57,7 @@ export const moderationManifest = {
   queues: [
     { name: 'moderation.recover', options: { retryLimit: 0 } },
     { name: 'moderation.reconcile', options: { retryLimit: 0 } },
+    { name: 'moderation.expire', options: { retryLimit: 0 } },
   ],
   data: moderationData,
 } satisfies ModuleManifest;

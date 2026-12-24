@@ -47,7 +47,7 @@ describe('holding a capability', () => {
     const rule = { sensitive: false, setup: capability === 'core.setup' };
 
     const allowed =
-      decide(request, facts, { capability: rule, botUserId: undefined, requireTwoFactor: true, now: new Date() }) ===
+      decide(request, facts, { capability: rule, botUserId: undefined, originDeclared: false, requireTwoFactor: true, now: new Date() }) ===
       null;
     const holds = holdsCapability(
       {

@@ -1,9 +1,10 @@
 // What the moderation service asks of Discord, against the library's own REST client with a fake network.
+import { auditReason } from '@empirecommunity/bot-contracts';
 import { createTranslator } from '@empirecommunity/bot-i18n';
 import { Collection, type Guild, PermissionFlagsBits, REST } from 'discord.js';
 import { describe, expect, it, vi } from 'vitest';
 
-import { auditReason, createModerationPort, type GuildView, guildViewOf } from './moderation-port.js';
+import { createModerationPort, type GuildView, guildViewOf } from './moderation-port.js';
 
 const GUILD = '1';
 const OWNER = '2';

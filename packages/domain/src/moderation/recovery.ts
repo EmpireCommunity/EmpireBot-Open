@@ -7,7 +7,7 @@ import {
   type Settlement,
 } from '@empirecommunity/bot-db';
 
-import { CAPABILITIES, closeGone, type Context, isInForce, MODULE_ID, personOf } from './context.js';
+import { CAPABILITIES, closeGone, type Context, isCaseBan, isInForce, MODULE_ID, personOf } from './context.js';
 
 /** Recovery and reconciliation: they read Discord and never call an action again. */
 
@@ -22,15 +22,16 @@ export interface ReadBack {
 
 /** What Discord shows of a case whose call has no answer; null when it cannot be read, so that the case waits. */
 export async function readBack({ port, clock }: Context, theCase: ModerationCase): Promise<ReadBack | null> {
-  const { kind, number, endsAt } = theCase;
+  const { kind, endsAt } = theCase;
   const person = personOf(theCase);
   // Nothing Discord shows says that a kick was ours.
   if (kind === 'kick' || kind === 'warn') return { state: 'unknown' };
   try {
     if (kind === 'ban') {
       const ban = await port.ban(person);
-      if (ban === null) return { state: 'unknown', gone: true };
-      return { state: ban.reason?.startsWith(`#${number} `) ? 'applied' : 'unknown' };
+      // A temporary ban past its end stays open for the expiry, which closes it as expired.
+      if (ban === null) return endsAt && endsAt <= (await clock()) ? { state: 'unknown' } : { state: 'unknown', gone: true };
+      return { state: isCaseBan(theCase, ban.reason) ? 'applied' : 'unknown' };
     }
     const member = await port.member(person);
     // A timeout is assumed to survive a rejoin, to confirm on the test server: a member who left says nothing about it.

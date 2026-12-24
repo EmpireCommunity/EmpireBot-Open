@@ -18,6 +18,7 @@ import {
   type Context,
   isInForce,
   type NoticeDetails,
+  oneAtATime,
   PENDING_GRACE_MS,
   personOf,
   type Punished,
@@ -185,6 +186,13 @@ export async function punish(context: Context, request: PunishRequest): Promise<
   if (refused) return refused;
   const made = await findCaseByRequest(context.pool, staff.guildId, requestId);
   if (made) return punished(made);
+  if (kind !== 'ban') return carryOut(context, request, reason);
+  return oneAtATime(context, { guildId: staff.guildId, targetId }, 'ban', () => carryOut(context, request, reason));
+}
+
+async function carryOut(context: Context, request: PunishRequest, reason: string): Promise<Punished | Refused> {
+  const { staff, kind, targetId, requestId } = request;
+  const capability = CAPABILITIES[kind];
   const held = await standing(context, request);
   if (held) return held;
   const asked = await askDiscord(context, request);

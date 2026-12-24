@@ -109,7 +109,8 @@ const unattended = (kind: 'panel' | 'system', parts: Parts = {}) =>
 
 function check(request: AuthorizationRequest, given = facts(), circumstances: Partial<Circumstances> = {}) {
   const capability = request.capability === undefined ? undefined : { sensitive: false, setup: false };
-  return decide(request, given, { capability, botUserId: BOT, requireTwoFactor: true, now: NOW, ...circumstances });
+  const known = { capability, botUserId: BOT, originDeclared: true, requireTwoFactor: true, now: NOW };
+  return decide(request, given, { ...known, ...circumstances });
 }
 
 const sensitive = { capability: { sensitive: true, setup: false } };
@@ -243,6 +244,7 @@ describe('actors without an interaction', () => {
 
   it('allows work the bot starts for a declared capability, never against the owner or the bot', () => {
     expect(check(unattended('system'))).toBeNull();
+    expect(check(unattended('system'), facts(), { originDeclared: false })).toBe('denied');
     expect(check(unattended('system'), facts(), { capability: undefined })).toBe('denied');
     expect(check(unattended('system', { target: { userId: PEER } }))).toBeNull();
     expect(check(unattended('system', { target: { userId: OWNER } }))).toBe('target_owner');

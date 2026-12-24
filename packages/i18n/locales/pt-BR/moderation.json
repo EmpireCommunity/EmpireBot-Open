@@ -162,6 +162,7 @@
     "discord_refused": "O Discord recusou. Nada mudou.",
     "unconfirmed": "O Discord não confirmou. Confira o servidor e tente de novo.",
     "in_progress": "O caso #{{number}} ainda está em andamento. Tente de novo em instantes.",
+    "busy": "Ainda há algo em andamento sobre o banimento deste membro. Tente de novo em instantes.",
     "already": "Esse membro já tem o caso #{{number}} em vigor."
   },
   "notice": {

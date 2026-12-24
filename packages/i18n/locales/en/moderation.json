@@ -162,6 +162,7 @@
     "discord_refused": "Discord refused it. Nothing changed.",
     "unconfirmed": "Discord did not confirm it. Check the server and try again.",
     "in_progress": "Case #{{number}} is still in progress. Try again in a moment.",
+    "busy": "Something about this member's ban is still in progress. Try again in a moment.",
     "already": "That member already has case #{{number}} in force."
   },
   "notice": {

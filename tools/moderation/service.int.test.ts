@@ -99,6 +99,7 @@ const port: ModerationPort = {
     reading();
     return say.may;
   },
+  mayUnban: async () => say.may,
   addBan: ({ userId }, { reason, signal }) =>
     act('addBan', signal, () => {
       bans.set(userId, reason);

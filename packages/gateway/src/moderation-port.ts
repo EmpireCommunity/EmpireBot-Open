@@ -1,4 +1,11 @@
-import type { CallOptions, CallResult, MessageSpec, ModerationPort, Person } from '@empirecommunity/bot-contracts';
+import {
+  auditReason,
+  type CallOptions,
+  type CallResult,
+  type MessageSpec,
+  type ModerationPort,
+  type Person,
+} from '@empirecommunity/bot-contracts';
 import type { Translator } from '@empirecommunity/bot-i18n';
 import { DiscordAPIError, type Guild, MessageFlags, PermissionFlagsBits, type REST, Routes } from 'discord.js';
 
@@ -85,21 +92,6 @@ async function call(send: () => Promise<unknown>, signal: AbortSignal): Promise<
   }
 }
 
-const MAX_AUDIT_REASON = 512;
-
-/** Cut so that its URL-encoded form is at most 512 characters, never inside a character. */
-export function auditReason(text: string): string {
-  let length = 0;
-  let cut = '';
-  // A lone surrogate cannot be encoded.
-  for (const character of text.replace(/\p{Surrogate}/gu, '\uFFFD')) {
-    length += encodeURIComponent(character).length;
-    if (length > MAX_AUDIT_REASON) break;
-    cut += character;
-  }
-  return cut;
-}
-
 function mayActOn(guild: GuildView, userId: string, roleIds: readonly string[], action: 'ban' | 'kick' | 'mute') {
   const highest = (ids: readonly string[]) => Math.max(0, ...ids.map((id) => guild.roles.get(id)?.position ?? 0));
   if (userId === guild.ownerId || highest(roleIds) >= highest(guild.botRoleIds)) return false;
@@ -115,6 +107,9 @@ const NEEDED = {
   kick: PermissionFlagsBits.KickMembers,
   mute: PermissionFlagsBits.ModerateMembers,
 } as const;
+
+const holds = (guild: GuildView, action: keyof typeof NEEDED) =>
+  (permissionsOf(guild, guild.botRoleIds) & (PermissionFlagsBits.Administrator | NEEDED[action])) !== 0n;
 
 interface MemberPayload {
   readonly roles: readonly string[];
@@ -151,18 +146,19 @@ export function createModerationPort({ connection, translator, resolveLocale }: 
       return { timeoutUntil: until ? new Date(until) : null };
     },
 
-    async ban({ guildId, userId }) {
+    async ban({ guildId, userId }, signal) {
       const found = await read<{ reason?: string | null }>(
-        connection(guildId).rest.get(Routes.guildBan(guildId, userId)),
+        connection(guildId).rest.get(Routes.guildBan(guildId, userId), { signal }),
         UNKNOWN_BAN,
       );
       return found && { reason: found.reason ?? null };
     },
 
+    mayUnban: async (guildId) => holds(connection(guildId).guild, 'ban'),
+
     async mayAct(person, action) {
       const { guild } = connection(person.guildId);
-      const bot = permissionsOf(guild, guild.botRoleIds);
-      if ((bot & (PermissionFlagsBits.Administrator | NEEDED[action])) === 0n) return false;
+      if (!holds(guild, action)) return false;
       const found = await memberOf(person);
       return !found || mayActOn(guild, person.userId, found.roles, action);
     },
