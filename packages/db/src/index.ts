@@ -81,7 +81,23 @@ export {
   PURGE_MESSAGES,
   purgeMessageLog,
   writeMessageLog,
+  type LogChange,
 } from './message-log.js';
+export {
+  auditedRead,
+  type Audited,
+  findLoggedMessage,
+  type ListedMessage,
+  listLogged,
+  loadHiddenChannels,
+  loadLoggedMessage,
+  LOG_READS,
+  type LogFilter,
+  type LoggedMessage,
+  type LoggedPlace,
+  loggedPlaces,
+  type LogRead,
+} from './message-log-read.js';
 export { personFilter } from './person.js';
 export type { PersonFilter } from './person.js';
 export {
