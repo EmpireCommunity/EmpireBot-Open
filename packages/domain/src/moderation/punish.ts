@@ -173,7 +173,7 @@ function refusedBy(context: Context, request: PunishRequest, reserved: Exclude<R
     target: { kind: 'member', id: request.targetId },
     reason: 'limit_reached',
   });
-  return refuse({ error: 'limit_reached' });
+  return refuse({ error: status === 'limit_suspended' ? status : 'limit_reached' });
 }
 
 export async function punish(context: Context, request: PunishRequest): Promise<Punished | Refused> {

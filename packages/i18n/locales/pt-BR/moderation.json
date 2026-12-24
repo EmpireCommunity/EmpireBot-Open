@@ -153,6 +153,7 @@
   "errors": {
     "invalid_reason": "O motivo precisa ter de 1 a 512 caracteres, sem quebras de linha.",
     "limit_reached": "Você atingiu o limite de punições por agora. Nada foi feito.",
+    "limit_suspended": "Você passou do limite de punições: nada foi feito e todas as suas ações sensíveis estão suspensas. Só quem é dono do servidor pode liberar, com /bot reativar.",
     "not_in_server": "Esse usuário não está neste servidor.",
     "bot_cannot": "O bot não pode fazer isso. Um administrador pode conferir as permissões e o cargo dele.",
     "no_open_case": "Não há caso do bot para desfazer.",

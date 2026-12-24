@@ -76,7 +76,8 @@ open. When Discord cannot be read, the case waits. Recovery writes the audit row
 
 **Idempotency:** the case stores the interaction id, unique per server, so a redelivered interaction answers with the
 existing case. A server has at most one open ban and one open mute per member (a partial unique index): a second one is
-refused, naming the open case. A `pending` case refuses a second punishment or an undo with "in progress"; if older than
+refused, naming the open case. A `pending` case refuses a new punishment of the same kind for that member, or its undo,
+with "in progress", while other kinds go on; if older than
 2 minutes, it goes through recovery first. An `applied` or `unknown` open case that Discord no longer shows is closed as
 lifted by hand before a new one; a `pending` case is never closed that way.
 
@@ -166,7 +167,7 @@ A kick or warning is closed when made; a mute at its end or lift; a ban when lif
 | Case: author | staff accountability, the limits | with the case | removed from the case (audit keeps a pseudonym); a case made in the last 24 hours, the largest window, is only marked: the limits keep counting it, history hides the author, and the first daily purge after that removes it |
 | Case: who asked to undo or closed it | staff accountability | with the case | removed from the case |
 | Case: reason for closing | why it was undone | with the case | removed if written by the person erased |
-| Suspension: user | stops a misused account | while it stands; 1 day after a lift | kept while it stands |
+| Suspension: user | stops a misused account | while it stands; 1 day after a lift; the owner's, which suspends nothing, 1 day after it was written | kept while it stands |
 | Suspension: who lifted | accountability | with the row | removed |
 
 - **Link (OD-37):** the case is deleted at the earlier of its own retention and the link end, but never while a ban or
@@ -175,8 +176,9 @@ A kick or warning is closed when made; a mute at its end or lift; a ban when lif
 - Both periods are host configuration (`CASE_RETENTION_DAYS`, `CASE_LINK_DAYS`, 1 to 3650, default 365), written by
   `migrate` to `retention_setting`, which checks the range, like `MEMBER_GRACE_DAYS`.
 - The purge hook closes mutes whose end has passed, module on or off, and removes the authors marked above.
-- The purge hook runs before the core removes departed members, as the data service already orders it. It also removes
-  lifted suspensions, and those of the owner once announced and past the window.
+- The purge hook runs before the core removes departed members, as the data service already orders it.
+- Suspensions are a table of the core, and the core's daily purge removes them: one 1 day after it was lifted, and the
+  owner's row, once announced, 1 day after it was written.
 - Removing a server deletes all three. All user columns are in the module's (or the core's) data declaration.
 
 ## Audit
@@ -190,7 +192,9 @@ recorded by `authorize` and, for the limits, by the service (`denied`), with the
 Not allowed or two-factor needed; suspended; limit reached; in progress; target is self, owner, bot, or above the actor or the bot;
 target not in the server; bot lacks the permission; already banned or muted (case); no open case to undo; no such case;
 invalid reason; mirror not ready; Discord refused; failed with a reference id. Also: Discord could not be read before
-anything was asked of it (`discord_unavailable`), so nothing was written or sent.
+anything was asked of it (`discord_unavailable`), so nothing was written or sent; Discord did not confirm an undo
+(`unconfirmed`), so the case stays open. A limit that suspends says so, and that the server owner lifts it. From
+`/bot unsuspend`: only the owner may (`owner_only`), and there is no suspension to lift (`not_suspended`).
 
 ## Changes this makes elsewhere
 

@@ -153,6 +153,7 @@
   "errors": {
     "invalid_reason": "The reason needs 1 to 512 characters, without line breaks.",
     "limit_reached": "You reached the limit of punishments for now. Nothing was done.",
+    "limit_suspended": "You went over the limit of punishments, so nothing was done and you are now suspended from every sensitive action. Only the server owner can lift it, with /bot unsuspend.",
     "not_in_server": "That user is not in this server.",
     "bot_cannot": "The bot may not do this. A server administrator can check its permissions and its role.",
     "no_open_case": "There is no case of the bot to undo.",

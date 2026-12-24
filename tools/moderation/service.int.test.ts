@@ -518,11 +518,11 @@ describe('the limit', () => {
     expect(await over()).toMatchObject({ ok: true });
   });
 
-  it('refuses just before the window passed', async () => {
+  it('refuses just before the window passed, and says who asked is now suspended', async () => {
     await kicks(10);
     now += 10 * 60_000 - 1;
 
-    expect(await over()).toEqual(refusedWith('limit_reached'));
+    expect(await over()).toEqual(refusedWith('limit_suspended'));
   });
 
   it('counts again from a lift', async () => {
@@ -564,7 +564,7 @@ describe('the limit', () => {
     await query('DELETE FROM empirebot.staff_verification WHERE user_id = $1', [MOD]);
     await query('INSERT INTO empirebot.staff_verification (user_id) VALUES ($1)', [MOD]);
 
-    expect(await over()).toEqual(refusedWith('limit_reached'));
+    expect(await over()).toEqual(refusedWith('limit_suspended'));
     expect(await suspensions()).toEqual([{ user_id: MOD }]);
     const history = await service().history(staff(PEER), String(MANY[0]), 1);
     expect(history.ok && history.cases.map(({ authorId }) => authorId)).toEqual([null]);

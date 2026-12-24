@@ -42,6 +42,8 @@ export type ModerationError =
       readonly error:
         | 'invalid_reason'
         | 'limit_reached'
+        /** As `limit_reached`, and whoever asked is suspended from now on. */
+        | 'limit_suspended'
         | 'not_in_server'
         | 'bot_cannot'
         | 'no_open_case'

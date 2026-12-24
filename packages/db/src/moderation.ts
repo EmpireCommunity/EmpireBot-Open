@@ -101,14 +101,18 @@ export interface Reservation extends CaseSubject {
 
 export type Reserved =
   | { readonly status: 'reserved' | 'duplicate'; readonly case: ModerationCase }
-  | { readonly status: 'suspended' | 'limit' }
+  /** `limit_suspended`: this request went over the limit of punishments and suspended its author. */
+  | { readonly status: 'suspended' | 'limit' | 'limit_suspended' }
   | { readonly status: 'in_progress' | 'open'; readonly number: number };
 
 /** At most this many cases of any kind in the window, or the limit of punishments when it is higher. */
 const CASE_LIMIT = 30;
 
 // Under the lock of the counter, so that requests in parallel cannot pass a limit together.
-async function countOrRefuse(client: Client, wanted: Reservation): Promise<'suspended' | 'limit' | null> {
+async function countOrRefuse(
+  client: Client,
+  wanted: Reservation,
+): Promise<'suspended' | 'limit' | 'limit_suspended' | null> {
   const { guildId, authorId, at, punishments, windowMinutes } = wanted;
   const { rows } = await client.query<{ owner: boolean; suspended: boolean; punishments: number; cases: number }>(
     `WITH held AS (SELECT lifted_at FROM empirebot.staff_suspension WHERE guild_id = $1 AND user_id = $2),
@@ -135,7 +139,7 @@ async function countOrRefuse(client: Client, wanted: Reservation): Promise<'susp
        WHERE s.lifted_at IS NOT NULL OR s.suspended_at <= excluded.suspended_at - make_interval(mins => $4)`,
       [guildId, authorId, at, windowMinutes],
     );
-    return 'limit';
+    return counted.owner ? 'limit' : 'limit_suspended';
   }
   return counted.cases >= Math.max(CASE_LIMIT, punishments) ? 'limit' : null;
 }
