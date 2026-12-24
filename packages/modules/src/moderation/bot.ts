@@ -1,8 +1,8 @@
 import type { BotPart, CommandContext, CommandHandler, PunishmentKind } from '@empirecommunity/bot-contracts';
 import { HISTORY_PAGE_SIZE, type ModerationService, type Refused, type Staff, type Undone } from '@empirecommunity/bot-domain';
 
-import { DELETE_SECONDS, moderationManifest, MUTE_SECONDS } from './index.js';
-import { historyMessage, notice } from './messages.js';
+import { BAN_SECONDS, DELETE_SECONDS, moderationManifest, MUTE_SECONDS } from './index.js';
+import { banEnd, historyMessage, notice } from './messages.js';
 
 /** The commands: each reads its options, asks the service and says what happened. */
 
@@ -25,10 +25,17 @@ async function refused(context: CommandContext, refusal: Refused): Promise<void>
   });
 }
 
+// The choices of each command, which the gateway has checked.
+const DURATIONS: Partial<Record<PunishmentKind, Readonly<Record<string, number>>>> = {
+  ban: BAN_SECONDS,
+  mute: MUTE_SECONDS,
+};
+
 const punishment =
   (service: ModerationService, kind: PunishmentKind): CommandHandler =>
   async (context) => {
-    const duration = kind === 'mute' ? (option(context, 'duration') as keyof typeof MUTE_SECONDS) : undefined;
+    const duration = option(context, 'duration') || undefined;
+    const seconds = duration === undefined ? undefined : DURATIONS[kind]?.[duration];
     const deleted = (option(context, 'delete') || 'none') as keyof typeof DELETE_SECONDS;
     const outcome = await service.punish({
       staff: staffOf(context),
@@ -36,14 +43,15 @@ const punishment =
       kind,
       targetId: option(context, 'user'),
       reason: option(context, 'reason'),
-      ...(duration && { durationSeconds: MUTE_SECONDS[duration] }),
+      ...(seconds !== undefined && { durationSeconds: seconds }),
       ...(kind === 'ban' && { deleteMessageSeconds: DELETE_SECONDS[deleted] }),
       notice: (details) => notice(details, duration),
     });
     if (!outcome.ok) return refused(context, outcome);
-    const { state, number, messageSent } = outcome;
+    const { state, number, messageSent, endsAt } = outcome;
     // Nothing is said about a message that was never tried, such as that of a mute that was not applied.
     const said = messageSent === null ? [] : [{ key: `moderation.message.${messageSent ? 'sent' : 'not_sent'}` }];
+    if (kind === 'ban' && state !== 'failed') said.unshift(banEnd('moderation.result', endsAt ?? null));
     await context.reply({ key: `moderation.result.${state}`, params: { number }, lines: said });
   };
 

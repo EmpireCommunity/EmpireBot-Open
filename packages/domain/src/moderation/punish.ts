@@ -37,18 +37,19 @@ export interface PunishRequest {
   readonly kind: PunishmentKind;
   readonly targetId: string;
   readonly reason: string;
-  /** Of a mute. */
+  /** Of a mute or a temporary ban; a ban without it is permanent. */
   readonly durationSeconds?: number;
   /** Of a ban: how much of the member's recent messages Discord deletes. */
   readonly deleteMessageSeconds?: number;
   readonly notice: (details: NoticeDetails) => MessageSpec;
 }
 
-const punished = ({ number, state, messageSent }: ModerationCase): Punished => ({
+const punished = ({ kind, number, state, messageSent, endsAt }: ModerationCase): Punished => ({
   ok: true,
   number,
   state,
   messageSent,
+  ...(kind === 'ban' && { endsAt }),
 });
 
 // A pending case is in progress, or recovery's once old; a ban or mute Discord no longer shows makes way.
@@ -74,12 +75,16 @@ async function standing(context: Context, request: PunishRequest): Promise<Refus
 }
 
 // What must be true in Discord before a case is written.
-async function askDiscord(context: Context, { kind, targetId, staff }: PunishRequest) {
+async function askDiscord(context: Context, { kind, targetId, staff, durationSeconds }: PunishRequest) {
   const person = { guildId: staff.guildId, userId: targetId };
   try {
     const present = (await context.port.member(person)) !== null;
     if (!present && kind !== 'ban') return refuse({ error: 'not_in_server' });
     if (kind !== 'warn' && !(await context.port.mayAct(person, kind))) return refuse({ error: 'bot_cannot' });
+    // Whatever open case there was has been dealt with: a ban that is there now is one no case accounts for.
+    if (kind === 'ban' && durationSeconds !== undefined && (await context.port.ban(person))) {
+      return refuse({ error: 'banned_outside' });
+    }
     return { ok: true, present } as const;
   } catch {
     return refuse({ error: 'discord_unavailable' });
@@ -204,6 +209,9 @@ async function carryOut(context: Context, request: PunishRequest, reason: string
   if (demoted) return demoted;
 
   const at = await context.clock();
+  const { durationSeconds } = request;
+  // A mute always has a duration; a ban without one is permanent. The end counts from the reservation.
+  const lasts = kind === 'mute' || (kind === 'ban' && durationSeconds !== undefined);
   const reserved = await reserveCase(context.pool, {
     guildId: staff.guildId,
     targetId,
@@ -212,7 +220,7 @@ async function carryOut(context: Context, request: PunishRequest, reason: string
     reason,
     requestId,
     at,
-    endsAt: kind === 'mute' ? new Date(at.getTime() + (request.durationSeconds ?? 0) * 1000) : null,
+    endsAt: lasts ? new Date(at.getTime() + (durationSeconds ?? 0) * 1000) : null,
     punishments: context.limit.punishments,
     windowMinutes: context.limit.windowMinutes,
     capability,

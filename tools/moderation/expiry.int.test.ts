@@ -18,7 +18,9 @@ const OWNER = '90';
 const BOT = '91';
 const MOD = '11';
 const MEMBER = '40';
+const PEER = '41';
 const REASON = 'synthetic reason';
+const MINUTE = 60_000;
 const HOUR = 3_600_000;
 
 const lines: string[] = [];
@@ -85,7 +87,9 @@ const service = (options: Partial<Parameters<typeof createModerationService>[0]>
     ...options,
   });
 
-const run = (on = service(), signal = new AbortController().signal) => on.expire(signal);
+const run = async (on = service(), signal = new AbortController().signal) => {
+  await (await on.expire(signal)).told;
+};
 const owner: Staff = { guildId: A, channelId: null, actor: { kind: 'member', userId: OWNER }, interaction: { actorRoleIds: [] } };
 
 const query = async (sql: string, values: unknown[] = []) =>
@@ -123,8 +127,9 @@ async function seed({ guildId = A, userId = MEMBER, endsIn = -HOUR / 4, ...more 
   );
   await query(
     `INSERT INTO empirebot.moderation_case
-       (guild_id, number, kind, target_id, author_id, reason, request_id, state, created_at, ends_at, closed_at, closed_as)
-     VALUES ($1, $2, 'ban', $3, $4, $5, $6, $7, $8, $9, $10, $11)`,
+       (guild_id, number, kind, target_id, author_id, author_erased, reason, request_id, state, created_at, ends_at,
+        closed_at, closed_as)
+     VALUES ($1, $2, 'ban', $3, $4, $4::bigint IS NULL, $5, $6, $7, $8, $9, $10, $11)`,
     [
       guildId,
       number,
@@ -317,6 +322,16 @@ describe('at the end of a ban', () => {
     expect(await closings()).toEqual([{ number: 1, closed_as: 'expired' }]);
   });
 
+  it('keeps open a temporary ban that Discord does not show yet, until a later read', async () => {
+    await seed({ state: 'pending', banned: null, endsIn: HOUR });
+
+    await service().recover(0);
+    expect(await closings()).toEqual([{ number: 1, closed_as: null }]);
+    await service().reconcile();
+
+    expect(await closings()).toEqual([{ number: 1, closed_as: 'not_found' }]);
+  });
+
   it('leaves to the expiry a pending ban that recovery finds gone after its end', async () => {
     await seed({ state: 'pending', banned: null });
 
@@ -325,6 +340,19 @@ describe('at the end of a ban', () => {
     await run();
 
     expect(await closings()).toEqual([{ number: 1, closed_as: 'expired' }]);
+  });
+});
+
+describe('the system actor of the expiry', () => {
+  it.each<[string, string, boolean]>([
+    ['moderation.expiry', 'moderation.ban', true],
+    ['moderation.expiry', 'moderation.kick', false],
+    ['moderation.expiry', 'core.permissions.manage', false],
+    ['moderation.other', 'moderation.ban', false],
+  ])('as %s may use %s: %s', async (origin, capability, allowed) => {
+    const answer = await authorizer.authorize({ actor: { kind: 'system', origin }, guildId: A, capability });
+
+    expect(answer.allowed).toBe(allowed);
   });
 });
 
@@ -374,14 +402,14 @@ describe('a server that fails', () => {
 
 describe('a run', () => {
   it('takes 20 cases of a server, serves the others, then goes on', async () => {
-    await seedMany(45);
+    await seedMany(200);
     await seed({ guildId: B });
 
     await run();
 
     const served = removals().map((request) => request.split(' ')[1]?.split(':')[0]);
     expect(served.indexOf(B)).toBe(20);
-    expect(served).toHaveLength(46);
+    expect(served).toHaveLength(201);
   });
 
   it('out of time stops taking cases, and the next one starts after the last server served', async () => {
@@ -456,6 +484,76 @@ describe('what meets the expiry', () => {
     expect(await ban(one)).toMatchObject({ ok: true, number: 2 });
     await run(one);
     expect(bans.get(`1:${MEMBER}`)).toBe(`#2 ${OWNER} again`);
+  });
+
+  it('leaves a case alone while an unban holds the member, past its end too', async () => {
+    await seed();
+    const one = service();
+    say.remove = () => new Promise<CallResult>((resolve) => (release = () => resolve('done')));
+    const unbanning = unban(one);
+    await expect.poll(removals).toHaveLength(1);
+    requests = [];
+
+    await run(one);
+
+    expect(requests).toEqual([]);
+    expect(await ban(one)).toEqual({ ok: false, error: 'in_progress', caseNumber: 1 });
+    release();
+    expect(await unbanning).toMatchObject({ ok: true });
+    expect(await closings()).toEqual([{ number: 1, closed_as: 'lifted' }]);
+  });
+
+  it('keeps a case that failed going last, also after a run skipped it', async () => {
+    await seed();
+    const one = service();
+    say.remove = () => 'refused';
+    await run(one);
+    say.remove = () => new Promise<CallResult>((resolve) => (release = () => resolve('refused')));
+    const unbanning = unban(one);
+    await expect.poll(removals).toHaveLength(2);
+    await run(one);
+    release();
+    await unbanning;
+    await seed({ userId: PEER, endsIn: -MINUTE });
+    say.remove = () => 'done';
+    requests = [];
+
+    await run(one);
+
+    expect(removals().map((request) => request.split(' ')[1])).toEqual([`${A}:${PEER}`, `${A}:${MEMBER}`]);
+  });
+
+  it('names who asked for an unban that landed while Discord was read', async () => {
+    await seed({ banned: null, endsIn: HOUR });
+    say.read = () => query(`UPDATE empirebot.moderation_case SET undo_by = $1, undo_reason = 'why'`, [MOD]);
+
+    await service().reconcile();
+
+    expect(await closings()).toEqual([{ number: 1, closed_as: 'lifted' }]);
+    expect(await audit()).toEqual([{ actor_id: MOD, target_id: MEMBER, reason: 'why', outcome: 'success' }]);
+  });
+
+  it('lifts on while telling staff hangs', async () => {
+    await seed({ banned: 'by hand' });
+    let calls = 0;
+    const one = service({
+      staff: {
+        tell: () => {
+          calls += 1;
+          return new Promise<boolean>((resolve) => (release = () => resolve(true)));
+        },
+      },
+    });
+    const first = await one.expire(new AbortController().signal);
+    await expect.poll(() => calls).toBe(1);
+    await seed({ userId: PEER });
+
+    await one.expire(new AbortController().signal);
+
+    expect(removals().map((request) => request.split(' ')[1])).toEqual([`${A}:${PEER}`]);
+    expect(calls).toBe(1);
+    release();
+    await first.told;
   });
 
   it('closes once, with one audit row, however many runs', async () => {

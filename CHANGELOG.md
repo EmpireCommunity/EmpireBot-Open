@@ -22,6 +22,14 @@ All notable changes to this project are documented here. The format follows
   `log_parameter_max_length=0` and `log_parameter_max_length_on_error=0`; the Compose file sets them.
 - **`MESSAGE_LOG_RETENTION_DAYS`** (1 to 30, default 7). `bot` does not start when `TOMBSTONE_RETENTION_DAYS` is less
   than this plus 1.
+- **Temporary bans.** `/moderation ban` takes an optional `duration` (1 hour to 90 days); the bot lifts the ban at its
+  end, also while the module is off, and only when the ban in force is still the one it made. Staff are told of a ban
+  that was not lifted. Without `duration` a ban is permanent, as every ban made before is. Run `migrate` (migration
+  0009) before the new `bot`, then `command deploy`. An older `bot` on the new schema never lifts a temporary ban until
+  it is upgraded again. It also has no text for a `replaced` case in history, and a suspension it records again over an
+  alert-only row stays alert-only, so after rolling forward that person is not suspended.
+- Module manifests take `systemOrigins`: a `system` actor is refused unless its origin is declared with the capability.
+  `ModerationPort` gained `bans` and `mayUnban`, and the moderation service takes `staff` and has `expire`.
 
 ### Fixed
 
@@ -38,6 +46,8 @@ All notable changes to this project are documented here. The format follows
 
 ### Changed
 
+- **The daily reconciliation of moderation reads the ban list in pages** and also runs in servers where the module is
+  off.
 - **The sample command is no longer installed.** Its data stays declared, so it is still exported, erased and purged.
   `command deploy --global` is no longer refused by the shipped `bot`. Run `command deploy` again to replace the
   registered commands.

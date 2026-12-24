@@ -10,7 +10,7 @@ import {
   type Refused,
   type Staff,
 } from './context.js';
-import { createExpiry } from './expiry.js';
+import { createExpiry, type Expired } from './expiry.js';
 import { punish, type PunishRequest } from './punish.js';
 import { reconcile, recover } from './recovery.js';
 import { undo, type UndoRequest, type Undone, voidWarning, type VoidRequest } from './undo.js';
@@ -35,8 +35,8 @@ export interface ModerationService {
   /** Settles pending cases older than `olderThanMs`: 0 at start, when no request of this process is running. */
   recover(olderThanMs: number): Promise<void>;
   reconcile(): Promise<void>;
-  /** Lifts the temporary bans whose end passed, until `signal` aborts. */
-  expire(signal: AbortSignal): Promise<void>;
+  /** Lifts the temporary bans whose end passed, until `signal` aborts, then starts telling staff of the others. */
+  expire(signal: AbortSignal): Promise<Expired>;
 }
 
 export function createModerationService(options: ModerationOptions): ModerationService {

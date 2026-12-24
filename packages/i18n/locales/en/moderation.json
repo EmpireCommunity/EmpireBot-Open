@@ -14,6 +14,19 @@
           "name": "reason",
           "description": "Why; the member is told"
         },
+        "duration": {
+          "name": "duration",
+          "description": "How long; without it the ban is permanent",
+          "choices": {
+            "1h": "1 hour",
+            "1d": "1 day",
+            "3d": "3 days",
+            "1w": "1 week",
+            "2w": "2 weeks",
+            "30d": "30 days",
+            "90d": "90 days"
+          }
+        },
         "delete": {
           "name": "delete",
           "description": "Delete their recent messages too",
@@ -138,6 +151,8 @@
     }
   },
   "result": {
+    "ends": "The ban ends {{date}}.",
+    "permanent": "The ban is permanent.",
     "applied": "Case #{{number}}: done.",
     "failed": "Case #{{number}}: Discord refused it, so nothing was applied.",
     "unknown": "Case #{{number}}: it is not known whether it happened. Check the server.",
@@ -158,6 +173,7 @@
     "more": "And {{count}} more temporary bans to check."
   },
   "errors": {
+    "banned_outside": "That user is already banned outside the bot's cases, so a temporary ban would give that ban an end. Nothing was done.",
     "invalid_reason": "The reason needs 1 to 512 characters, without line breaks.",
     "limit_reached": "You reached the limit of punishments for now. Nothing was done.",
     "limit_suspended": "You went over the limit of punishments, so nothing was done and you are now suspended from every sensitive action. Only the server owner can lift it, with /bot unsuspend.",
@@ -173,6 +189,8 @@
     "already": "That member already has case #{{number}} in force."
   },
   "notice": {
+    "ends": "It ends on {{date}}.",
+    "permanent": "It has no end date.",
     "ban": "You were banned from {{server}}. Case #{{number}}.",
     "kick": "You were removed from {{server}}. Case #{{number}}.",
     "mute": "You were timed out in {{server}}. Case #{{number}}.",
@@ -184,8 +202,12 @@
       "10m": "Duration: 10 minutes",
       "1h": "Duration: 1 hour",
       "1d": "Duration: 1 day",
+      "3d": "Duration: 3 days",
       "1w": "Duration: 1 week",
-      "28d": "Duration: 28 days"
+      "2w": "Duration: 2 weeks",
+      "28d": "Duration: 28 days",
+      "30d": "Duration: 30 days",
+      "90d": "Duration: 90 days"
     }
   },
   "history": {
@@ -194,7 +216,8 @@
     "totals": "Bans: {{bans}} · Kicks: {{kicks}} · Mutes: {{mutes}} · Warnings: {{warns}}",
     "page": "Page {{page}} of {{pages}}",
     "kind": {
-      "ban": "#{{number}} · Ban · {{date}}",
+      "ban": "#{{number}} · Permanent ban · {{date}}",
+      "temporary_ban": "#{{number}} · Ban · {{date}} until {{end}}",
       "kick": "#{{number}} · Kick · {{date}}",
       "mute": "#{{number}} · Mute · {{date}}",
       "warn": "#{{number}} · Warning · {{date}}"
@@ -209,6 +232,7 @@
       "expired": "Ended {{date}}",
       "lifted": "Lifted {{date}}",
       "lifted_by_hand": "Lifted by hand {{date}}",
+      "replaced": "Replaced {{date}}",
       "voided": "Voided",
       "not_found": "Not found {{date}}"
     },

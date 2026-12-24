@@ -19,8 +19,16 @@ import {
 /** Cases of one server taken before the others have been served. */
 const BATCH = 20;
 
-/** `server`: the rest of that server's cases wait for the next run. `case`: so do they, and this one goes last then. */
-type Outcome = 'ok' | 'server' | 'case';
+/**
+ * `skip`: a command has the member, so nothing was learnt of the case. `server`: the rest of that server's cases wait
+ * for the next run. `case`: so do they, and this one goes last then.
+ */
+type Outcome = 'ok' | 'skip' | 'server' | 'case';
+
+/** The lifts are done; staff may still be hearing of those that were not. */
+export interface Expired {
+  readonly told: Promise<void>;
+}
 
 // What the read showed is not trusted for longer than the limit: the removal is aborted then.
 async function lift(context: Context, theCase: ModerationCase, signal: AbortSignal): Promise<Outcome> {
@@ -56,8 +64,8 @@ async function expireCase(context: Context, due: ModerationCase, signal: AbortSi
   const { pool, port, authorizer, locks, clock } = context;
   const { guildId, number } = due;
   const key = lockKey(due, 'ban');
-  // A command has the member: the next run takes the case.
-  if (locks.has(key)) return 'ok';
+  // The next run takes the case.
+  if (locks.has(key)) return 'skip';
   locks.add(key);
   try {
     // Read again with the member taken: a command may have closed it since the list was made.
@@ -66,7 +74,8 @@ async function expireCase(context: Context, due: ModerationCase, signal: AbortSi
     // With no target: a refusal then names nobody, and a banned person has no place in the hierarchy.
     const actor = { kind: 'system', origin: EXPIRY_ORIGIN } as const;
     const allowed = await authorizer.authorize({ actor, guildId, capability: CAPABILITIES.ban });
-    if (!allowed.allowed || !(await port.mayUnban(guildId))) return 'server';
+    // A server that is not connected is the server's failure, not the case's.
+    if (!allowed.allowed || !(await port.mayUnban(guildId).catch(() => false))) return 'server';
     return await lift(context, theCase, signal);
   } catch (error) {
     context.logger.error('moderation.expiry_failed', { guildId, case: number, ...errorSummary(error) });
@@ -95,13 +104,17 @@ async function tellStaff({ pool, staff, clock, logger }: Context): Promise<void>
 const keyOf = ({ guildId, number }: ModerationCase) => `${guildId}:${number}`;
 const bySnowflake = (one: string, other: string) => (BigInt(one) < BigInt(other) ? -1 : 1);
 
-/** One run at a time; a run stops taking cases once its signal aborts. */
-export function createExpiry(context: Context): (signal: AbortSignal) => Promise<void> {
+/**
+ * One run at a time; a run stops taking cases once its signal aborts. Telling staff is apart, one at a time too: a post
+ * that hangs delays no later run.
+ */
+export function createExpiry(context: Context): (signal: AbortSignal) => Promise<Expired> {
   // Kept in memory: which cases failed, the longest ago first, and the server served last.
   const failed = new Map<string, number>();
   let failures = 0;
   let lastServed: string | undefined;
   let running: Promise<void> | null = null;
+  let telling: Promise<void> | null = null;
 
   async function queuesOf(): Promise<Map<string, ModerationCase[]>> {
     const due = await loadDueBans(context.pool, await context.clock());
@@ -118,6 +131,7 @@ export function createExpiry(context: Context): (signal: AbortSignal) => Promise
     for (const one of cases.splice(0, BATCH)) {
       if (signal.aborted) return;
       const outcome = await expireCase(context, one, signal);
+      if (outcome === 'skip') continue;
       if (outcome === 'ok') {
         failed.delete(keyOf(one));
         continue;
@@ -144,14 +158,18 @@ export function createExpiry(context: Context): (signal: AbortSignal) => Promise
     }
   }
 
-  async function run(signal: AbortSignal): Promise<void> {
-    await liftDue(signal);
-    // Also when the run was out of time: a long queue must not keep staff from hearing of it.
-    await tellStaff(context);
-  }
+  const tell = () =>
+    (telling ??= tellStaff(context)
+      .catch((error: unknown) => context.logger.error('moderation.staff_not_told', errorSummary(error)))
+      .finally(() => {
+        telling = null;
+      }));
 
-  return (signal) =>
-    (running ??= run(signal).finally(() => {
+  return async (signal) => {
+    await (running ??= liftDue(signal).finally(() => {
       running = null;
     }));
+    // Also when the run was out of time: a long queue must not keep staff from hearing of it.
+    return { told: tell() };
+  };
 }
