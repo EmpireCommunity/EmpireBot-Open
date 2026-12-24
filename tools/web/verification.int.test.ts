@@ -1,6 +1,8 @@
 // The verification page end to end: the real client of Discord against a fake Discord, and a real database with the
 // rights of web. No test reaches Discord.
 import { generateKeyPairSync, sign } from 'node:crypto';
+import { get } from 'node:http';
+import { type AddressInfo, connect } from 'node:net';
 
 import { afterAll, beforeAll, beforeEach, describe, expect, it, vi } from 'vitest';
 
@@ -237,6 +239,7 @@ describe('a sign-in', () => {
   it('by an account without two-factor removes the record, whatever its roles and the mirror', async () => {
     await record();
     await query('DELETE FROM empirebot.permission_grant');
+    await query('DELETE FROM empirebot.member_role');
     await query('UPDATE empirebot.guild_sync SET heartbeat_at = now() - interval \'1 hour\'');
     discordSays.user = () => json({ id: USER, mfa_enabled: false });
 
@@ -348,6 +351,39 @@ describe('one flow', () => {
   });
 });
 
+/** A database that fails with a message no log may repeat. */
+const brokenPool = () => {
+  const fail = () => Promise.reject(new Error(`no database: ${ACCESS} ${CLIENT_SECRET}`));
+  return { query: fail, connect: fail } as unknown as WebAppOptions['pool'];
+};
+
+const listen = async (app: ReturnType<typeof webApp>) => {
+  await app.listen({ host: '127.0.0.1', port: 0 });
+  return (app.server.address() as AddressInfo).port;
+};
+
+describe('a browser that leaves while the process stops', () => {
+  it('still ends the sign-in, and the token is revoked', async () => {
+    const app = webApp();
+    let answer: (response: Response) => void = () => undefined;
+    discordSays.user = () => new Promise<Response>((resolve) => (answer = resolve)) as unknown as Response;
+    const port = await listen(app);
+    const started = await start(app);
+    const path = callbackUrl(started.state);
+    const browser = get({ host: '127.0.0.1', port, path, headers: { cookie: started.cookie }, agent: false });
+    browser.on('error', () => undefined);
+    await vi.waitFor(() => expect(paths()).toContain('/users/@me'), { timeout: 5000 });
+
+    browser.destroy();
+    const closed = app.close();
+    answer(json({ id: USER, mfa_enabled: true }));
+    await closed;
+
+    expect(paths().at(-1)).toBe('/oauth2/token/revoke');
+    expect(await records()).toEqual(recorded);
+  });
+});
+
 describe('when something fails', () => {
   it.each([
     ['the code is spent', () => json({ error: 'invalid_grant' }, 400), 400],
@@ -381,12 +417,7 @@ describe('when something fails', () => {
   });
 
   it('the database fails: 500, the step logged, the token revoked', async () => {
-    const failing = {
-      query: () => Promise.reject(new Error('no database')),
-      connect: () => Promise.reject(new Error('no database')),
-    } as unknown as WebAppOptions['pool'];
-
-    const response = await signIn(webApp({ pool: failing }));
+    const response = await signIn(webApp({ pool: brokenPool() }));
 
     expect(response.statusCode).toBe(500);
     expect(response.body).toContain('Something went wrong.');
@@ -466,6 +497,24 @@ describe('the public port', () => {
     expect(lines.join('')).not.toContain('203.0.113');
   });
 
+  it('ends a request whose headers pass 16 KiB, with the same headers', async () => {
+    const port = await listen(webApp());
+
+    const answer = await new Promise<string>((resolve) => {
+      const chunks: Buffer[] = [];
+      const socket = connect(port, '127.0.0.1', () => {
+        socket.write(`GET / HTTP/1.1\r\nhost: x\r\nx-big: ${'a'.repeat(17_000)}\r\n\r\n`);
+      });
+      socket.on('data', (chunk: Buffer) => chunks.push(chunk));
+      // The server may reset what it did not read: what arrived before that is the answer.
+      socket.on('error', () => undefined);
+      socket.on('close', () => resolve(Buffer.concat(chunks).toString('utf8')));
+    });
+
+    expect(answer).toMatch(/^HTTP\/1\.1 431 /);
+    expect(answer).toContain(`content-security-policy: ${secured['content-security-policy']}`);
+  });
+
   it('takes a forwarded address only from a trusted proxy', async () => {
     const trust = {
       header: 'x-forwarded-for',
@@ -491,13 +540,15 @@ describe('the public port', () => {
     return app.inject({ url, remoteAddress, headers: { cookie: started.cookie } });
   };
 
-  it('stops one client at 5 exchanges while another completes', async () => {
+  it('stops the junk codes of one client at 5 exchanges while another completes', async () => {
     const app = webApp();
+    discordSays.token = () => json({ error: 'invalid_grant' }, 400);
     const statuses: number[] = [];
     for (let at = 0; at < 6; at += 1) statuses.push((await callbackFrom(app, '203.0.113.7', at)).statusCode);
 
-    expect(statuses).toEqual([200, 200, 200, 200, 200, 429]);
+    expect(statuses).toEqual([400, 400, 400, 400, 400, 429]);
     expect(paths().filter((path) => path === '/oauth2/token')).toHaveLength(5);
+    discordSays.token = usual.token;
     expect((await callbackFrom(app, '203.0.113.8', 6)).statusCode).toBe(200);
   });
 
@@ -561,11 +612,19 @@ describe('what is kept and written down', () => {
     const app = webApp();
     const pages: string[] = [];
     const secrets = [ACCESS, CLIENT_SECRET, SESSION_KEY, 'synthetic-code'];
-    for (const user of [{ id: USER, mfa_enabled: true }, { id: USER }]) {
-      discordSays.user = () => json(user);
-      const started = await start(app);
+    // Success and refusal, then errors: a database that fails and a Discord that does not answer.
+    const broken = webApp({ pool: brokenPool() });
+    const unanswered = () => Promise.reject(new TypeError(`fetch failed: ${ACCESS}`)) as unknown as Response;
+    for (const [target, user] of [
+      [app, () => json({ id: USER, mfa_enabled: true })],
+      [app, () => json({ id: USER })],
+      [broken, () => json({ id: USER, mfa_enabled: true })],
+      [app, unanswered],
+    ] as const) {
+      discordSays.user = user;
+      const started = await start(target);
       secrets.push(started.state, started.cookie.split('=')[1] ?? '');
-      const response = await callback(app, started);
+      const response = await callback(target, started);
       pages.push(response.body, JSON.stringify(response.headers));
       secrets.push(calls.findLast(({ path }) => path === '/oauth2/token')?.body.get('code_verifier') ?? '');
     }
@@ -575,7 +634,9 @@ describe('what is kept and written down', () => {
       expect(secret.length).toBeGreaterThan(10);
       for (const text of written) expect(text).not.toContain(secret);
     }
-    expect(lines.join('')).toContain('verify.recorded');
+    for (const event of ['verify.recorded', 'verify.failed', 'verify.discord_error']) {
+      expect(lines.join('')).toContain(event);
+    }
     expect(lines.join('')).not.toContain('/auth/callback');
   });
 });
