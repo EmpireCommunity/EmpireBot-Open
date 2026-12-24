@@ -1,11 +1,8 @@
-import type {
-  MemberArrival,
-  MemberDeparture,
-} from "@empirecommunity/bot-contracts";
-import { errorSummary, type Logger } from "@empirecommunity/bot-core";
+import type { MemberArrival, MemberDeparture } from '@empirecommunity/bot-contracts';
+import { errorSummary, type Logger } from '@empirecommunity/bot-core';
 
-import type { GatewayPorts } from "./ports.js";
-import type { InstalledModule } from "./registry.js";
+import type { GatewayPorts } from './ports.js';
+import type { InstalledModule } from './registry.js';
 
 /** Hands what the mirror saw of members and roles to the modules that are on in that server. */
 
@@ -18,7 +15,7 @@ export interface MemberEvents {
 
 export function createMemberEvents(
   modules: readonly InstalledModule[],
-  isModuleEnabled: GatewayPorts["isModuleEnabled"],
+  isModuleEnabled: GatewayPorts['isModuleEnabled'],
   logger: Logger,
 ): MemberEvents {
   const handlers = modules.flatMap(({ manifest, bot }) =>
@@ -26,21 +23,12 @@ export function createMemberEvents(
   );
   const running = new Set<Promise<void>>();
 
-  const each = (
-    guildId: string,
-    handle: (
-      members: (typeof handlers)[number]["members"],
-    ) => Promise<void> | undefined,
-  ) => {
+  const each = (guildId: string, handle: (members: (typeof handlers)[number]['members']) => Promise<void> | undefined) => {
     for (const { moduleId, members } of handlers) {
       const work = isModuleEnabled({ guildId, moduleId })
         .then((enabled) => (enabled ? handle(members) : undefined))
         .catch((error: unknown) => {
-          logger.error("members.handler_failed", {
-            guildId,
-            module: moduleId,
-            ...errorSummary(error),
-          });
+          logger.error('members.handler_failed', { guildId, module: moduleId, ...errorSummary(error) });
         })
         .finally(() => running.delete(work));
       running.add(work);
@@ -48,12 +36,9 @@ export function createMemberEvents(
   };
 
   return {
-    arrived: (guildId, arrivals) =>
-      each(guildId, (members) => members.arrived?.(guildId, arrivals)),
-    left: (guildId, departure) =>
-      each(guildId, (members) => members.left?.(guildId, departure)),
-    roleChanged: (guildId) =>
-      each(guildId, (members) => members.rolesChanged?.(guildId)),
+    arrived: (guildId, arrivals) => each(guildId, (members) => members.arrived?.(guildId, arrivals)),
+    left: (guildId, departure) => each(guildId, (members) => members.left?.(guildId, departure)),
+    roleChanged: (guildId) => each(guildId, (members) => members.rolesChanged?.(guildId)),
     async stop() {
       await Promise.all([...running]);
       await Promise.all(handlers.map(({ members }) => members.stop?.()));

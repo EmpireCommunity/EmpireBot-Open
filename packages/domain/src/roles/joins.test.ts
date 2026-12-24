@@ -1,35 +1,22 @@
-import type { MemberArrival } from "@empirecommunity/bot-contracts";
-import type { Logger } from "@empirecommunity/bot-core";
-import { afterEach, describe, expect, it, vi } from "vitest";
+import type { MemberArrival } from '@empirecommunity/bot-contracts';
+import type { Logger } from '@empirecommunity/bot-core';
+import { afterEach, describe, expect, it, vi } from 'vitest';
 
-import {
-  createJoinQueue,
-  JOIN_QUEUE_PER_SERVER,
-  JOIN_QUEUE_TOTAL,
-} from "./joins.js";
+import { createJoinQueue, JOIN_QUEUE_PER_SERVER, JOIN_QUEUE_TOTAL } from './joins.js';
 
 const guild = (end: number) => String(1_300_000_000_000_000_000n + BigInt(end));
-const logger = {
-  debug: () => undefined,
-  info: () => undefined,
-  warn: () => undefined,
-  error: () => undefined,
-  fatal: () => undefined,
-} as Logger;
+const logger = { debug: () => undefined, info: () => undefined, warn: () => undefined, error: () => undefined, fatal: () => undefined } as Logger;
 
 afterEach(() => vi.useRealTimers());
 
 const arrivals = (count: number): MemberArrival[] =>
-  Array.from({ length: count }, (_, at) => ({
-    userId: guild(1000 + at),
-    joinedAt: null,
-    kind: "screened",
-    pending: false,
-    bot: false,
-  }));
+  Array.from({ length: count }, (_, at) => {
+    const userId = guild(1000 + at);
+    return { userId, joinedAt: null, kind: 'screened', pending: false, bot: false };
+  });
 
-describe("the join queue", () => {
-  it("is bounded per server and in all, and tells each how many it dropped, at most once in 10 minutes", async () => {
+describe('the join queue', () => {
+  it('is bounded per server and in all, and tells each how many it dropped, at most once in 10 minutes', async () => {
     vi.useFakeTimers();
     const given = new Map<string, number>();
     const told: [string, unknown][] = [];
@@ -39,10 +26,7 @@ describe("the join queue", () => {
       logger,
       configuration: {
         isModuleEnabled: async () => true,
-        readSettings: async () => ({
-          revision: 1,
-          value: { joinRoleIds: [guild(5)], raidPause: true },
-        }),
+        readSettings: async () => ({ revision: 1, value: { joinRoleIds: [guild(5)], raidPause: true } }),
       },
       roles: {
         join: async ({ guildId }) => {
@@ -61,8 +45,7 @@ describe("the join queue", () => {
 
     // The first of each server is taken as soon as they are queued, so it no longer counts against the bounds.
     await queue.arrived(guild(1), arrivals(JOIN_QUEUE_PER_SERVER + 201));
-    for (let at = 2; at <= 5; at += 1)
-      await queue.arrived(guild(at), arrivals(JOIN_QUEUE_PER_SERVER + 1));
+    for (let at = 2; at <= 5; at += 1) await queue.arrived(guild(at), arrivals(JOIN_QUEUE_PER_SERVER + 1));
     await queue.arrived(guild(6), arrivals(10));
     await queue.arrived(guild(1), arrivals(5));
 
@@ -82,44 +65,34 @@ describe("the join queue", () => {
   });
 });
 
-describe("a join that fails", () => {
-  const queueWith = (
-    join: () => Promise<{ ok: true }>,
-    failures: string[],
-    enabled = true,
-  ) =>
+describe('a join that fails', () => {
+  const queueWith = (join: () => Promise<{ ok: true }>, failures: string[], enabled = true) =>
     createJoinQueue({
-      logger: {
-        ...logger,
-        error: (event: string) => void failures.push(event),
-      },
+      logger: { ...logger, error: (event: string) => void failures.push(event) },
       configuration: {
         isModuleEnabled: async () => enabled,
-        readSettings: async () => ({
-          revision: 1,
-          value: { joinRoleIds: [guild(5)], raidPause: false },
-        }),
+        readSettings: async () => ({ revision: 1, value: { joinRoleIds: [guild(5)], raidPause: false } }),
       },
       roles: { join },
       alerts: { tell: async () => true },
     });
 
-  it("is logged and does not hold back the next", async () => {
+  it('is logged and does not hold back the next', async () => {
     const failures: string[] = [];
     let calls = 0;
     const queue = queueWith(async () => {
       calls += 1;
-      if (calls === 1) throw new Error("down");
+      if (calls === 1) throw new Error('down');
       return { ok: true };
     }, failures);
 
     await queue.arrived(guild(1), arrivals(2));
     await queue.idle();
 
-    expect([calls, failures]).toEqual([2, ["roles.join_failed"]]);
+    expect([calls, failures]).toEqual([2, ['roles.join_failed']]);
   });
 
-  it("is not tried while the module is off, or once the queue stopped", async () => {
+  it('is not tried while the module is off, or once the queue stopped', async () => {
     const join = vi.fn(async () => ({ ok: true }) as const);
     await queueWith(join, [], false).arrived(guild(1), arrivals(1));
     const stopped = queueWith(join, []);

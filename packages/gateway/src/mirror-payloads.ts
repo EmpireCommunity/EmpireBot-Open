@@ -1,9 +1,5 @@
-import type {
-  MirrorChannel,
-  MirrorMember,
-  MirrorRole,
-} from "@empirecommunity/bot-contracts";
-import { z } from "zod";
+import type { MirrorChannel, MirrorMember, MirrorRole } from '@empirecommunity/bot-contracts';
+import { z } from 'zod';
 
 /**
  * The gateway payloads the mirror reads, as they arrive on the wire: the library caches only part of them and its
@@ -20,13 +16,7 @@ const bits = z.string().regex(/^[0-9]{1,39}$/);
 const time = z.string().max(40).nullish();
 
 const role = z
-  .object({
-    id,
-    name: z.string(),
-    position: z.int(),
-    permissions: bits,
-    managed: z.boolean(),
-  })
+  .object({ id, name: z.string(), position: z.int(), permissions: bits, managed: z.boolean() })
   .transform(({ id: roleId, ...rest }): MirrorRole => ({ roleId, ...rest }));
 
 const channel = z
@@ -37,9 +27,7 @@ const channel = z
     parent_id: id.nullish(),
     name: z.string().nullish(),
     flags: z.int().optional(),
-    permission_overwrites: z
-      .array(z.object({ id, type: z.int(), allow: bits, deny: bits }))
-      .optional(),
+    permission_overwrites: z.array(z.object({ id, type: z.int(), allow: bits, deny: bits })).optional(),
   })
   .transform((data): MirrorChannel => {
     const hidden = ((data.flags ?? 0) & CHANNEL_OBFUSCATED) !== 0;
@@ -49,7 +37,7 @@ const channel = z
       parentId: data.parent_id ?? null,
       type: data.type,
       position: data.position ?? 0,
-      name: hidden ? null : (data.name ?? ""),
+      name: hidden ? null : (data.name ?? ''),
       overwrites: overwrites
         .filter(({ type }) => type === ROLE_OVERWRITE)
         .map(({ id: roleId, allow, deny }) => ({ roleId, allow, deny })),
@@ -57,25 +45,19 @@ const channel = z
   });
 
 const member = z
-  .object({
-    user: z.object({ id, bot: z.boolean().optional() }),
-    roles: z.array(id),
-    joined_at: time,
-    pending: z.boolean().optional(),
-  })
-  .transform(({ user, roles, joined_at: joinedAt, pending }): MirrorMember => ({
-    userId: user.id,
-    joinedAt: joinedAt ?? null,
-    roleIds: roles,
-    ...(pending !== undefined && { pending }),
-    ...(user.bot && { bot: true }),
-  }));
+  .object({ user: z.object({ id, bot: z.boolean().optional() }), roles: z.array(id), joined_at: time, pending: z.boolean().optional() })
+  .transform(
+    ({ user, roles, joined_at: joinedAt, pending }): MirrorMember => ({
+      userId: user.id,
+      joinedAt: joinedAt ?? null,
+      roleIds: roles,
+      ...(pending !== undefined && { pending }),
+      ...(user.bot && { bot: true }),
+    }),
+  );
 
 export const payloads = {
-  ready: z.object({
-    guilds: z.array(z.object({ id })),
-    shard: z.tuple([z.int(), z.int().min(1)]).optional(),
-  }),
+  ready: z.object({ guilds: z.array(z.object({ id })), shard: z.tuple([z.int(), z.int().min(1)]).optional() }),
   // Every server has at least @everyone: a list without roles is not a server's.
   guild: z.object({
     id,

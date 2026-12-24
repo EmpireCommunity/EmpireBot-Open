@@ -3,7 +3,7 @@
  * part reads the gateway, bot-db writes the rows. Ids and permission bits are strings.
  */
 
-import type { LostCommand } from "./alerts.js";
+import type { LostCommand } from './alerts.js';
 
 export interface MirrorRole {
   readonly roleId: string;
@@ -62,7 +62,7 @@ export interface MemberArrival {
    * `joined`: a membership the mirror had not seen. `screened`: rules screening ended. `learned`: a member who was
    * there already, of whom the mirror did not know whether screening had ended.
    */
-  readonly kind: "joined" | "screened" | "learned";
+  readonly kind: 'joined' | 'screened' | 'learned';
   readonly pending: boolean | null;
   readonly bot: boolean;
 }
@@ -93,31 +93,16 @@ export interface MirrorStore {
   /** With its member roles, grants and command rules, except the allow rules. */
   deleteRole(guildId: string, roleId: string): Promise<readonly LostCommand[]>;
   saveChannel(guildId: string, channel: MirrorChannel): Promise<void>;
-  deleteChannel(
-    guildId: string,
-    channelId: string,
-  ): Promise<readonly LostCommand[]>;
-  saveMember(
-    guildId: string,
-    member: MirrorMember,
-  ): Promise<MemberArrival | null>;
+  deleteChannel(guildId: string, channelId: string): Promise<readonly LostCommand[]>;
+  saveMember(guildId: string, member: MirrorMember): Promise<MemberArrival | null>;
   /** Null when it was not a member already. */
-  removeMember(
-    guildId: string,
-    userId: string,
-  ): Promise<{ readonly pending: boolean | null } | null>;
+  removeMember(guildId: string, userId: string): Promise<{ readonly pending: boolean | null } | null>;
   /** Only ever the complete list: whoever is not in it has left, and the server becomes fresh. */
-  saveMemberList(
-    guildId: string,
-    members: readonly MirrorMember[],
-  ): Promise<readonly MemberArrival[]>;
+  saveMemberList(guildId: string, members: readonly MirrorMember[]): Promise<readonly MemberArrival[]>;
   markStale(guildId: string): Promise<void>;
   /** The bot was removed. The database sets the dates. */
   markLeft(guildId: string): Promise<void>;
   /** Marks as left the servers of this shard that are not in the list. */
-  markLeftExcept(
-    guildIds: readonly string[],
-    shard: MirrorShard,
-  ): Promise<void>;
+  markLeftExcept(guildIds: readonly string[], shard: MirrorShard): Promise<void>;
   heartbeat(guildIds: readonly string[]): Promise<void>;
 }

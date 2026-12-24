@@ -1,13 +1,13 @@
-import { fileURLToPath } from "node:url";
+import { fileURLToPath } from 'node:url';
 
-import { type MigrationSeries, SHARED_SERIES } from "./plan.js";
+import { type MigrationSeries, SHARED_SERIES } from './plan.js';
 
-export const PACKAGE_NAME = "@empirecommunity/bot-db";
+export const PACKAGE_NAME = '@empirecommunity/bot-db';
 
 /** The migrations this package ships. A downstream project adds its own series. */
 export const sharedMigrations: MigrationSeries = {
   name: SHARED_SERIES,
-  directory: fileURLToPath(new URL("../migrations", import.meta.url)),
+  directory: fileURLToPath(new URL('../migrations', import.meta.url)),
 };
 
 export {
@@ -21,7 +21,7 @@ export {
   loadWaitingNotices,
   saveAlertChannel,
   takeWaitingNotices,
-} from "./alerts.js";
+} from './alerts.js';
 export type {
   AlertDestination,
   CountedNotices,
@@ -29,22 +29,11 @@ export type {
   NoticeCount,
   NoticeScope,
   WaitingNotice,
-} from "./alerts.js";
-export { insertDeniedAttempt } from "./audit.js";
-export { loadAuthorizationFacts } from "./authorization.js";
-export {
-  createPool,
-  DatabaseRejectedError,
-  errorCode,
-  pingDatabase,
-  waitForDatabase,
-} from "./connection.js";
-export type {
-  Client,
-  ConnectionSettings,
-  Pool,
-  WaitOptions,
-} from "./connection.js";
+} from './alerts.js';
+export { insertDeniedAttempt } from './audit.js';
+export { loadAuthorizationFacts } from './authorization.js';
+export { createPool, DatabaseRejectedError, errorCode, pingDatabase, waitForDatabase } from './connection.js';
+export type { Client, ConnectionSettings, Pool, WaitOptions } from './connection.js';
 export {
   loadCooldownFacts,
   loadGuildSubjects,
@@ -53,9 +42,9 @@ export {
   loadSetting,
   saveModuleSwitch,
   saveSetting,
-} from "./guild-config.js";
-export type { NewSetting } from "./guild-config.js";
-export { grantJobsRights, JOBS_SCHEMA } from "./jobs-rights.js";
+} from './guild-config.js';
+export type { NewSetting } from './guild-config.js';
+export { grantJobsRights, JOBS_SCHEMA } from './jobs-rights.js';
 export {
   eraseMemberOfServer,
   eraseServer,
@@ -65,38 +54,24 @@ export {
   lockDepartedMembers,
   lockDueServer,
   purgeByAge,
-} from "./member-data.js";
+} from './member-data.js';
 export {
   isMemberBlocked,
   loadLocaleFacts,
   removeMemberBlock,
   saveMemberBlock,
   saveMemberPreferences,
-} from "./member-state.js";
-export type { NewBlock } from "./member-state.js";
-export { changePermissionSet, loadPermissionSet } from "./permission-set.js";
-export type { PermissionOutcome, PermissionPlan } from "./permission-set.js";
-export { runMigrations, withOwnerSession } from "./migrate.js";
-export type { OwnerSession } from "./migrate.js";
-export { createMirrorStore, markMirrorStale } from "./mirror.js";
-export { MigrationError, planMigrations, readSeries } from "./plan.js";
-export type {
-  AppliedMigration,
-  Migration,
-  MigrationSeries,
-  SeriesFiles,
-} from "./plan.js";
-export {
-  loadMessageLogRetentionDays,
-  setCaseRetention,
-  setMemberGraceDays,
-  setMessageLogRetention,
-} from "./retention.js";
-export {
-  eraseFromAutomodState,
-  eraseServerAutomodState,
-  exportAutomodState,
-} from "./automod-data.js";
+} from './member-state.js';
+export type { NewBlock } from './member-state.js';
+export { changePermissionSet, loadPermissionSet } from './permission-set.js';
+export type { PermissionOutcome, PermissionPlan } from './permission-set.js';
+export { runMigrations, withOwnerSession } from './migrate.js';
+export type { OwnerSession } from './migrate.js';
+export { createMirrorStore, markMirrorStale } from './mirror.js';
+export { MigrationError, planMigrations, readSeries } from './plan.js';
+export type { AppliedMigration, Migration, MigrationSeries, SeriesFiles } from './plan.js';
+export { loadMessageLogRetentionDays, setCaseRetention, setMemberGraceDays, setMessageLogRetention } from './retention.js';
+export { eraseFromAutomodState, eraseServerAutomodState, exportAutomodState } from './automod-data.js';
 export {
   eraseFromMessageLog,
   eraseServerMessageLog,
@@ -106,9 +81,9 @@ export {
   PURGE_MESSAGES,
   purgeMessageLog,
   writeMessageLog,
-} from "./message-log.js";
-export { personFilter } from "./person.js";
-export type { PersonFilter } from "./person.js";
+} from './message-log.js';
+export { personFilter } from './person.js';
+export type { PersonFilter } from './person.js';
 export {
   closeExportRequest,
   completeEraseRequest,
@@ -121,8 +96,8 @@ export {
   openEraseRequest,
   openExportRequest,
   saveTombstone,
-} from "./privacy.js";
-export type { EraseConfirmation, PendingErase, Tombstone } from "./privacy.js";
+} from './privacy.js';
+export type { EraseConfirmation, PendingErase, Tombstone } from './privacy.js';
 export {
   deleteDepartedGreetings,
   deleteGreetings,
@@ -130,34 +105,19 @@ export {
   loadGreetings,
   recordGreeting,
   sampleMigrations,
-} from "./sample.js";
-export { lockRevision, transaction } from "./transaction.js";
-export {
-  assertApplicationRole,
-  BOT_ROLE,
-  ElevatedRoleError,
-  loudLogSettings,
-  OWNER_ROLE,
-} from "./roles.js";
-export {
-  loadStaffFacts,
-  recordStaffVerification,
-  removeStaffVerification,
-} from "./staff-verification.js";
-export type { StaffFacts, StaffServer } from "./staff-verification.js";
+} from './sample.js';
+export { lockRevision, transaction } from './transaction.js';
+export { assertApplicationRole, BOT_ROLE, ElevatedRoleError, loudLogSettings, OWNER_ROLE } from './roles.js';
+export { loadStaffFacts, recordStaffVerification, removeStaffVerification } from './staff-verification.js';
+export type { StaffFacts, StaffServer } from './staff-verification.js';
 export {
   liftSuspension,
   loadServerOwner,
   loadUnannouncedSuspensions,
   markSuspensionAnnounced,
-} from "./suspensions.js";
-export type { PendingSuspension } from "./suspensions.js";
-export {
-  eraseFromCases,
-  eraseServerCases,
-  exportCases,
-  purgeCases,
-} from "./moderation-data.js";
+} from './suspensions.js';
+export type { PendingSuspension } from './suspensions.js';
+export { eraseFromCases, eraseServerCases, exportCases, purgeCases } from './moderation-data.js';
 export {
   clearUndo,
   closeCase,
@@ -177,19 +137,7 @@ export {
   setMessageSent,
   settleCase,
   voidCase,
-} from "./moderation.js";
-export type {
-  CaseAudit,
-  CaseHistory,
-  CaseSubject,
-  Reservation,
-  Reserved,
-  Settlement,
-  UntoldBan,
-} from "./moderation.js";
-export {
-  loadMemberPending,
-  loadServerRoles,
-  loadServerSummary,
-} from "./joining.js";
-export type { ServerRoles } from "./joining.js";
+} from './moderation.js';
+export type { CaseAudit, CaseHistory, CaseSubject, Reservation, Reserved, Settlement, UntoldBan } from './moderation.js';
+export { loadMemberPending, loadServerRoles, loadServerSummary } from './joining.js';
+export type { ServerRoles } from './joining.js';

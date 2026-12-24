@@ -6,28 +6,24 @@ import type {
   DeniedAttempt,
   ModuleManifest,
   RolePort,
-} from "@empirecommunity/bot-contracts";
-import {
-  insertDeniedAttempt,
-  loadAuthorizationFacts,
-  type Pool,
-} from "@empirecommunity/bot-db";
+} from '@empirecommunity/bot-contracts';
+import { insertDeniedAttempt, loadAuthorizationFacts, type Pool } from '@empirecommunity/bot-db';
 
-import { errorSummary, type Logger } from "../logger.js";
-import { powerListing } from "../services/settings.js";
-import { opensMoreThan } from "./channel-access.js";
-import { actorRoleIds, type CapabilityRule, decide } from "./decide.js";
-import { createDenialLog } from "./denial-log.js";
-import { acceptsNoCommandRule } from "./exemptions.js";
-import type { Refusal } from "./refusals.js";
-import { effectivePermissions } from "./roles.js";
-import { isSetupCapability } from "./setup.js";
+import { errorSummary, type Logger } from '../logger.js';
+import { powerListing } from '../services/settings.js';
+import { opensMoreThan } from './channel-access.js';
+import { actorRoleIds, type CapabilityRule, decide } from './decide.js';
+import { createDenialLog } from './denial-log.js';
+import { acceptsNoCommandRule } from './exemptions.js';
+import type { Refusal } from './refusals.js';
+import { effectivePermissions } from './roles.js';
+import { isSetupCapability } from './setup.js';
 
 /** How long the channels of a server may take to be read from Discord. */
 const CHANNEL_READ_MS = 10_000;
 
 export interface AuthorizerOptions {
-  readonly pool: Pick<Pool, "query">;
+  readonly pool: Pick<Pool, 'query'>;
   /** The core's and those of every installed module: a capability none of them declares is refused. */
   readonly manifests: readonly ModuleManifest[];
   /** Off only in development (docs/contracts/runtime.md). */
@@ -35,7 +31,7 @@ export interface AuthorizerOptions {
   /** The bot's own user id, undefined until it is known; hierarchy checks refuse without it. */
   readonly botUserId: () => string | undefined;
   /** Read for a staff member's role change; without it such a change is refused. */
-  readonly channels?: RolePort["channels"];
+  readonly channels?: RolePort['channels'];
   readonly logger: Logger;
   readonly now?: () => Date;
 }
@@ -48,40 +44,27 @@ export interface Authorizer {
   close(): Promise<void>;
 }
 
-type PowerModules = readonly (ModuleManifest & {
-  readonly settings: NonNullable<ModuleManifest["settings"]>;
-})[];
+type PowerModules = readonly (ModuleManifest & { readonly settings: NonNullable<ModuleManifest['settings']> })[];
 
 const powerModulesOf = (manifests: readonly ModuleManifest[]): PowerModules =>
-  manifests.filter(
-    (manifest): manifest is PowerModules[number] =>
-      (manifest.settings?.powerRoles?.length ?? 0) > 0,
-  );
+  manifests.filter((manifest): manifest is PowerModules[number] => (manifest.settings?.powerRoles?.length ?? 0) > 0);
 
 // A staff member gives or takes no role that opens a channel they have less of, read from Discord at that moment.
 async function channelAccess(
-  channels: ((guildId: string) => ReturnType<RolePort["channels"]>) | undefined,
+  channels: ((guildId: string) => ReturnType<RolePort['channels']>) | undefined,
   request: AuthorizationRequest,
   facts: AuthorizationFacts,
 ): Promise<Refusal | null> {
   const { actor, guildId, target, capability } = request;
-  if (
-    actor.kind === "system" ||
-    capability === undefined ||
-    !target ||
-    !("roleId" in target)
-  )
-    return null;
+  if (actor.kind === 'system' || capability === undefined || !target || !('roleId' in target)) return null;
   if (actor.userId === facts.guild?.ownerId) return null;
-  if (!channels) return "permissions_unavailable";
+  if (!channels) return 'permissions_unavailable';
   const roleIds = actorRoleIds(request, facts);
   const roles = new Map(facts.roles.map((role) => [role.roleId, role]));
   const permissions = effectivePermissions(roles, guildId, roleIds);
   const holder = { guildId, userId: actor.userId, roleIds, permissions };
   const read = await channels(guildId);
-  return opensMoreThan(holder, target.roleId, read)
-    ? "role_channel_access"
-    : null;
+  return opensMoreThan(holder, target.roleId, read) ? 'role_channel_access' : null;
 }
 
 function queryOf(
@@ -90,45 +73,33 @@ function queryOf(
   powered: PowerModules,
 ): AuthorizationQuery {
   const { actor, guildId, target, command, channelId } = request;
-  const actorId = actor.kind === "system" ? null : actor.userId;
-  const parent =
-    actor.kind === "member" ? request.interaction?.threadParentId : undefined;
-  const userIds = [actorId, target?.userId, botUserId].filter(
-    (id) => typeof id === "string",
-  );
+  const actorId = actor.kind === 'system' ? null : actor.userId;
+  const parent = actor.kind === 'member' ? request.interaction?.threadParentId : undefined;
+  const userIds = [actorId, target?.userId, botUserId].filter((id) => typeof id === 'string');
   return {
     guildId,
     actorId,
     userIds: [...new Set(userIds)],
     capability: request.capability ?? null,
-    command:
-      command === undefined || acceptsNoCommandRule(command) ? null : command,
+    command: command === undefined || acceptsNoCommandRule(command) ? null : command,
     // Of a thread, the category is its parent's.
     channelId: parent === undefined ? (channelId ?? null) : parent,
-    roleId: target && "roleId" in target ? target.roleId : null,
+    roleId: target && 'roleId' in target ? target.roleId : null,
     powerModules: powered.map(({ id }) => id),
     powerCapabilities: powered.map(({ settings }) => settings.capability),
   };
 }
 
-function attemptOf(
-  request: AuthorizationRequest,
-  capability: string,
-  reason: Refusal,
-): DeniedAttempt {
+function attemptOf(request: AuthorizationRequest, capability: string, reason: Refusal): DeniedAttempt {
   const { actor, guildId, target } = request;
-  const roleId = target && "roleId" in target ? target.roleId : undefined;
+  const roleId = target && 'roleId' in target ? target.roleId : undefined;
   const userId = target?.userId;
   return {
     guildId,
     actorKind: actor.kind,
-    actorId: actor.kind === "system" ? actor.origin : actor.userId,
+    actorId: actor.kind === 'system' ? actor.origin : actor.userId,
     capability,
-    target: userId
-      ? { kind: "member", id: userId }
-      : roleId
-        ? { kind: "role", id: roleId }
-        : null,
+    target: userId ? { kind: 'member', id: userId } : roleId ? { kind: 'role', id: roleId } : null,
     ...(userId && roleId && { roleId }),
     reason,
   };
@@ -136,98 +107,54 @@ function attemptOf(
 
 /** The one authorization function, reading the database for every request. It fails closed. */
 export function createAuthorizer(options: AuthorizerOptions): Authorizer {
-  const {
-    pool,
-    requireTwoFactor,
-    botUserId,
-    logger,
-    now = () => new Date(),
-  } = options;
+  const { pool, requireTwoFactor, botUserId, logger, now = () => new Date() } = options;
   const capabilities = new Map<string, CapabilityRule>(
     options.manifests
       .flatMap((manifest) => manifest.capabilities ?? [])
-      .map(({ key, sensitive }) => [
-        key,
-        { sensitive, setup: isSetupCapability(key) },
-      ]),
+      .map(({ key, sensitive }) => [key, { sensitive, setup: isSetupCapability(key) }]),
   );
   const origins = new Set(
     options.manifests.flatMap(({ systemOrigins = {} }) =>
-      Object.entries(systemOrigins).flatMap(([origin, allowed]) =>
-        allowed.map((key) => `${origin} ${key}`),
-      ),
+      Object.entries(systemOrigins).flatMap(([origin, allowed]) => allowed.map((key) => `${origin} ${key}`)),
     ),
   );
   const powered = powerModulesOf(options.manifests);
-  // Changes checked at the same moment share one read: a save of several roles asks Discord once.
-  const reading = new Map<string, ReturnType<RolePort["channels"]>>();
+  // Gone with the object that keys them: nothing read is used for a later request.
+  const batches = new WeakMap<object, ReturnType<RolePort['channels']>>();
   const { channels } = options;
-  const readChannels =
+  const channelsFor = ({ batch }: AuthorizationRequest) =>
     channels &&
     ((guildId: string) => {
-      const found = reading.get(guildId);
+      const found = batch && batches.get(batch);
       if (found) return found;
-      const read = channels(
-        guildId,
-        AbortSignal.timeout(CHANNEL_READ_MS),
-      ).finally(() => reading.delete(guildId));
-      reading.set(guildId, read);
+      const read = channels(guildId, AbortSignal.timeout(CHANNEL_READ_MS));
+      if (batch) batches.set(batch, read);
       return read;
     });
-  const denials = createDenialLog({
-    write: (attempt) => insertDeniedAttempt(pool, attempt),
-    now,
-    logger,
-  });
+  const denials = createDenialLog({ write: (attempt) => insertDeniedAttempt(pool, attempt), now, logger });
 
-  const check = async (
-    request: AuthorizationRequest,
-    capability: CapabilityRule | undefined,
-  ) => {
+  const check = async (request: AuthorizationRequest, capability: CapabilityRule | undefined) => {
     try {
       const bot = botUserId();
-      const facts = await loadAuthorizationFacts(
-        pool,
-        queryOf(request, bot, powered),
-      );
+      const facts = await loadAuthorizationFacts(pool, queryOf(request, bot, powered));
       const { actor, target } = request;
-      const originDeclared =
-        actor.kind === "system" &&
-        origins.has(`${actor.origin} ${request.capability}`);
+      const originDeclared = actor.kind === 'system' && origins.has(`${actor.origin} ${request.capability}`);
       // Of the modules whose settings list the role, on or off.
       const listing =
-        target && "roleId" in target
-          ? powerListing(powered, facts.powerSettings, [target.roleId])
-          : [];
+        target && 'roleId' in target ? powerListing(powered, facts.powerSettings, [target.roleId]) : [];
       const rolePower = listing?.map((settings) => settings.capability) ?? null;
-      const circumstances = {
-        capability,
-        botUserId: bot,
-        originDeclared,
-        requireTwoFactor,
-        now: now(),
-        rolePower,
-      };
+      const circumstances = { capability, botUserId: bot, originDeclared, requireTwoFactor, now: now(), rolePower };
       // Discord is asked only about a change that everything else allows.
-      return (
-        decide(request, facts, circumstances) ??
-        (await channelAccess(readChannels, request, facts))
-      );
+      return decide(request, facts, circumstances) ?? (await channelAccess(channelsFor(request), request, facts));
     } catch (error) {
-      logger.error("permissions.check_failed", {
-        guildId: request.guildId,
-        ...errorSummary(error),
-      });
-      return "permissions_unavailable";
+      logger.error('permissions.check_failed', { guildId: request.guildId, ...errorSummary(error) });
+      return 'permissions_unavailable';
     }
   };
 
   return {
     async authorize(request) {
-      const capability =
-        request.capability === undefined
-          ? undefined
-          : capabilities.get(request.capability);
+      const capability = request.capability === undefined ? undefined : capabilities.get(request.capability);
       const refused = await check(request, capability);
       if (refused === null) return { allowed: true };
       if (request.capability !== undefined && capability?.sensitive) {

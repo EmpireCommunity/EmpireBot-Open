@@ -6,14 +6,14 @@ import type {
   MirrorGuild,
   MirrorRole,
   MirrorStore,
-} from "@empirecommunity/bot-contracts";
-import { errorSummary, type Logger } from "@empirecommunity/bot-core";
-import type { z } from "zod";
+} from '@empirecommunity/bot-contracts';
+import { errorSummary, type Logger } from '@empirecommunity/bot-core';
+import type { z } from 'zod';
 
-import { createLimit } from "./limit.js";
-import { createMemberSync, type MemberSync } from "./member-sync.js";
-import { payloads } from "./mirror-payloads.js";
-import { pause } from "./pause.js";
+import { createLimit } from './limit.js';
+import { createMemberSync, type MemberSync } from './member-sync.js';
+import { payloads } from './mirror-payloads.js';
+import { pause } from './pause.js';
 
 /**
  * Keeps the mirror of the servers the bot is in (docs/contracts/permissions.md, "Role mirror"). The writes of one
@@ -56,7 +56,7 @@ export interface Mirror {
 interface Server {
   readonly guildId: string;
   shardId: number;
-  presence: "present" | "unavailable" | "gone";
+  presence: 'present' | 'unavailable' | 'gone';
   /** A write failed: the rows are behind until it is done again. */
   dirty: boolean;
   /** A payload could not be read: not fresh until Discord sends the server again. */
@@ -64,7 +64,7 @@ interface Server {
   /** Arrivals written while the member list is still to be saved; null once it is. */
   held: MemberArrival[] | null;
   /** Everything but the members, as of the last dispatch. */
-  details: Pick<MirrorGuild, "name" | "ownerId" | "joinedAt">;
+  details: Pick<MirrorGuild, 'name' | 'ownerId' | 'joinedAt'>;
   roles: Map<string, MirrorRole>;
   channels: Map<string, MirrorChannel>;
   tail: Promise<void>;
@@ -87,42 +87,31 @@ interface Context {
 const newServer = (guildId: string, shardId: number): Server => ({
   guildId,
   shardId,
-  presence: "unavailable",
+  presence: 'unavailable',
   dirty: false,
   broken: false,
   held: [],
-  details: { name: "", ownerId: "", joinedAt: null },
+  details: { name: '', ownerId: '', joinedAt: null },
   roles: new Map(),
   channels: new Map(),
   tail: Promise.resolve(),
 });
 
-function enqueue(
-  context: Context,
-  server: Server,
-  write: (store: MirrorStore) => Promise<void>,
-): void {
+function enqueue(context: Context, server: Server, write: (store: MirrorStore) => Promise<void>): void {
   const { barrier, deps } = context;
   server.tail = server.tail
     .then(() => barrier)
     .then(() => context.limit(() => write(deps.store)))
     .catch((error: unknown) => {
       server.dirty = true;
-      deps.logger.error("mirror.write_failed", {
-        guildId: server.guildId,
-        ...errorSummary(error),
-      });
+      deps.logger.error('mirror.write_failed', { guildId: server.guildId, ...errorSummary(error) });
       // At once, if the database still answers: rows that missed a change must not pass for fresh.
       return deps.store.markStale(server.guildId).catch(() => undefined);
     });
 }
 
 // A removal that leaves a command with nothing it allows is told at once: afterwards it cannot be told apart.
-function removal(
-  context: Context,
-  server: Server,
-  write: (store: MirrorStore) => Promise<readonly LostCommand[]>,
-) {
+function removal(context: Context, server: Server, write: (store: MirrorStore) => Promise<readonly LostCommand[]>) {
   enqueue(context, server, async (store) => {
     const lost = await write(store);
     if (lost.length > 0) context.deps.lost(server.guildId, lost);
@@ -150,45 +139,31 @@ function markLeft(context: Context, server: Server): void {
   enqueue(context, server, (store) => store.markLeft(server.guildId));
 }
 
-function onGuildCreate(
-  context: Context,
-  data: z.output<typeof payloads.guild>,
-  shardId: number,
-): void {
+function onGuildCreate(context: Context, data: z.output<typeof payloads.guild>, shardId: number): void {
   // The bot is leaving such a server: nothing of it is stored.
   if (!context.deps.isAllowedGuild(data.id)) return;
   const server = context.servers.get(data.id) ?? newServer(data.id, shardId);
   context.servers.set(data.id, server);
   server.shardId = shardId;
-  server.presence = "present";
+  server.presence = 'present';
   server.broken = false;
-  server.details = {
-    name: data.name,
-    ownerId: data.owner_id,
-    joinedAt: data.joined_at ?? null,
-  };
+  server.details = { name: data.name, ownerId: data.owner_id, joinedAt: data.joined_at ?? null };
   server.roles = new Map(data.roles.map((role) => [role.roleId, role]));
-  server.channels = new Map(
-    data.channels.map((channel) => [channel.channelId, channel]),
-  );
+  server.channels = new Map(data.channels.map((channel) => [channel.channelId, channel]));
   saveAll(context, server);
 }
 
 // An outage is not a departure: nothing is written, and without a heartbeat the server stops being fresh by itself.
-function onGuildDelete(
-  context: Context,
-  data: z.output<typeof payloads.guildDelete>,
-  shardId: number,
-): void {
+function onGuildDelete(context: Context, data: z.output<typeof payloads.guildDelete>, shardId: number): void {
   context.sync.cancel(data.id);
   const known = context.servers.get(data.id);
   if (data.unavailable) {
-    if (known) known.presence = "unavailable";
+    if (known) known.presence = 'unavailable';
     return;
   }
   const server = known ?? newServer(data.id, shardId);
   context.servers.set(data.id, server);
-  server.presence = "gone";
+  server.presence = 'gone';
   markLeft(context, server);
 }
 
@@ -198,60 +173,41 @@ type Handler = (context: Context, data: unknown, shardId: number) => void;
 function within<S extends z.ZodType>(
   schema: S,
   guildOf: (data: z.output<S>) => string,
-  apply: (
-    context: Context,
-    server: Server,
-    data: z.output<S>,
-    raw: unknown,
-  ) => void,
+  apply: (context: Context, server: Server, data: z.output<S>, raw: unknown) => void,
 ): Handler {
   return (context, raw) => {
     const data = schema.parse(raw);
     const server = context.servers.get(guildOf(data));
-    if (server?.presence === "present") apply(context, server, data, raw);
+    if (server?.presence === 'present') apply(context, server, data, raw);
   };
 }
 
 const byGuildId = (data: { guild_id: string }) => data.guild_id;
 
-const saveRole = within(
-  payloads.role,
-  byGuildId,
-  (context, server, { role }) => {
-    server.roles.set(role.roleId, role);
-    enqueue(context, server, async (store) => {
-      await store.saveRole(server.guildId, role);
-      context.deps.roleChanged?.(server.guildId);
-    });
-  },
-);
+const saveRole = within(payloads.role, byGuildId, (context, server, { role }) => {
+  server.roles.set(role.roleId, role);
+  enqueue(context, server, async (store) => {
+    await store.saveRole(server.guildId, role);
+    context.deps.roleChanged?.(server.guildId);
+  });
+});
 
-const saveChannel = within(
-  payloads.channel,
-  byGuildId,
-  (context, server, _, raw) => {
-    const channel = payloads.channelBody.parse(raw);
-    server.channels.set(channel.channelId, channel);
-    enqueue(context, server, (store) =>
-      store.saveChannel(server.guildId, channel),
-    );
-  },
-);
+const saveChannel = within(payloads.channel, byGuildId, (context, server, _, raw) => {
+  const channel = payloads.channelBody.parse(raw);
+  server.channels.set(channel.channelId, channel);
+  enqueue(context, server, (store) => store.saveChannel(server.guildId, channel));
+});
 
-const saveMember = within(
-  payloads.member,
-  byGuildId,
-  (context, server, _, raw) => {
-    const member = payloads.memberBody.parse(raw);
-    context.sync.change(server.guildId, member.userId, member);
-    enqueue(context, server, async (store) => {
-      const arrival = await store.saveMember(server.guildId, member);
-      if (!arrival) return;
-      if (!server.held) context.deps.arrived?.(server.guildId, [arrival]);
-      else if (server.held.length < MAX_HELD) server.held.push(arrival);
-    });
-  },
-);
+const saveMember = within(payloads.member, byGuildId, (context, server, _, raw) => {
+  const member = payloads.memberBody.parse(raw);
+  context.sync.change(server.guildId, member.userId, member);
+  enqueue(context, server, async (store) => {
+    const arrival = await store.saveMember(server.guildId, member);
+    if (!arrival) return;
+    if (!server.held) context.deps.arrived?.(server.guildId, [arrival]);
+    else if (server.held.length < MAX_HELD) server.held.push(arrival);
+  });
+});
 
 const HANDLERS: Readonly<Record<string, Handler>> = {
   GUILD_CREATE(context, raw, shardId) {
@@ -259,93 +215,54 @@ const HANDLERS: Readonly<Record<string, Handler>> = {
     if ((raw as { unavailable?: unknown }).unavailable === true) return;
     onGuildCreate(context, payloads.guild.parse(raw), shardId);
   },
-  GUILD_DELETE: (context, raw, shardId) =>
-    onGuildDelete(context, payloads.guildDelete.parse(raw), shardId),
+  GUILD_DELETE: (context, raw, shardId) => onGuildDelete(context, payloads.guildDelete.parse(raw), shardId),
   GUILD_UPDATE: within(
     payloads.guildUpdate,
     (data) => data.id,
     (context, server, { name, owner_id: ownerId }) => {
       server.details = { ...server.details, name, ownerId };
-      enqueue(context, server, (store) =>
-        store.updateGuild(server.guildId, { name, ownerId }),
-      );
+      enqueue(context, server, (store) => store.updateGuild(server.guildId, { name, ownerId }));
     },
   ),
   GUILD_ROLE_CREATE: saveRole,
   GUILD_ROLE_UPDATE: saveRole,
-  GUILD_ROLE_DELETE: within(
-    payloads.roleDelete,
-    byGuildId,
-    (context, server, { role_id: roleId }) => {
-      server.roles.delete(roleId);
-      removal(context, server, (store) =>
-        store.deleteRole(server.guildId, roleId),
-      );
-    },
-  ),
+  GUILD_ROLE_DELETE: within(payloads.roleDelete, byGuildId, (context, server, { role_id: roleId }) => {
+    server.roles.delete(roleId);
+    removal(context, server, (store) => store.deleteRole(server.guildId, roleId));
+  }),
   CHANNEL_CREATE: saveChannel,
   CHANNEL_UPDATE: saveChannel,
-  CHANNEL_DELETE: within(
-    payloads.channel,
-    byGuildId,
-    (context, server, _, raw) => {
-      const { channelId } = payloads.channelBody.parse(raw);
-      server.channels.delete(channelId);
-      removal(context, server, (store) =>
-        store.deleteChannel(server.guildId, channelId),
-      );
-    },
-  ),
+  CHANNEL_DELETE: within(payloads.channel, byGuildId, (context, server, _, raw) => {
+    const { channelId } = payloads.channelBody.parse(raw);
+    server.channels.delete(channelId);
+    removal(context, server, (store) => store.deleteChannel(server.guildId, channelId));
+  }),
   GUILD_MEMBER_ADD: saveMember,
   GUILD_MEMBER_UPDATE: saveMember,
-  GUILD_MEMBER_REMOVE: within(
-    payloads.memberRemove,
-    byGuildId,
-    (context, server, { user }) => {
-      context.sync.change(server.guildId, user.id, null);
-      enqueue(context, server, async (store) => {
-        const removed = await store.removeMember(server.guildId, user.id);
-        // Who left before the list was read is not announced as arriving.
-        if (server.held)
-          server.held = server.held.filter(({ userId }) => userId !== user.id);
-        if (!removed) return;
-        const { id: userId, username = "", bot = false } = user;
-        context.deps.left?.(server.guildId, {
-          userId,
-          username,
-          bot,
-          pending: removed.pending,
-        });
-      });
-    },
-  ),
-  GUILD_MEMBERS_CHUNK: (context, raw) =>
-    context.sync.chunk(payloads.membersChunk.parse(raw)),
+  GUILD_MEMBER_REMOVE: within(payloads.memberRemove, byGuildId, (context, server, { user }) => {
+    context.sync.change(server.guildId, user.id, null);
+    enqueue(context, server, async (store) => {
+      const removed = await store.removeMember(server.guildId, user.id);
+      // Who left before the list was read is not announced as arriving.
+      if (server.held) server.held = server.held.filter(({ userId }) => userId !== user.id);
+      if (!removed) return;
+      const { id: userId, username = '', bot = false } = user;
+      context.deps.left?.(server.guildId, { userId, username, bot, pending: removed.pending });
+    });
+  }),
+  GUILD_MEMBERS_CHUNK: (context, raw) => context.sync.chunk(payloads.membersChunk.parse(raw)),
   RATE_LIMITED(context, raw) {
-    const {
-      opcode,
-      retry_after: seconds,
-      meta,
-    } = payloads.rateLimited.parse(raw);
+    const { opcode, retry_after: seconds, meta } = payloads.rateLimited.parse(raw);
     // 8 is Request Guild Members, the only request of the mirror.
-    if (opcode === 8)
-      context.sync.rateLimited(meta.guild_id, meta.nonce, seconds);
+    if (opcode === 8) context.sync.rateLimited(meta.guild_id, meta.nonce, seconds);
   },
 };
 
 // The server stops being fresh: what the unreadable payload changed is unknown.
-function unreadable(
-  context: Context,
-  type: string,
-  data: unknown,
-  error: unknown,
-): void {
-  const { guild_id: guildId, id } = (data ?? {}) as {
-    guild_id?: unknown;
-    id?: unknown;
-  };
+function unreadable(context: Context, type: string, data: unknown, error: unknown): void {
+  const { guild_id: guildId, id } = (data ?? {}) as { guild_id?: unknown; id?: unknown };
   const server = context.servers.get(String(guildId ?? id));
-  context.deps.logger.error("mirror.invalid_event", {
+  context.deps.logger.error('mirror.invalid_event', {
     dispatch: type,
     ...(server && { guildId: server.guildId }),
     ...errorSummary(error),
@@ -356,16 +273,8 @@ function unreadable(
 }
 
 // Until it is done, rows could pass for fresh or for present: a failure is retried, not skipped.
-async function persist(
-  { logger, signal }: MirrorDependencies,
-  event: string,
-  write: () => Promise<void>,
-) {
-  for (
-    let wait = FIRST_RETRY_MS;
-    !signal.aborted;
-    wait = Math.min(wait * 2, MAX_RETRY_MS)
-  ) {
+async function persist({ logger, signal }: MirrorDependencies, event: string, write: () => Promise<void>) {
+  for (let wait = FIRST_RETRY_MS; !signal.aborted; wait = Math.min(wait * 2, MAX_RETRY_MS)) {
     try {
       await write();
       return;
@@ -377,47 +286,34 @@ async function persist(
 }
 
 const markAllStale = (deps: MirrorDependencies) =>
-  persist(deps, "mirror.mark_stale_failed", () => deps.store.markAllStale());
+  persist(deps, 'mirror.mark_stale_failed', () => deps.store.markAllStale());
 
 // READY lists every server of the shard: a known one that is not there was left while the bot was away. This runs after
 // the writes already queued and before any that follows.
-async function prepareSession(
-  deps: MirrorDependencies,
-  data: unknown,
-): Promise<void> {
+async function prepareSession(deps: MirrorDependencies, data: unknown): Promise<void> {
   await markAllStale(deps);
   const ready = payloads.ready.safeParse(data);
   if (!ready.success) {
-    deps.logger.error("mirror.invalid_event", {
-      dispatch: "READY",
-      ...errorSummary(ready.error),
-    });
+    deps.logger.error('mirror.invalid_event', { dispatch: 'READY', ...errorSummary(ready.error) });
     return;
   }
   const [id, count] = ready.data.shard ?? [0, 1];
   const present = ready.data.guilds.map((guild) => guild.id);
-  await persist(deps, "mirror.mark_left_failed", () =>
-    deps.store.markLeftExcept(present, { id, count }),
-  );
+  await persist(deps, 'mirror.mark_left_failed', () => deps.store.markLeftExcept(present, { id, count }));
 }
 
 // Every server is stale now: those of the shard come again from Discord, the others are synchronized again.
 function openSession(context: Context, data: unknown, shardId: number): void {
   context.sync.cancelAll();
-  const before = [
-    context.barrier,
-    ...[...context.servers.values()].map(({ tail }) => tail),
-  ];
+  const before = [context.barrier, ...[...context.servers.values()].map(({ tail }) => tail)];
   context.preparing += 1;
   context.barrier = Promise.all(before)
     .then(() => prepareSession(context.deps, data))
-    .catch((error: unknown) =>
-      context.deps.logger.error("mirror.session_failed", errorSummary(error)),
-    )
+    .catch((error: unknown) => context.deps.logger.error('mirror.session_failed', errorSummary(error)))
     .finally(() => (context.preparing -= 1));
   for (const server of context.servers.values()) {
-    if (server.presence !== "present") continue;
-    if (server.shardId === shardId) server.presence = "unavailable";
+    if (server.presence !== 'present') continue;
+    if (server.shardId === shardId) server.presence = 'unavailable';
     else saveAll(context, server);
   }
 }
@@ -425,15 +321,13 @@ function openSession(context: Context, data: unknown, shardId: number): void {
 function createSync(context: Context): MemberSync {
   const { deps, servers } = context;
   return createMemberSync({
-    request: (guildId, nonce) =>
-      deps.requestMembers(servers.get(guildId)?.shardId ?? 0, guildId, nonce),
+    request: (guildId, nonce) => deps.requestMembers(servers.get(guildId)?.shardId ?? 0, guildId, nonce),
     complete(guildId, members) {
       const server = servers.get(guildId);
       if (!server) return;
       enqueue(context, server, async (store) => {
         // Never fresh over a write that failed or a server that is gone.
-        if (server.dirty || server.broken || server.presence !== "present")
-          return;
+        if (server.dirty || server.broken || server.presence !== 'present') return;
         const written = await store.saveMemberList(guildId, members);
         // What waited for the list goes with what the list found.
         const arrivals = [...(server.held ?? []), ...written];
@@ -442,11 +336,10 @@ function createSync(context: Context): MemberSync {
         context.sync.saved(guildId);
         // Roles may have changed while the bot was away, its own among them.
         deps.roleChanged?.(guildId);
-        deps.logger.info("mirror.synced", { guildId, members: members.length });
+        deps.logger.info('mirror.synced', { guildId, members: members.length });
       });
     },
-    failed: (guildId, cause) =>
-      deps.logger.warn("mirror.sync_failed", { guildId, cause }),
+    failed: (guildId, cause) => deps.logger.warn('mirror.sync_failed', { guildId, cause }),
   });
 }
 
@@ -454,31 +347,23 @@ async function beat(context: Context): Promise<void> {
   if (context.preparing > 0) return;
   const servers = [...context.servers.values()];
   // Taken before anything is written again, so a server that is behind gets no heartbeat now.
-  const inStep = servers
-    .filter((s) => s.presence === "present" && !s.dirty && !s.broken)
-    .map((s) => s.guildId);
+  const inStep = servers.filter((s) => s.presence === 'present' && !s.dirty && !s.broken).map((s) => s.guildId);
   for (const server of servers.filter(({ dirty }) => dirty)) {
-    if (server.presence === "present") saveAll(context, server);
-    else if (server.presence === "gone") markLeft(context, server);
+    if (server.presence === 'present') saveAll(context, server);
+    else if (server.presence === 'gone') markLeft(context, server);
   }
   if (inStep.length === 0) return;
   try {
     await context.deps.store.heartbeat(inStep);
   } catch (error) {
-    context.deps.logger.warn("mirror.heartbeat_failed", errorSummary(error));
+    context.deps.logger.warn('mirror.heartbeat_failed', errorSummary(error));
   }
 }
 
 export function createMirror(deps: MirrorDependencies): Mirror {
   const servers = new Map<string, Server>();
   const limit = createLimit(MAX_WRITES);
-  const context = {
-    deps,
-    limit,
-    servers,
-    barrier: Promise.resolve(),
-    preparing: 0,
-  } as Context;
+  const context = { deps, limit, servers, barrier: Promise.resolve(), preparing: 0 } as Context;
   context.sync = createSync(context);
   const idle = async () => {
     await context.barrier;
@@ -489,10 +374,8 @@ export function createMirror(deps: MirrorDependencies): Mirror {
   return {
     dispatch(type, data, shardId) {
       if (stopped) return;
-      if (type === "READY") return openSession(context, data, shardId);
-      const handler = Object.hasOwn(HANDLERS, type)
-        ? HANDLERS[type]
-        : undefined;
+      if (type === 'READY') return openSession(context, data, shardId);
+      const handler = Object.hasOwn(HANDLERS, type) ? HANDLERS[type] : undefined;
       if (!handler) return;
       try {
         handler(context, data, shardId);

@@ -43,21 +43,21 @@ Checks: `pnpm lint`, `pnpm typecheck`, `pnpm test`, `pnpm i18n:check` and, with 
 About 80 features, grouped as modules that each server enables or disables. Full list with ids:
 [docs/features.md](docs/features.md).
 
-| Group              | Examples                                                                                                    |
-| ------------------ | ----------------------------------------------------------------------------------------------------------- |
-| Moderation         | ban, kick, mute, warnings with automatic punishment, member file, votekick, ban appeals                     |
-| Automod            | anti-spam, anti-raid, content filter, honeypot channel                                                      |
-| Logs and audit     | numbered cases, message, member, voice and server logs                                                      |
-| Joining and roles  | button verification, welcome, auto role, applications, self-assignable and temporary roles, Linked Roles    |
-| Levels and profile | XP by message and voice, rank, level roles, reputation, achievements, profile                               |
-| Economy            | virtual coin, wallet, shop, raffles, auctions, gambling games (virtual coin only)                           |
-| Events             | giveaways, polls, suggestions, starboard, event queue, seasonal events                                      |
-| Messages           | embed builder, custom commands, automatic replies, scheduled messages, reminders, birthdays                 |
-| Social networks    | live and video alerts (Twitch, YouTube and others), invite tracking                                         |
-| Fun                | minigames, trivia, chat games, creature game, memes                                                         |
-| Voice              | temporary voice rooms                                                                                       |
-| AI                 | optional AI chat (you supply the API key)                                                                   |
-| Setup and privacy  | per-command permissions, setup assistant, Discord-side config, staff web panel, "my data" export and delete |
+| Group | Examples |
+|---|---|
+| Moderation | ban, kick, mute, warnings with automatic punishment, member file, votekick, ban appeals |
+| Automod | anti-spam, anti-raid, content filter, honeypot channel |
+| Logs and audit | numbered cases, message, member, voice and server logs |
+| Joining and roles | button verification, welcome, auto role, applications, self-assignable and temporary roles, Linked Roles |
+| Levels and profile | XP by message and voice, rank, level roles, reputation, achievements, profile |
+| Economy | virtual coin, wallet, shop, raffles, auctions, gambling games (virtual coin only) |
+| Events | giveaways, polls, suggestions, starboard, event queue, seasonal events |
+| Messages | embed builder, custom commands, automatic replies, scheduled messages, reminders, birthdays |
+| Social networks | live and video alerts (Twitch, YouTube and others), invite tracking |
+| Fun | minigames, trivia, chat games, creature game, memes |
+| Voice | temporary voice rooms |
+| AI | optional AI chat (you supply the API key) |
+| Setup and privacy | per-command permissions, setup assistant, Discord-side config, staff web panel, "my data" export and delete |
 
 Out of scope: music, real money, NSFW and a few other things, listed at the end of the feature catalog.
 

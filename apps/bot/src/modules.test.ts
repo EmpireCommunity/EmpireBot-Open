@@ -1,42 +1,25 @@
-import { createRegistry } from "@empirecommunity/bot-gateway";
-import { createTranslator, readCatalogs } from "@empirecommunity/bot-i18n";
-import { describe, expect, it } from "vitest";
+import { createRegistry } from '@empirecommunity/bot-gateway';
+import { createTranslator, readCatalogs } from '@empirecommunity/bot-i18n';
+import { describe, expect, it } from 'vitest';
 
-import {
-  catalogTrees,
-  installedManifests,
-  installedModules,
-} from "./modules.js";
+import { catalogTrees, installedManifests, installedModules } from './modules.js';
 
 const translator = createTranslator(readCatalogs(catalogTrees));
 
-describe("the installed bot", () => {
-  it("passes every boot check with the shipped catalogs, and has the 8 commands of moderation", () => {
+describe('the installed bot', () => {
+  it('passes every boot check with the shipped catalogs, and has the 8 commands of moderation', () => {
     const installed = installedModules(
       {} as Parameters<typeof installedModules>[0],
       {} as Parameters<typeof installedModules>[1],
       {} as Parameters<typeof installedModules>[2],
     );
-    expect(installed.map(({ manifest }) => manifest)).toEqual([
-      ...installedManifests,
-    ]);
+    expect(installed.map(({ manifest }) => manifest)).toEqual([...installedManifests]);
 
     const registry = createRegistry(installed, translator);
 
-    for (const name of [
-      "ban",
-      "unban",
-      "kick",
-      "mute",
-      "unmute",
-      "warn",
-      "unwarn",
-      "history",
-    ]) {
-      expect(registry.command("chat", `moderation.${name}`)?.moduleId).toBe(
-        "moderation",
-      );
+    for (const name of ['ban', 'unban', 'kick', 'mute', 'unmute', 'warn', 'unwarn', 'history']) {
+      expect(registry.command('chat', `moderation.${name}`)?.moduleId).toBe('moderation');
     }
-    expect(registry.command("chat", "sample.hello")).toBeUndefined();
+    expect(registry.command('chat', 'sample.hello')).toBeUndefined();
   });
 });
