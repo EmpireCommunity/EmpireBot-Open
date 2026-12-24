@@ -8,6 +8,7 @@ import {
   openApplicationDatabase,
   runProcess,
 } from '@empirecommunity/bot-core';
+import { databaseNow } from '@empirecommunity/bot-db';
 
 import { installedManifests } from './modules.js';
 import { parseTombstoneArguments, runTombstones } from './tombstone-file.js';
@@ -28,7 +29,8 @@ await runProcess('bot', async () => {
       enqueueErase: () => Promise.reject(new Error('this command queues nothing')),
       logger,
     });
-    const count = await runTombstones(data, args, { retentionDays: config.tombstoneDays });
+    const options = { retentionDays: config.tombstoneDays, now: () => databaseNow(pool) };
+    const count = await runTombstones(data, args, options);
     logger.info(`tombstones.${args.command}`, { count });
   } finally {
     await pool.end();

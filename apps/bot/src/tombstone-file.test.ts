@@ -1,4 +1,4 @@
-import { mkdtempSync, readFileSync, rmSync, statSync, writeFileSync } from 'node:fs';
+import { mkdtempSync, readdirSync, readFileSync, rmSync, statSync, writeFileSync } from 'node:fs';
 import { tmpdir } from 'node:os';
 import path from 'node:path';
 
@@ -6,6 +6,28 @@ import { exitCodeFor } from '@empirecommunity/bot-core';
 import { afterAll, describe, expect, it, vi } from 'vitest';
 
 import { parseTombstoneArguments, runTombstones } from './tombstone-file.js';
+
+// What reaches the disk, in order: each sync, and each rename.
+const steps = vi.hoisted((): string[] => []);
+vi.mock('node:fs/promises', async (importOriginal) => {
+  const real = await importOriginal<typeof import('node:fs/promises')>();
+  return {
+    ...real,
+    async open(...args: Parameters<typeof real.open>) {
+      const handle = await real.open(...args);
+      const sync = handle.sync.bind(handle);
+      handle.sync = () => {
+        steps.push(`sync ${String(args[0])}`);
+        return sync();
+      };
+      return handle;
+    },
+    async rename(...args: Parameters<typeof real.rename>) {
+      steps.push(`rename ${String(args[0])}`);
+      await real.rename(...args);
+    },
+  };
+});
 
 const folder = mkdtempSync(path.join(tmpdir(), 'tombstones-'));
 afterAll(() => rmSync(folder, { recursive: true, force: true }));
@@ -21,7 +43,7 @@ const service = (entries = [entry]) => ({
   applyTombstones: vi.fn(async () => undefined),
 });
 // Kept 45 days from a time of its own, so that no test depends on when it runs.
-const options = { retentionDays: 45, now: () => new Date('2026-01-10T00:00:00Z') };
+const options = { retentionDays: 45, now: async () => new Date('2026-01-10T00:00:00Z') };
 const of = (userId: string, at: string) => ({ ...entry, userId, at });
 
 describe('the tombstone file', () => {
@@ -81,6 +103,46 @@ describe('the tombstone file', () => {
     await expect(runTombstones(data, { command: 'export', file }, options)).rejects.toThrow('no database');
 
     expect(readFileSync(file, 'utf8')).toBe('previous');
+  });
+
+  it('is on disk under a name of its own before it takes the place of the file, and then its folder is', async () => {
+    const file = path.join(folder, 'synced.json');
+    const exports: string[] = [];
+    for (let run = 0; run < 2; run += 1) {
+      steps.length = 0;
+      await runTombstones(service(), { command: 'export', file }, options);
+
+      const partial = steps[0]?.replace('sync ', '') ?? '';
+      expect(steps).toEqual([`sync ${partial}`, `rename ${partial}`, `sync ${folder}`]);
+      exports.push(partial);
+    }
+
+    expect(new Set([file, ...exports]).size).toBe(3);
+  });
+
+  it('is all that is read: what an export left unfinished stays aside', async () => {
+    const file = path.join(folder, 'whole.json');
+    writeFileSync(`${file}.partial`, 'half of a fi');
+    const data = service();
+
+    await runTombstones(data, { command: 'export', file }, options);
+    await runTombstones(data, { command: 'apply', file }, options);
+
+    expect(data.applyTombstones).toHaveBeenCalledWith([entry]);
+    expect(readFileSync(`${file}.partial`, 'utf8')).toBe('half of a fi');
+  });
+
+  it('is not replaced by content that "apply" would refuse, and nothing is left aside', async () => {
+    const file = path.join(folder, 'refused.json');
+    const previous = JSON.stringify({ version: 1, tombstones: [entry] });
+    writeFileSync(file, previous);
+    const files = readdirSync(folder);
+    const data = service([of('1', '2999-01-01 00:00:00+00')]);
+
+    await expect(runTombstones(data, { command: 'export', file }, options)).rejects.toThrow('not a tombstone file');
+
+    expect(readFileSync(file, 'utf8')).toBe(previous);
+    expect(readdirSync(folder)).toEqual(files);
   });
 
   it.each([[[]], [['export']], [['drop', 'x']], [['apply', 'x', 'y']]])('refuses the arguments %o', (args) => {
