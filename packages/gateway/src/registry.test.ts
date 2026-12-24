@@ -73,7 +73,7 @@ describe('boot checks', () => {
       () => createRegistry([{ manifest: labManifest, bot }, { manifest: labManifest, bot }], translator),
       /installed twice/,
     ],
-    ['the id of the slash command of the core', () => boot({ id: 'bot' }, { moduleId: 'bot' }), /reserved/],
+    ['the id of the slash command of the core', () => boot({ id: 'bot', data: NO_MEMBER_DATA }, { moduleId: 'bot' }), /reserved/],
     [
       'a bot permission Discord does not have',
       () => boot({ ...labManifest, botPermissions: ['FlyAway'] }),

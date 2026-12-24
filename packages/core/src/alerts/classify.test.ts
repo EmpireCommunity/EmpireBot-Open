@@ -1,3 +1,4 @@
+import { NO_MEMBER_DATA } from '@empirecommunity/bot-contracts';
 import type { WaitingNotice } from '@empirecommunity/bot-db';
 import { describe, expect, it } from 'vitest';
 
@@ -15,6 +16,7 @@ describe('what each identifier is counted under', () => {
     const declared = declaredNames([
       {
         id: 'lab',
+        data: NO_MEMBER_DATA,
         capabilities: [
           { key: 'lab.manage', sensitive: true },
           { key: 'lab.view', sensitive: false },
