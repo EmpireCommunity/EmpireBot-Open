@@ -33,7 +33,7 @@ export async function readBack({ port, clock }: Context, theCase: ModerationCase
       return { state: ban.reason?.startsWith(`#${number} `) ? 'applied' : 'unknown' };
     }
     const member = await port.member(person);
-    // Discord keeps a timeout across a rejoin: a member who left says nothing about it.
+    // A timeout is assumed to survive a rejoin, to confirm on the test server: a member who left says nothing about it.
     if (!member) return { state: 'unknown' };
     const until = member.timeoutUntil;
     if (until && endsAt && Math.abs(until.getTime() - endsAt.getTime()) <= END_TOLERANCE_MS) {

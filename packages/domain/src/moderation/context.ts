@@ -145,7 +145,8 @@ export async function authorizeStaff(
 
 /**
  * Whether Discord still shows the ban or timeout of a case; null when it cannot be read. `absent`: the muted member left
- * and the end has not passed. Discord keeps a timeout across a rejoin, so nobody can say, and the case stays open.
+ * and the end has not passed. A timeout is assumed to survive a rejoin, to confirm on the test server, so nobody can
+ * say, and the case stays open.
  */
 export async function isInForce(context: Context, theCase: ModerationCase): Promise<boolean | 'absent' | null> {
   const { port } = context;

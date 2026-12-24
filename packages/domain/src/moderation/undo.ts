@@ -78,7 +78,8 @@ async function lift(context: Context, theCase: ModerationCase, staff: Staff, rea
   if (!(await requestUndo(pool, theCase, { by, reason }))) return refuse({ error: 'no_open_case' });
   const result = await call(context, theCase, `#${theCase.number} ${by} ${reason}`);
   const capability = CAPABILITIES[theCase.kind];
-  // "Unknown member": they left, and Discord keeps the timeout for when they are back. "Unknown ban": we asked for it.
+  // "Unknown member": they left, and the timeout is assumed to be there when they are back, to confirm on the test
+  // server. "Unknown ban": we asked for it.
   const left = result === 'not_found' && theCase.kind === 'mute';
   if (result === 'refused' || result === 'unknown' || left) {
     // An unknown result keeps the request: whoever finds the punishment gone names who asked.
