@@ -11,11 +11,22 @@ import {
   type Secret,
 } from '@empirecommunity/bot-core';
 import type { Translator } from '@empirecommunity/bot-i18n';
-import { Client, type ClientOptions, Events, GatewayOpcodes, RESTEvents, Routes, Status } from 'discord.js';
+import {
+  ChannelType,
+  Client,
+  type ClientOptions,
+  Events,
+  GatewayOpcodes,
+  Options,
+  RESTEvents,
+  Routes,
+  Status,
+} from 'discord.js';
 
 import { alertMessages, sendAlert as postAlert } from './alert-sender.js';
 import { coreBotPart, type CoreServices } from './core-commands.js';
 import { intentsOf } from './intents.js';
+import { type ChannelPlace, createMessagePipeline } from './message-pipeline.js';
 import { createMirror } from './mirror.js';
 import { createModerationPort, guildViewOf } from './moderation-port.js';
 import { pause } from './pause.js';
@@ -40,6 +51,8 @@ export interface BotAppOptions {
   readonly token: Secret;
   /** Empty means every server. */
   readonly allowedGuildIds: readonly string[];
+  /** The host asked for the privileged intent MessageContent. Off unless it says so. */
+  readonly messageContent?: boolean;
   /** Where the mirror of the servers is written. */
   readonly mirror: MirrorStore;
   /** Replaced by tests, which never reach Discord. */
@@ -96,7 +109,12 @@ const FATAL_CLOSE = new Map([
 export function createBotApp(options: BotAppOptions): BotApp {
   const { logger, translator, allowedGuildIds } = options;
   const modules = [{ manifest: coreManifest, bot: coreBotPart(options.services) }, ...options.modules];
-  const intents = intentsOf(modules.map(({ manifest }) => manifest));
+  const intents = intentsOf(
+    modules.map(({ manifest }) => manifest),
+    options.messageContent,
+  );
+  // A message manager that keeps nothing: the pipeline reads the events as they come, and no second copy of a text stays.
+  const makeCache = Options.cacheWithLimits({ ...Options.DefaultMakeCacheSettings, MessageManager: 0 });
   const allowed = new Set(allowedGuildIds);
   const isAllowedGuild = (guildId: string) => allowed.size === 0 || allowed.has(guildId);
   const createClient = options.createClient ?? ((clientOptions) => new Client(clientOptions));
@@ -158,6 +176,25 @@ export function createBotApp(options: BotAppOptions): BotApp {
       shard.send({ op: GatewayOpcodes.RequestGuildMembers, d: { guild_id: guildId, query: '', limit: 0, nonce } });
     },
   });
+  // The library's cache of channels and threads: a message does not say where its channel sits.
+  const channelPlace = (channelId: string): ChannelPlace | null => {
+    const channel = client?.channels.cache.get(channelId);
+    if (!channel || channel.isDMBased()) return null;
+    if (!channel.isThread()) return { threadParentId: null, categoryId: channel.parentId, privateThread: false };
+    const { parent } = channel;
+    if (!parent) return null;
+    const privateThread = channel.type === ChannelType.PrivateThread;
+    return { threadParentId: parent.id, categoryId: parent.parentId, privateThread };
+  };
+  const messages = createMessagePipeline({
+    modules,
+    isModuleEnabled: (query) => options.ports.isModuleEnabled(query),
+    isAllowedGuild,
+    channelPlace,
+    messageContent: options.messageContent ?? false,
+    logger,
+  });
+
   let heartbeat: NodeJS.Timeout | undefined;
   let alertPoll: NodeJS.Timeout | undefined;
   let delivering: Promise<void> = Promise.resolve();
@@ -214,6 +251,7 @@ export function createBotApp(options: BotAppOptions): BotApp {
       if (stopping || !packet.t) return;
       if (packet.t === 'INTERACTION_CREATE') return keepChannel(packet.d);
       mirror.dispatch(packet.t, packet.d, shardId);
+      messages.dispatch(packet.t, packet.d);
     });
     next.on(Events.ShardReady, (shardId) => {
       logger.info('gateway.ready', { shardId });
@@ -236,7 +274,7 @@ export function createBotApp(options: BotAppOptions): BotApp {
 
   // Each attempt takes a new client: one that failed to log in has been destroyed.
   const attempt = async () => {
-    client = createClient({ intents, allowedMentions: { ...NO_MENTIONS, parse: [] } });
+    client = createClient({ intents, makeCache, allowedMentions: { ...NO_MENTIONS, parse: [] } });
     wire(client);
     await client.login(options.token.reveal());
   };
@@ -292,7 +330,7 @@ export function createBotApp(options: BotAppOptions): BotApp {
       clearInterval(heartbeat);
       clearInterval(alertPoll);
       client?.removeAllListeners(Events.InteractionCreate);
-      const drained = Promise.all([router.idle(), mirror.stop(), delivering]);
+      const drained = Promise.all([router.idle(), mirror.stop(), messages.stop(), delivering]);
       await Promise.race([drained, sleep(DRAIN_MS, undefined, { ref: false })]);
       await client?.destroy();
     },

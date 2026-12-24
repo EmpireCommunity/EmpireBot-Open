@@ -26,9 +26,11 @@ const BITS = {
 
 /**
  * The union of what the installed manifests declare, the core's included, and nothing else. Fixed at Identify, so a
- * per-server switch never changes it (docs/contracts/module.md).
+ * per-server switch never changes it (docs/contracts/module.md). MessageContent also needs the host's word
+ * (docs/contracts/messages.md, "Intents and permissions").
  */
-export function intentsOf(manifests: readonly ModuleManifest[]): GatewayIntentBits[] {
+export function intentsOf(manifests: readonly ModuleManifest[], messageContent = false): GatewayIntentBits[] {
   const names = new Set(manifests.flatMap((manifest) => manifest.intents ?? []));
+  if (!messageContent) names.delete('MessageContent');
   return [...names].map((name) => BITS[name]);
 }

@@ -1,0 +1,394 @@
+import {
+  type BotPart,
+  type ConsumedMessage,
+  type GuardedMessage,
+  type MessageHandler,
+  NO_MEMBER_DATA,
+  type RecordedEvent,
+} from '@empirecommunity/bot-contracts';
+import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
+
+import { type ChannelPlace, createMessagePipeline, SWITCH_CACHE_MS } from './message-pipeline.js';
+import { DROP_REPORT_MS, MESSAGE_LIMITS, RECORD_BATCH, RECORD_DELAY_MS } from './message-queues.js';
+import type { InstalledModule } from './registry.js';
+import { recordingLogger } from './testkit/discord.testkit.js';
+
+const GUILD = '100000000000000001';
+const OTHER_GUILD = '100000000000000002';
+const OFF_GUILD = '100000000000000003';
+const STRANGER = '100000000000000009';
+const CHANNEL = '500000000000000001';
+const PRIVATE_THREAD = '500000000000000002';
+const UNKNOWN = '500000000000000003';
+const AUTHOR = '200000000000000001';
+const MARKED = 'zebra-marked-text';
+
+const IDS = ['guildId', 'messageId', 'channelId', 'threadParentId', 'categoryId'];
+
+const author = { id: AUTHOR };
+
+const create = (id: number, fields: Record<string, unknown> = {}) => ({
+  guild_id: GUILD,
+  channel_id: CHANNEL,
+  id: String(id),
+  type: 0,
+  author,
+  content: MARKED,
+  timestamp: '2026-01-01T00:00:00.000000+00:00',
+  attachments: [{}, {}],
+  sticker_items: [{}],
+  member: { roles: ['300000000000000001'] },
+  ...fields,
+});
+
+const removal = (id: number, guildId = GUILD) => ({ guild_id: guildId, channel_id: CHANNEL, id: String(id) });
+
+const PLACES: Record<string, ChannelPlace> = {
+  [CHANNEL]: { threadParentId: null, categoryId: '600000000000000001', privateThread: false },
+  [PRIVATE_THREAD]: { threadParentId: CHANNEL, categoryId: null, privateThread: true },
+};
+
+const moduleOf = (id: string, messages: MessageHandler): InstalledModule => ({
+  manifest: { id, intents: ['GuildMessages'], data: NO_MEMBER_DATA },
+  bot: { moduleId: id, messages } as BotPart,
+});
+
+function setup(
+  options: {
+    messageContent?: boolean;
+    check?: (message: GuardedMessage) => ReturnType<Extract<MessageHandler, { stage: 'guard' }>['check']>;
+    record?: (events: readonly RecordedEvent[]) => Promise<void>;
+    consume?: (message: ConsumedMessage) => Promise<void>;
+    enabled?: (query: { guildId: string; moduleId: string }) => Promise<boolean>;
+  } = {},
+) {
+  const guarded: GuardedMessage[] = [];
+  const events: RecordedEvent[] = [];
+  const consumed: ConsumedMessage[] = [];
+  const check = vi.fn(async (message: GuardedMessage) => {
+    guarded.push(message);
+    return options.check ? options.check(message) : null;
+  });
+  const record = vi.fn(async (batch: readonly RecordedEvent[]) => {
+    events.push(...batch);
+    await options.record?.(batch);
+  });
+  const consume = vi.fn(async (message: ConsumedMessage) => {
+    consumed.push(message);
+    await options.consume?.(message);
+  });
+  const enabled = vi.fn(options.enabled ?? (async ({ guildId }: { guildId: string }) => guildId !== OFF_GUILD));
+  const { logger, entries } = recordingLogger();
+  const pipeline = createMessagePipeline({
+    modules: [
+      moduleOf('automod', { stage: 'guard', check }),
+      moduleOf('message-log', { stage: 'record', record }),
+      moduleOf('xp', { stage: 'consume', consume }),
+    ],
+    isModuleEnabled: enabled,
+    isAllowedGuild: (guildId) => guildId !== STRANGER,
+    channelPlace: (channelId) => PLACES[channelId] ?? null,
+    messageContent: options.messageContent ?? true,
+    logger,
+  });
+  const send = (data: unknown, type = 'MESSAGE_CREATE') => pipeline.dispatch(type, data);
+  const dropped = () => {
+    vi.advanceTimersByTime(DROP_REPORT_MS);
+    return entries.filter(({ event }) => event === 'messages.dropped').map(({ fields }) => fields);
+  };
+  return { pipeline, send, dropped, guarded, events, consumed, check, record, consume, enabled, entries };
+}
+
+/** Lets what only waits on promises run; the clock does not move. */
+const settle = () => vi.advanceTimersByTimeAsync(0);
+
+beforeEach(() => vi.useFakeTimers());
+afterEach(() => vi.useRealTimers());
+
+describe('message intake', () => {
+  it.each([
+    ['a direct message', { guild_id: undefined }],
+    ['a server not allowed', { guild_id: STRANGER }],
+    ['a server with every module off', { guild_id: OFF_GUILD }],
+    ['a system message', { type: 7 }],
+    ['a bot, the bot itself included', { author: { id: AUTHOR, bot: true } }],
+    ['a webhook', { webhook_id: '700000000000000001' }],
+    ['a channel it does not know', { channel_id: UNKNOWN }],
+    ['a payload it cannot read', { author: undefined }],
+  ])('gives %s to no handler', async (_, fields) => {
+    const test = setup();
+
+    test.send(create(1, fields));
+    await test.pipeline.idle();
+
+    expect([test.check.mock.calls, test.record.mock.calls, test.consume.mock.calls]).toEqual([[], [], []]);
+  });
+
+  it.each([
+    ['of a bot', { author: { id: AUTHOR, bot: true } }],
+    ['of a webhook', { webhook_id: '700000000000000001' }],
+    ['of a system message', { type: 7 }],
+    ['without an edit time', { edited_timestamp: null }],
+    ['without its text', { content: undefined }],
+  ])('records no edit %s', async (_, fields) => {
+    const test = setup();
+    const edit = { ...removal(1), content: MARKED, edited_timestamp: '2026-01-01T00:00:01+00:00', ...fields };
+
+    test.send(edit, 'MESSAGE_UPDATE');
+    await test.pipeline.idle();
+
+    expect(test.record).not.toHaveBeenCalled();
+  });
+
+  it('keeps a private thread from the record, and still guards it', async () => {
+    const test = setup();
+
+    test.send(create(1, { channel_id: PRIVATE_THREAD }));
+    await test.pipeline.idle();
+
+    expect(test.check).toHaveBeenCalledTimes(1);
+    expect(test.record).not.toHaveBeenCalled();
+  });
+
+  it('runs a module only where it is on, and reads the switches again after the cache', async () => {
+    let on = false;
+    const test = setup({ enabled: async ({ moduleId }) => moduleId === 'xp' || (moduleId === 'message-log' && on) });
+
+    test.send(create(1));
+    await test.pipeline.idle();
+    on = true;
+    test.send(create(2));
+    await test.pipeline.idle();
+    vi.advanceTimersByTime(SWITCH_CACHE_MS);
+    test.send(create(3));
+    await test.pipeline.idle();
+
+    expect(test.check).not.toHaveBeenCalled();
+    expect(test.consumed).toHaveLength(3);
+    expect(test.events).toMatchObject([{ kind: 'created', messageId: '3' }]);
+  });
+
+  it('counts what it could not read the switches for, and reads again', async () => {
+    let broken = true;
+    const test = setup({
+      enabled: async () => {
+        if (broken) throw Object.assign(new Error(MARKED), { code: '57P01' });
+        return true;
+      },
+    });
+
+    test.send(create(1));
+    await test.pipeline.idle();
+    broken = false;
+    test.send(create(2));
+    await test.pipeline.idle();
+
+    expect(test.events).toMatchObject([{ messageId: '2' }]);
+    expect(test.dropped()).toEqual([
+      { guildId: GUILD, kind: 'switches_failed', count: 1, type: 'Error', code: '57P01' },
+    ]);
+  });
+});
+
+describe('message stages', () => {
+  it('gives each stage only what it may read', async () => {
+    const test = setup();
+
+    test.send(create(1));
+    await test.pipeline.idle();
+
+    const fields = (value: object) => Object.keys(value).sort();
+    const person = [...IDS, 'authorId', 'authorRoleIds', 'postedAt'].sort();
+    expect(fields(test.consumed[0] as object)).toEqual(person);
+    expect(fields(test.guarded[0] as object)).toEqual([...person, 'content'].sort());
+    expect(test.events[0]).toEqual({
+      kind: 'created',
+      guildId: GUILD,
+      messageId: '1',
+      channelId: CHANNEL,
+      threadParentId: null,
+      categoryId: '600000000000000001',
+      authorId: AUTHOR,
+      postedAt: Date.parse('2026-01-01T00:00:00Z'),
+      content: MARKED,
+      attachments: 2,
+      stickers: 1,
+      forwarded: false,
+    });
+  });
+
+  it('runs the action of the guard, records the message and consumes nothing of it', async () => {
+    const action = vi.fn(async () => undefined);
+    const test = setup({ check: async () => action });
+
+    test.send(create(1, { message_reference: { type: 1 }, content: '', member: undefined }));
+    await test.pipeline.idle();
+
+    expect(action).toHaveBeenCalledTimes(1);
+    expect(test.consume).not.toHaveBeenCalled();
+    expect(test.events).toMatchObject([{ forwarded: true }]);
+    expect(test.guarded[0]?.authorRoleIds).toBeNull();
+  });
+
+  it.each([
+    ['with the switches still to read', false],
+    ['with the switches read', true],
+  ])('records the create before its delete while the guard still waits, %s', async (_, warm) => {
+    const test = setup({ check: () => new Promise(() => undefined) });
+    if (warm) {
+      test.send(removal(9), 'MESSAGE_DELETE');
+      await settle();
+    }
+
+    test.send(create(1));
+    test.send(removal(1), 'MESSAGE_DELETE');
+    test.send({ ...removal(1), ids: ['1', '2'] }, 'MESSAGE_DELETE_BULK');
+    await vi.advanceTimersByTimeAsync(RECORD_DELAY_MS);
+
+    expect(test.events.filter((event) => event.kind !== 'deleted' || !event.messageIds.includes('9'))).toMatchObject([
+      { kind: 'created', messageId: '1' },
+      { kind: 'deleted', messageIds: ['1'], bulk: false },
+      { kind: 'deleted', messageIds: ['1', '2'], bulk: true },
+    ]);
+  });
+
+  it('writes a full batch at once and the rest after the delay', async () => {
+    const test = setup({ enabled: async ({ moduleId }) => moduleId === 'message-log' });
+
+    for (let id = 0; id <= RECORD_BATCH; id += 1) test.send(create(id));
+    await settle();
+    expect(test.record.mock.calls.map(([batch]) => batch.length)).toEqual([RECORD_BATCH]);
+    await vi.advanceTimersByTimeAsync(RECORD_DELAY_MS);
+
+    expect(test.record.mock.calls.map(([batch]) => batch.length)).toEqual([RECORD_BATCH, 1]);
+  });
+
+  it('records no text and shows the guard none when the host did not ask for it', async () => {
+    const test = setup({ messageContent: false });
+    const edit = { ...removal(1), content: MARKED, edited_timestamp: '2026-01-01T00:00:01+00:00' };
+
+    // A message that mentions the bot still arrives with its text.
+    test.send(create(1));
+    test.send(edit, 'MESSAGE_UPDATE');
+    test.send(removal(1), 'MESSAGE_DELETE');
+    await test.pipeline.idle();
+
+    expect(test.guarded).toMatchObject([{ content: null }]);
+    expect(test.events.map((event) => event.kind)).toEqual(['deleted']);
+  });
+
+  it('logs no text, whatever fails', async () => {
+    const fail = async (): Promise<never> => {
+      throw Object.assign(new Error(MARKED), { code: MARKED.replaceAll('-', ' ') });
+    };
+    const test = setup({ record: fail, consume: fail, check: async (message) => (message.messageId === '1' ? fail : null) });
+    const broken = setup({ check: fail });
+
+    test.send(create(1));
+    test.send(create(2));
+    test.send(create(3, { timestamp: MARKED }));
+    broken.send(create(4));
+    await test.pipeline.idle();
+    await broken.pipeline.idle();
+
+    const logged = [...test.dropped(), ...broken.dropped()];
+    expect(logged.map((fields) => fields['kind']).sort()).toEqual(
+      ['action_failed', 'check_failed', 'consume_failed', 'record_failed', 'unreadable'],
+    );
+    expect(JSON.stringify([test.entries, broken.entries])).not.toContain('zebra');
+  });
+
+  it('refuses at boot a second guard, and a module that handles messages without the intent', () => {
+    const guard: MessageHandler = { stage: 'guard', check: async () => null };
+    const build = (modules: InstalledModule[]) => () =>
+      createMessagePipeline({
+        modules,
+        isModuleEnabled: async () => true,
+        isAllowedGuild: () => true,
+        channelPlace: () => null,
+        messageContent: false,
+        logger: recordingLogger().logger,
+      });
+    const deaf = moduleOf('deaf', guard);
+
+    expect(build([moduleOf('one', guard), moduleOf('two', guard)])).toThrow('only one module');
+    expect(build([{ ...deaf, manifest: { id: 'deaf', data: NO_MEMBER_DATA } }])).toThrow('without GuildMessages');
+  });
+});
+
+describe('a flood of one server', () => {
+  const flood = (send: (data: unknown) => void, from = 0) => {
+    for (let id = from; id < from + 100_000; id += 1) send(create(id));
+  };
+
+  it('keeps what waits within the bounds, and lets another server go on', async () => {
+    // Nothing the guard or the writer is asked for ever ends for the flooding server.
+    const hang = new Promise<never>(() => undefined);
+    let writes = 0;
+    const test = setup({
+      check: async (message) => (message.guildId === GUILD ? hang : null),
+      record: async () => {
+        writes += 1;
+        if (writes === 2) await hang;
+      },
+    });
+    // Both servers' switches are read before the flood.
+    test.send(removal(1), 'MESSAGE_DELETE');
+    test.send(removal(1, OTHER_GUILD), 'MESSAGE_DELETE');
+    await vi.advanceTimersByTimeAsync(RECORD_DELAY_MS);
+
+    flood(test.send);
+    test.send(create(1, { guild_id: OTHER_GUILD }));
+    test.send(removal(1, OTHER_GUILD), 'MESSAGE_DELETE');
+    await settle();
+
+    expect(test.check).toHaveBeenCalledTimes(MESSAGE_LIMITS.handling.perServer + 1);
+    expect(test.consumed).toMatchObject([{ guildId: OTHER_GUILD }]);
+    const dropped = test.dropped();
+    // One batch is with the writer, which hangs; the share of the queue is full behind it.
+    const kept = RECORD_BATCH + MESSAGE_LIMITS.records.perServer;
+    expect(dropped).toContainEqual({ guildId: GUILD, kind: 'record', count: 100_000 - kept });
+    expect(dropped).toContainEqual({
+      guildId: GUILD,
+      kind: 'handling',
+      count: 100_000 - MESSAGE_LIMITS.handling.perServer,
+    });
+    expect(dropped.filter((fields) => fields['guildId'] === OTHER_GUILD)).toEqual([]);
+  });
+
+  it('writes the other server after at most the share of the flooding one', async () => {
+    const test = setup({ enabled: async ({ moduleId }) => moduleId === 'message-log' });
+
+    flood(test.send);
+    test.send(create(1, { guild_id: OTHER_GUILD }));
+    test.send(removal(1, OTHER_GUILD), 'MESSAGE_DELETE');
+    await test.pipeline.idle();
+
+    const others = test.events.filter((event) => event.guildId === OTHER_GUILD);
+    expect(others.map((event) => event.kind)).toEqual(['created', 'deleted']);
+    expect(test.events.length - others.length).toBeLessThanOrEqual(MESSAGE_LIMITS.records.perServer + RECORD_BATCH);
+    expect(test.dropped()).toMatchObject([{ guildId: GUILD, kind: 'waiting' }]);
+  });
+
+  it('bounds the actions of one server, and runs those of another', async () => {
+    const run: string[] = [];
+    const test = setup({
+      check: async (message) => async () => {
+        run.push(message.guildId);
+        if (message.guildId === GUILD) await new Promise<never>(() => undefined);
+      },
+    });
+
+    for (let id = 0; id < 500; id += 1) test.send(create(id));
+    test.send(create(1, { guild_id: OTHER_GUILD }));
+    await settle();
+
+    // One lane per server: the first action of the flooding one hangs, the other server's runs.
+    expect(run).toEqual([GUILD, OTHER_GUILD]);
+    expect(test.dropped()).toContainEqual({
+      guildId: GUILD,
+      kind: 'action',
+      count: 500 - MESSAGE_LIMITS.actions.perServer,
+    });
+  });
+});

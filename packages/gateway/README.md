@@ -15,6 +15,10 @@ Discord gateway, interaction router and command deploy.
   pass both. A module is off in a server until staff switch it on.
 - `BotApp.moderation`: what the moderation service asks of Discord (ban, kick, timeout, their reads and the direct
   message), with a signal that stops a call that was not sent yet.
+- Message events, for the bot part that declares a `messages` handler: what nobody may read is dropped at intake, then
+  `guard`, `record` and `consume` run, each given only the fields of its stage, through bounded queues with a share per
+  server. The library keeps no message cache. `messageContent` adds the privileged Message Content Intent when an
+  installed module needs it ([message contract](https://github.com/EmpireCommunity/EmpireBot-Open/blob/main/docs/contracts/messages.md)).
 - `deployCommands`: registers the commands of the installed modules. A dry run unless told to apply, and never run by
   the bot itself.
 

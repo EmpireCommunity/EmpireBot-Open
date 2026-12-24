@@ -31,6 +31,8 @@ const CRITICAL = [
     'gateway/src/member-sync.ts',
     'gateway/src/limit.ts',
   ],
+  // Message intake: what is dropped, what each stage may read, and the bounds under a flood.
+  ['gateway/src/message-*.ts', 'core/src/member-windows.ts'],
   // Change alerts: what is announced, and the notices and channel they use.
   ['core/src/alerts/*.ts', 'db/src/alerts.ts', 'gateway/src/alert-sender.ts'],
   // The screens of /bot that change permissions, modules and alerts.

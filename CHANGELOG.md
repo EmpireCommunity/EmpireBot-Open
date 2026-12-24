@@ -6,6 +6,16 @@ All notable changes to this project are documented here. The format follows
 
 ## [Unreleased]
 
+### Added
+
+- **The message pipeline**, the first part of automod and the message log ([contract](docs/contracts/messages.md)). No
+  installed module handles messages yet, so nothing changes for a server: no new intent is asked and nothing is read.
+  A bot part may now declare one message handler (`guard`, `record` or `consume`), with its manifest declaring
+  `GuildMessages`; the library's message cache is off; every queue is bounded, with a share per server, and what is
+  dropped is counted in the log once a minute.
+- **`MESSAGE_CONTENT_INTENT`** (default `false`): whether `bot` asks for the privileged Message Content Intent once an
+  installed module needs it. `createBotApp` takes `messageContent`.
+
 ### Fixed
 
 - **The tombstone export** puts its new file on disk before it takes the place of the previous one, never writes a file

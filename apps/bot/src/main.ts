@@ -76,6 +76,7 @@ await runProcess('bot', async () => {
       logger,
       token: config.discordBotToken,
       allowedGuildIds: config.allowedGuildIds,
+      messageContent: config.messageContent,
       mirror: createMirrorStore(pool),
     });
     const connected = app;
