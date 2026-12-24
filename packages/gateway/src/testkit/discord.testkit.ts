@@ -16,7 +16,7 @@ import { createRouter } from '../router.js';
 
 // For the tests under tools/, which cannot import a package by its name.
 export { Secret } from '@empirecommunity/bot-core';
-export { Events, Status } from 'discord.js';
+export { DiscordAPIError, Events, Status } from 'discord.js';
 
 export const GUILD = '100000000000000001';
 export const CHANNEL = '100000000000000002';

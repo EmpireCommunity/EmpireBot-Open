@@ -4,6 +4,7 @@ import { afterAll, beforeAll, beforeEach, describe, expect, it } from 'vitest';
 
 import type {
   CallResult,
+  DataClient,
   MessageSpec,
   ModerationPort,
   ModuleManifest,
@@ -19,6 +20,7 @@ import {
   type PunishRequest,
   type Staff,
 } from '../../packages/domain/src/index.js';
+import { eraseFromCases, purgeCases } from '../../packages/db/src/index.js';
 import { moderationData } from '../../packages/modules/src/moderation/data.js';
 
 const HERE = '1';
@@ -154,6 +156,16 @@ const moduleOn = (enabled: boolean) =>
     `INSERT INTO empirebot.guild_module (guild_id, module_id, enabled, updated_by) VALUES ($1, 'moderation', $2, $3)`,
     [HERE, enabled, OWNER],
   );
+async function inTransaction(work: (tx: DataClient) => Promise<unknown>): Promise<void> {
+  const client = await database.pool('empirebot_bot').connect();
+  try {
+    await client.query('BEGIN');
+    await work(client);
+    await client.query('COMMIT');
+  } finally {
+    client.release();
+  }
+}
 const suspensions = () => query('SELECT user_id FROM empirebot.staff_suspension');
 const refusedWith = (error: string, more: Record<string, unknown> = {}) => ({ ok: false, error, ...more });
 
@@ -456,6 +468,19 @@ describe('a failure', () => {
   });
 });
 
+describe('the number of a case', () => {
+  it('leaves no gap when the writing of one is rolled back', async () => {
+    await query(`ALTER TABLE empirebot.moderation_case ADD CONSTRAINT refused_by_test CHECK (reason <> 'refused')`);
+    try {
+      await expect(service().punish(request('warn', MEMBER, { reason: 'refused' }))).rejects.toThrow();
+    } finally {
+      await query('ALTER TABLE empirebot.moderation_case DROP CONSTRAINT refused_by_test');
+    }
+
+    expect(await service().punish(request('warn'))).toMatchObject({ number: 1 });
+  });
+});
+
 describe('the limit', () => {
   const kicks = async (count: number, actor = MOD, options = {}) => {
     const outcomes = [];
@@ -519,6 +544,23 @@ describe('the limit', () => {
     for (let at = 0; at < 31; at += 1) await service({ limit }).punish(request('warn'));
 
     expect(await cases('number')).toHaveLength(31);
+  });
+
+  it('is not escaped by erasing one’s data and verifying again, and the author is gone a day later', async () => {
+    for (const target of MANY.slice(0, 10)) await service().punish(request('ban', target));
+
+    // What the deletion of "my data" does to the cases and to the verification of who asked for it.
+    await inTransaction((tx) => eraseFromCases(tx, { guildId: HERE, userId: MOD }, new Date(now)));
+    await query('DELETE FROM empirebot.staff_verification WHERE user_id = $1', [MOD]);
+    await query('INSERT INTO empirebot.staff_verification (user_id) VALUES ($1)', [MOD]);
+
+    expect(await over()).toEqual(refusedWith('limit_reached'));
+    expect(await suspensions()).toEqual([{ user_id: MOD }]);
+    const history = await service().history(staff(PEER), String(MANY[0]), 1);
+    expect(history.ok && history.cases.map(({ authorId }) => authorId)).toEqual([null]);
+
+    await inTransaction((tx) => purgeCases(tx, new Date(now + 25 * 3_600_000)));
+    expect(await query('SELECT DISTINCT author_id FROM empirebot.moderation_case')).toEqual([{ author_id: null }]);
   });
 
   it('does not count an undo', async () => {
@@ -689,6 +731,15 @@ describe('reconciliation', () => {
 
     expect(await cases('closed_as')).toEqual([{ closed_as: 'lifted_by_hand' }, { closed_as: 'lifted_by_hand' }]);
     expect(calls).toEqual([]);
+  });
+
+  it('never closes a pending case as lifted by hand', async () => {
+    await pending('ban');
+    await moduleOn(true);
+
+    await service().reconcile();
+
+    expect(await cases('state, closed_as')).toEqual([{ state: 'pending', closed_as: null }]);
   });
 
   it.each([

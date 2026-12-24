@@ -42,7 +42,7 @@ const CRITICAL = [
   // Member data: export, erase, purge and tombstones, and the filter every erase is built with.
   ['core/src/data/*.ts', 'db/src/member-data.ts', 'db/src/privacy.ts', 'db/src/person.ts', 'db/src/sample.ts'],
   // Punishments, their limits and what is kept of them.
-  ['domain/src/moderation/*.ts', 'db/src/moderation.ts', 'db/src/moderation-data.ts'],
+  ['domain/src/moderation/*.ts', 'db/src/moderation.ts', 'db/src/moderation-data.ts', 'modules/src/moderation/*.ts'],
   // Migrations.
   ['db/src/migrate.ts', 'db/src/plan.ts', 'db/src/roles.ts', 'db/src/jobs-rights.ts', 'core/src/queues/migrate.ts'],
 ];
@@ -80,7 +80,10 @@ export default defineConfig({
     hookTimeout: 60_000,
     coverage: {
       provider: 'v8',
-      include: ['packages/{contracts,core,db,domain,gateway,i18n,web}/src/**/*.ts'],
+      include: [
+        'packages/{contracts,core,db,domain,gateway,i18n,web}/src/**/*.ts',
+        'packages/modules/src/moderation/*.ts',
+      ],
       exclude: ['**/*.test.ts', '**/*.testkit.ts'],
       reporter: ['text'],
       thresholds: { ...FLOOR, ...Object.fromEntries(CRITICAL.map((area) => [areaGlob(area), { lines: 80, branches: 80 }])) },
