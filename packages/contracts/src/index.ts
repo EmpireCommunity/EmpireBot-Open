@@ -110,6 +110,7 @@ export type {
 } from './records.js';
 export { commandRuleSchema, grantSchema, MAX_RULE_ENTRIES, permissionSetSchema } from './permission-set.js';
 export type { CommandRuleEntry, GrantEntry, PermissionSet } from './permission-set.js';
+export type { ChannelView, LogViewPort, ServerView } from './message-log.js';
 export type { ChannelOverwrite, ChannelOverwrites, RolePort } from './roles.js';
 export type {
   CallOptions,

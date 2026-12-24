@@ -10,11 +10,18 @@ import type { CoreContext } from './core-commands.js';
 
 export interface DataScreenServices {
   readonly data: Pick<DataService, 'export' | 'exportDelivered' | 'requestErase' | 'confirmErase'>;
+  /** The address of the privacy policy of a server, when one is set (messages.md, "Harmful content and members"). */
+  readonly policyAddress?: (guildId: string) => Promise<string | null>;
 }
 
 const ownData = ({ guildId, actor }: HandlerContext) => ({ guildId, userId: actor.userId });
 
-export function dataHandlers({ data }: DataScreenServices): Pick<BotPart, 'commands' | 'components'> {
+export function dataHandlers(services: DataScreenServices): Pick<BotPart, 'commands' | 'components'> {
+  const { data } = services;
+  const policyLine = async ({ guildId }: HandlerContext) => {
+    const url = await services.policyAddress?.(guildId);
+    return url ? { lines: [{ key: 'core.data.policy', params: { url } }] } : {};
+  };
   return {
     commands: {
       'core.data.export': async (context) => {
@@ -26,7 +33,8 @@ export function dataHandlers({ data }: DataScreenServices): Pick<BotPart, 'comma
         }
         let delivered = false;
         try {
-          await context.reply({ key: 'core.data.export.ready', files: outcome.files });
+          const told = await policyLine(context);
+          await context.reply({ key: 'core.data.export.ready', ...told, files: outcome.files });
           delivered = true;
         } finally {
           await data.exportDelivered(outcome.requestId, delivered);
@@ -36,6 +44,7 @@ export function dataHandlers({ data }: DataScreenServices): Pick<BotPart, 'comma
         const shortId = await data.requestErase(ownData(context));
         await context.reply({
           key: 'core.data.delete.confirm',
+          ...(await policyLine(context)),
           buttons: [{ action: 'data-confirm', shortId, labelKey: 'core.data.delete.button', style: 'danger' }],
         });
       },

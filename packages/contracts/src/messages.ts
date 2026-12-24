@@ -81,5 +81,10 @@ export type MessageAction = () => Promise<Removal | undefined>;
  */
 export type MessageHandler =
   | { readonly stage: 'guard'; check(message: GuardedMessage): Promise<MessageAction | null> }
-  | { readonly stage: 'record'; record(events: readonly RecordedEvent[]): Promise<void> }
+  | {
+      readonly stage: 'record';
+      record(events: readonly RecordedEvent[]): Promise<void>;
+      /** Events of a server that were lost before they were recorded, counted; at most once a minute. */
+      dropped?(guildId: string, count: number): void;
+    }
   | { readonly stage: 'consume'; consume(message: ConsumedMessage): Promise<void> };

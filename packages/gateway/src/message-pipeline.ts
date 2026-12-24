@@ -92,7 +92,7 @@ interface Switches {
 
 export function createMessagePipeline(deps: MessagePipelineDependencies): MessagePipeline {
   const { guard, record, consumers, moduleIds } = stagesOf(deps.modules, deps.messageContent);
-  const drops = createDropCounter(deps.logger);
+  const drops = createDropCounter(deps.logger, (guildId, count) => record?.dropped?.(guildId, count));
   const waiting = createShares(MESSAGE_LIMITS.waiting);
   const handling = createShares(MESSAGE_LIMITS.handling);
   const consuming = createShares(MESSAGE_LIMITS.consuming);

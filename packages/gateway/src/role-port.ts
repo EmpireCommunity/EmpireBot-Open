@@ -19,7 +19,7 @@ interface ChannelPayload {
 }
 
 // The library waits out a rate limit before it looks at the signal: the answer here ends with it.
-async function until<Answer>(signal: AbortSignal, work: Promise<Answer>): Promise<Answer> {
+export async function until<Answer>(signal: AbortSignal, work: Promise<Answer>): Promise<Answer> {
   let stop: () => void = () => undefined;
   const aborted = new Promise<never>((_, reject) => {
     stop = () => reject(signal.reason as Error);

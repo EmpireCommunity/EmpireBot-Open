@@ -1,6 +1,6 @@
 import { setTimeout as sleep } from 'node:timers/promises';
 
-import type { MirrorStore, ModerationPort, RolePort } from '@empirecommunity/bot-contracts';
+import type { LogViewPort, MirrorStore, ModerationPort, RolePort } from '@empirecommunity/bot-contracts';
 import {
   type AlertSender,
   type AlertService,
@@ -37,6 +37,7 @@ import { NO_MENTIONS } from './responder.js';
 import { createRolePort } from './role-port.js';
 import { type DeliveredChannel, deliveredChannelOf } from './roles.js';
 import { createRouter } from './router.js';
+import { createViewPort } from './view-port.js';
 
 /** The gateway connection of the bot process: login, health, the allow list and what ends the process. */
 
@@ -71,6 +72,8 @@ export interface BotApp {
   readonly moderation: ModerationPort;
   /** The role changes and channel reads; they fail while the bot is not connected. */
   readonly roles: RolePort;
+  /** The server as Discord holds it now, for who reads the message log; fails while the bot is not connected. */
+  readonly view: LogViewPort;
   /** Posts one alert. Rejects for a server the bot is not in, or does not serve. */
   readonly sendAlert: AlertSender['send'];
   /**
@@ -233,6 +236,7 @@ export function createBotApp(options: BotAppOptions): BotApp {
     },
   });
   const roles = createRolePort((guildId) => serving(guildId).rest);
+  const view = createViewPort((guildId) => serving(guildId).rest);
 
   const enforceAllowList = async (guildIds: Iterable<string>) => {
     for (const guildId of guildIds) {
@@ -310,6 +314,7 @@ export function createBotApp(options: BotAppOptions): BotApp {
     fatal,
     moderation,
     roles,
+    view,
     sendAlert,
     async start() {
       logger.info('guild.allow_list', { mode: allowed.size === 0 ? 'open' : 'list', allowed: allowed.size });
