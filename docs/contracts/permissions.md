@@ -212,22 +212,24 @@ channels the bot cannot view, so those cannot be checked: the setup diagnostics 
 ## Recent two-factor verification
 
 A sensitive capability, used by an actor of kind `member` or `panel` (**the server owner included**), also needs that
-person to have **logged in to the panel with Discord two-factor enabled within the last 30 days** (OD-35).
+person to have **signed in with Discord on the web, with two-factor enabled, within the last 30 days** (OD-35).
 
-- The record is `staff_verification` ([data.md](data.md)), written by `web` from the `mfa_enabled` value of the Discord
-  login ([panel.md](panel.md)). A login that returns no two-factor removes it.
+- The record is `staff_verification` ([data.md](data.md)), dated by the database and written by `web` from the
+  `mfa_enabled` value of the Discord
+  login ([the verification page](panel.md#first-version-the-verification-page), later also the panel login). A login
+  that returns no two-factor removes it.
 - A record counts when it is at most 30 days old and dated **at most 5 minutes ahead** of the clock of the process that
   checks, because the clock that dated it may differ. One dated further ahead is refused, so that a future date never
-  keeps a verification alive. `web` dates the record with the time of the login.
+  keeps a verification alive.
 - Anyone who holds `core.panel.access` or any sensitive capability can log in for this. Without panel access the login
   records the verification and opens no session.
 - Checked at execution time, also by the executor of [action requests](jobs.md). Without it: deny with
-  `two_factor_required`, and the answer says to log in to the panel.
+  `two_factor_required`, and the answer says to verify on the web, with the address when the host configured it.
 - Not required for `system` actors, nor for roles a member chooses for themselves.
 - Always on in production. `REQUIRE_STAFF_TWO_FACTOR=false` exists for development only
   ([runtime.md](runtime.md#configuration)); no panel or server setting turns it off.
-- The record is written only by the panel login (T-29). **Until it exists, every sensitive capability is denied, the
-  server owner's included**, by design; no release ships before it.
+- The record is written only by `web`, at a Discord login. **Until the verification page exists, every sensitive
+  capability is denied, the server owner's included**, by design; no release ships before it.
 
 ## Blocked from the bot (F-009)
 
