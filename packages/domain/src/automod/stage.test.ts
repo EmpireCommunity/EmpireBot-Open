@@ -162,4 +162,48 @@ describe('the stage of automod', () => {
     expect([state.punished, state.deleted]).toEqual([[], []]);
     expect(state.told).toEqual([{ problem: 'bait_unqualified', rule: 'automod.bait', channelId: BAIT }]);
   });
+
+  it.each<[string, AutomodDependencies['punishByRule'], string[], number]>([
+    ['cannot', async () => ({ ok: false, error: 'bot_cannot' }) as const, ['missing_permission'], 1],
+    ['is answered that one is open', async () => ({ ok: false, error: 'already', caseNumber: 1 }) as const, [], 0],
+    ['fails', () => Promise.reject(new Error('no database')), [], 1],
+  ])('deletes also when the punishment %s', async (_, punishByRule, alerts, audits) => {
+    const { state, post } = setUp({ punishByRule });
+
+    await post(BAIT);
+
+    expect([state.deleted.length, state.audited.length]).toEqual([1, audits]);
+    expect(state.told.map(({ problem }) => problem)).toEqual(alerts);
+  });
+
+  it('only deletes where the rule says so, and audits it', async () => {
+    const only: AutomodSettings = { ...settings, repeated: { level: 'strict', action: 'delete', mute: '10m' } };
+    const { state, post } = setUp({
+      settings: async () => ({ ...only, flood: { ...only.flood, level: 'off' }, bait: AUTOMOD_DEFAULTS.bait }),
+    });
+
+    for (let index = 0; index < 3; index += 1) await post();
+
+    expect([state.punished, state.deleted.at(-1)?.ids.length]).toEqual([[], 3]);
+    expect(state.audited).toEqual(['automod.repeated']);
+  });
+
+  it('counts a flood in a bait that stopped being one as any other', async () => {
+    const { state, post } = setUp({ baitQualifies: async () => false });
+
+    for (let index = 0; index < 5; index += 1) await post(BAIT);
+
+    expect(state.punished).toMatchObject([{ rule: 'automod.flood' }]);
+  });
+
+  it('drops follow-ups that start late, and does nothing while the settings cannot be read', async () => {
+    const { state, stage, message, post } = setUp();
+    await post(BAIT);
+    const follow = await stage.check(message());
+    state.time += LATE_MS + 1000;
+
+    await expect(follow?.()).rejects.toMatchObject({ name: 'LateAction' });
+    expect(await setUp({ settings: async () => null }).post(BAIT)).toBeUndefined();
+    stage.stop();
+  });
 });

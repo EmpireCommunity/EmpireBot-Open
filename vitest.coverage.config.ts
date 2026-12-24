@@ -47,6 +47,8 @@ const CRITICAL = [
   ['domain/src/roles/*.ts', 'modules/src/roles/*.ts', 'gateway/src/role-port.ts', 'gateway/src/member-events.ts', 'db/src/joining.ts'],
   // Staff text posted for everybody.
   ['domain/src/welcome/*.ts', 'domain/src/channel-post.ts', 'modules/src/welcome/*.ts'],
+  // Automod: who is spared, what is deleted and punished, and who may set it up.
+  ['domain/src/automod/*.ts', 'gateway/src/automod-port.ts'],
   // Member data: export, erase, purge and tombstones, and the filter every erase is built with.
   ['core/src/data/*.ts', 'db/src/member-data.ts', 'db/src/privacy.ts', 'db/src/person.ts', 'db/src/sample.ts'],
   // Punishments, their limits and what is kept of them.
@@ -81,7 +83,7 @@ export default defineConfig({
   test: {
     include: [
       'packages/{contracts,core,db,domain,gateway,i18n,modules,web}/src/**/*.test.ts',
-      'tools/{authorization,configuration,data,message-log,mirror,moderation,roles,web}/*.test.ts',
+      'tools/{authorization,automod,configuration,data,message-log,mirror,moderation,roles,web}/*.test.ts',
     ],
     fileParallelism: false,
     testTimeout: 60_000,
