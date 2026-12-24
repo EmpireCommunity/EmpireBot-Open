@@ -16,6 +16,12 @@ All notable changes to this project are documented here. The format follows
   dropped is counted in the log once a minute.
 - **`MESSAGE_CONTENT_INTENT`** (default `false`): whether `bot` asks for the privileged Message Content Intent once an
   installed module needs it. `createBotApp` takes `messageContent`.
+- **Storage of the message log** (migration 0010): its tables, the writer, export, erase and retention purge. No server
+  can turn the log or automod on yet, so nothing is recorded; only what they hold about people is installed. A host with
+  a database of its own sets `log_error_verbosity=terse`, `log_min_error_statement=panic`,
+  `log_parameter_max_length=0` and `log_parameter_max_length_on_error=0`; the Compose file sets them.
+- **`MESSAGE_LOG_RETENTION_DAYS`** (1 to 30, default 7). `bot` does not start when `TOMBSTONE_RETENTION_DAYS` is less
+  than this plus 1.
 
 ### Fixed
 
@@ -23,6 +29,8 @@ All notable changes to this project are documented here. The format follows
   that `apply` would refuse, and both commands tell the age of an entry by the database clock, not the host's.
 - **The audit row of a refused permission change** names the roles and channels of every refused entry, not only those
   of the first.
+- **`tombstones apply` also runs one purge**, so that a restored database holds nothing past its retention before the
+  bot starts.
 - **The daily purge removes departed members 100 at a time**, each batch committed, instead of all of them in one
   transaction that a large backlog could keep open past the time of its job.
 - **A tombstone dated in the future** is refused with its own error code, `tombstone_in_future`, instead of the one for
