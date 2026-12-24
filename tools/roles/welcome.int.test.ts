@@ -313,7 +313,8 @@ describe('welcome and farewell', () => {
     posts.length = 0;
     await query('UPDATE empirebot.member SET pending = NULL');
 
-    await bot.sync([...present(), member(ANA), member(BIA)]);
+    // As after a restart: the list is read once per connection.
+    await start().sync([...present(), member(ANA), member(BIA)]);
 
     expect(posts.map(({ users }) => users)).toEqual([[BIA]]);
   });
