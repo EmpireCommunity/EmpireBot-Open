@@ -1,17 +1,13 @@
-import type { RolePort } from "@empirecommunity/bot-contracts";
-import type {
-  ConfigurationService,
-  Outcome,
-  Staff,
-} from "@empirecommunity/bot-core";
-import { loadServerRoles, type Pool } from "@empirecommunity/bot-db";
+import type { RolePort } from '@empirecommunity/bot-contracts';
+import type { ConfigurationService, Outcome, Staff } from '@empirecommunity/bot-core';
+import { loadServerRoles, type Pool } from '@empirecommunity/bot-db';
 
-import { refusedToPost } from "../channel-post.js";
-import type { Greeting, WelcomeSettings } from "./greeter.js";
+import { refusedToPost } from '../channel-post.js';
+import type { Greeting, WelcomeSettings } from './greeter.js';
 
 /** What staff set up of welcome and farewell. The settings are written by the core. */
 
-const MODULE = "welcome";
+const MODULE = 'welcome';
 /** How long the channels may take to be read. */
 const CALL_MS = 10_000;
 
@@ -23,12 +19,9 @@ export interface WelcomeView {
 }
 
 export interface WelcomeSetupOptions {
-  readonly pool: Pick<Pool, "query">;
-  readonly configuration: Pick<
-    ConfigurationService,
-    "viewSettings" | "writeSettings"
-  >;
-  readonly channels: RolePort["channels"];
+  readonly pool: Pick<Pool, 'query'>;
+  readonly configuration: Pick<ConfigurationService, 'viewSettings' | 'writeSettings'>;
+  readonly channels: RolePort['channels'];
   readonly botUserId: () => string | undefined;
 }
 
@@ -50,8 +43,7 @@ export interface WelcomeSetup {
   ): Promise<Outcome>;
 }
 
-const refuse = (code: string) =>
-  ({ ok: false, reasonKey: `welcome.settings.errors.${code}` }) as const;
+const refuse = (code: string) => ({ ok: false, reasonKey: `welcome.settings.errors.${code}` }) as const;
 
 // Discord writes a masked link as [text](address): nothing else has a "](".
 const MASKED_LINK = /\]\(/;
@@ -60,37 +52,17 @@ export function createWelcomeSetup(options: WelcomeSetupOptions): WelcomeSetup {
   const { pool, configuration } = options;
 
   const stored = async ({ guildId, staff }: Asking) => {
-    const found = await configuration.viewSettings({
-      guildId,
-      moduleId: MODULE,
-      staff,
-    });
-    return found.ok
-      ? { ...found, value: found.value as unknown as WelcomeSettings }
-      : found;
+    const found = await configuration.viewSettings({ guildId, moduleId: MODULE, staff });
+    return found.ok ? { ...found, value: found.value as unknown as WelcomeSettings } : found;
   };
-  const channelsOf = (guildId: string) =>
-    options.channels(guildId, AbortSignal.timeout(CALL_MS));
+  const channelsOf = (guildId: string) => options.channels(guildId, AbortSignal.timeout(CALL_MS));
 
   // Whoever chooses the channel, or writes what is posted there, must be able to write there.
-  async function mayPost(
-    { guildId, staff }: Asking,
-    channelId: string,
-  ): Promise<Outcome> {
+  async function mayPost({ guildId, staff }: Asking, channelId: string): Promise<Outcome> {
     const botId = options.botUserId();
-    const server =
-      botId === undefined
-        ? null
-        : await loadServerRoles(pool, guildId, botId, []);
-    if (!server || botId === undefined) return refuse("unavailable");
-    const refused = refusedToPost(
-      server,
-      guildId,
-      botId,
-      staff,
-      await channelsOf(guildId),
-      channelId,
-    );
+    const server = botId === undefined ? null : await loadServerRoles(pool, guildId, botId, []);
+    if (!server || botId === undefined) return refuse('unavailable');
+    const refused = refusedToPost(server, guildId, botId, staff, await channelsOf(guildId), channelId);
     return refused ? refuse(refused) : { ok: true };
   }
 
@@ -98,41 +70,29 @@ export function createWelcomeSetup(options: WelcomeSetupOptions): WelcomeSetup {
     async view(request) {
       const current = await stored(request);
       if (!current.ok) return current;
-      const channelIds = (await channelsOf(request.guildId)).map(
-        ({ channelId }) => channelId,
-      );
-      return {
-        ok: true,
-        revision: current.revision,
-        settings: current.value,
-        channelIds,
-      };
+      const channelIds = (await channelsOf(request.guildId)).map(({ channelId }) => channelId);
+      return { ok: true, revision: current.revision, settings: current.value, channelIds };
     },
 
     async save({ greeting, channelId, text, revision, ...request }) {
       const current = await stored(request);
       if (!current.ok) return current;
       if (revision !== undefined && current.revision !== revision) {
-        return { ok: false, reasonKey: "errors.stale_revision" };
+        return { ok: false, reasonKey: 'errors.stale_revision' };
       }
-      if (text && MASKED_LINK.test(text)) return refuse("maskedLink");
+      if (text && MASKED_LINK.test(text)) return refuse('maskedLink');
       const value: WelcomeSettings = {
         ...current.value,
         ...(channelId !== undefined && { [`${greeting}ChannelId`]: channelId }),
         ...(text !== undefined && { [`${greeting}Text`]: text }),
       };
       const posted = value[`${greeting}ChannelId`];
-      // Taking the channel away posts nothing, so it asks for no right there.
-      if (posted !== null) {
+      // Taking the channel or the text away posts nothing, so it asks for no right there.
+      if (posted !== null && text !== null) {
         const allowed = await mayPost(request, posted);
         if (!allowed.ok) return allowed;
       }
-      return configuration.writeSettings({
-        ...request,
-        moduleId: MODULE,
-        revision: current.revision,
-        value,
-      });
+      return configuration.writeSettings({ ...request, moduleId: MODULE, revision: current.revision, value });
     },
   };
 }

@@ -1,14 +1,5 @@
-import type {
-  MemberArrival,
-  MemberDeparture,
-  Person,
-} from "@empirecommunity/bot-contracts";
-import {
-  type AlertService,
-  type ConfigurationService,
-  errorSummary,
-  type Logger,
-} from "@empirecommunity/bot-core";
+import type { MemberArrival, MemberDeparture, Person } from '@empirecommunity/bot-contracts';
+import { type AlertService, type ConfigurationService, errorSummary, type Logger } from '@empirecommunity/bot-core';
 
 /**
  * Posts the welcome and farewell texts (docs/contracts/joining-roles.md, "Welcome text" and "Bursts and rate limits"):
@@ -18,12 +9,14 @@ import {
 
 export const GREETING_INTERVAL_MS = 10_000;
 export const GREETINGS_NAMED = 10;
+/** After Discord refuses a post, the channel waits this long: refusals count towards its limit for the whole bot. */
+export const GREETING_REFUSED_PAUSE_MS = 10 * 60_000;
 /** A join found later than this is not welcomed. */
 const LATE_JOIN_MS = 24 * 60 * 60_000;
 /** How long a post may take. */
 const CALL_MS = 10_000;
 
-export type Greeting = "welcome" | "farewell";
+export type Greeting = 'welcome' | 'farewell';
 
 export interface WelcomeSettings {
   readonly welcomeChannelId: string | null;
@@ -33,28 +26,21 @@ export interface WelcomeSettings {
 }
 
 export interface GreeterOptions {
-  readonly configuration: Pick<
-    ConfigurationService,
-    "isModuleEnabled" | "readSettings"
-  >;
+  readonly configuration: Pick<ConfigurationService, 'isModuleEnabled' | 'readSettings'>;
   /** Blocked from the bot: neither welcomed nor named. */
   readonly isBlocked: (person: Person) => Promise<boolean>;
-  readonly server: (
-    guildId: string,
-  ) => Promise<{ readonly name: string; readonly members: number } | null>;
+  readonly server: (guildId: string) => Promise<{ readonly name: string; readonly members: number } | null>;
   /** A text of data as it is shown, with no markdown, mention or link of its own. */
   readonly escape: (value: string) => string;
   /** `compose` is given the translator of the server's language; only `userIds` can be pinged. */
   readonly post: (
     guildId: string,
     channelId: string,
-    compose: (
-      say: (key: string, params?: Record<string, number>) => string,
-    ) => string,
+    compose: (say: (key: string, params?: Record<string, number>) => string) => string,
     userIds: readonly string[],
     signal: AbortSignal,
   ) => Promise<void>;
-  readonly alerts: Pick<AlertService, "tell">;
+  readonly alerts: Pick<AlertService, 'tell'>;
   readonly logger: Logger;
   readonly now?: () => number;
 }
@@ -89,11 +75,9 @@ interface Channel {
 const VARIABLE = /\{(member|username|server|count)\}/g;
 
 const channelOf = (settings: WelcomeSettings, greeting: Greeting) =>
-  greeting === "welcome"
-    ? settings.welcomeChannelId
-    : settings.farewellChannelId;
+  greeting === 'welcome' ? settings.welcomeChannelId : settings.farewellChannelId;
 const textOf = (settings: WelcomeSettings, greeting: Greeting) =>
-  greeting === "welcome" ? settings.welcomeText : settings.farewellText;
+  greeting === 'welcome' ? settings.welcomeText : settings.farewellText;
 
 export function createGreeter(options: GreeterOptions): Greeter {
   const { configuration, logger, escape, now = Date.now } = options;
@@ -101,78 +85,48 @@ export function createGreeter(options: GreeterOptions): Greeter {
   let stopped = false;
 
   // Null while the module is off.
-  const settingsOf = async (
-    guildId: string,
-  ): Promise<WelcomeSettings | null> => {
-    if (
-      !(await configuration.isModuleEnabled({ guildId, moduleId: "welcome" }))
-    )
-      return null;
-    const { value } = await configuration.readSettings({
-      guildId,
-      moduleId: "welcome",
-    });
+  const settingsOf = async (guildId: string): Promise<WelcomeSettings | null> => {
+    if (!(await configuration.isModuleEnabled({ guildId, moduleId: 'welcome' }))) return null;
+    const { value } = await configuration.readSettings({ guildId, moduleId: 'welcome' });
     return value as unknown as WelcomeSettings;
   };
 
   // The staff text with its variables. In one pass, so that nothing put in is read again.
-  async function textFor(
-    state: Channel,
-    greeting: Greeting,
-    template: string,
-    { named, more }: Batch,
-  ) {
+  async function textFor(state: Channel, greeting: Greeting, template: string, { named, more }: Batch) {
     const server = await options.server(state.guildId);
     return (say: (key: string, params?: Record<string, number>) => string) => {
       const list = (items: readonly string[]) =>
-        more === 0
-          ? items.join(", ")
-          : `${items.join(", ")} ${say("welcome.more", { count: more })}`;
+        more === 0 ? items.join(', ') : `${items.join(', ')} ${say('welcome.more', { count: more })}`;
       const values: Partial<Record<string, string>> = {
-        server: escape(server?.name ?? ""),
+        server: escape(server?.name ?? ''),
         count: String(server?.members ?? 0),
-        ...(greeting === "welcome"
+        ...(greeting === 'welcome'
           ? { member: list(named.map((id) => `<@${id}>`)) }
           : { username: list(named.map(escape)) }),
       };
-      return template.replace(
-        VARIABLE,
-        (whole, name: string) => values[name] ?? whole,
-      );
+      return template.replace(VARIABLE, (whole, name: string) => values[name] ?? whole);
     };
   }
 
   // Read again when it goes: the text, the channel and the switch are those of now.
-  async function post(
-    state: Channel,
-    greeting: Greeting,
-    batch: Batch,
-  ): Promise<boolean> {
+  async function post(state: Channel, greeting: Greeting, batch: Batch): Promise<boolean> {
     const { guildId, channelId } = state;
     const settings = await settingsOf(guildId);
     const template = settings && textOf(settings, greeting);
-    if (!settings || !template || channelOf(settings, greeting) !== channelId)
-      return false;
+    if (!settings || !template || channelOf(settings, greeting) !== channelId) return false;
     const compose = await textFor(state, greeting, template, batch);
-    const pinged = greeting === "welcome" ? batch.named : [];
+    const pinged = greeting === 'welcome' ? batch.named : [];
     try {
-      await options.post(
-        guildId,
-        channelId,
-        compose,
-        pinged,
-        AbortSignal.timeout(CALL_MS),
-      );
+      await options.post(guildId, channelId, compose, pinged, AbortSignal.timeout(CALL_MS));
       state.told = false;
     } catch (error) {
-      logger.warn("welcome.post_failed", { guildId, ...errorSummary(error) });
-      if (!state.told) {
-        state.told = true;
-        await options.alerts.tell(guildId, {
-          key: "welcome.alerts.postFailed",
-          params: { channel: channelId },
-        });
-      }
+      logger.warn('welcome.post_failed', { guildId, ...errorSummary(error) });
+      // Missing access, or no such channel.
+      const { status } = error as { status?: number };
+      if (status === 403 || status === 404) state.next = now() + GREETING_REFUSED_PAUSE_MS;
+      // Told again at the next failure when this one did not arrive.
+      const line = { key: 'welcome.alerts.postFailed', params: { channel: channelId } };
+      state.told ||= await options.alerts.tell(guildId, line);
     }
     return true;
   }
@@ -181,24 +135,18 @@ export function createGreeter(options: GreeterOptions): Greeter {
     // One message, of one kind: the other takes the next turn.
     for (const [greeting, batch] of [...state.waiting]) {
       state.waiting.delete(greeting);
-      const sent = await post(state, greeting, batch).catch(
-        (error: unknown) => {
-          logger.error("welcome.failed", {
-            guildId: state.guildId,
-            ...errorSummary(error),
-          });
-          return false;
-        },
-      );
+      const sent = await post(state, greeting, batch).catch((error: unknown) => {
+        logger.error('welcome.failed', { guildId: state.guildId, ...errorSummary(error) });
+        return false;
+      });
       if (!sent) continue;
-      state.next = now() + GREETING_INTERVAL_MS;
+      state.next = Math.max(state.next, now() + GREETING_INTERVAL_MS);
       return;
     }
   }
 
   function schedule(state: Channel): void {
-    if (stopped || state.timer || state.posting || state.waiting.size === 0)
-      return;
+    if (stopped || state.timer || state.posting || state.waiting.size === 0) return;
     // Also with no wait: what arrives in the same turn goes in one message.
     state.timer = setTimeout(
       () => {
@@ -212,12 +160,7 @@ export function createGreeter(options: GreeterOptions): Greeter {
     ).unref();
   }
 
-  function add(
-    guildId: string,
-    channelId: string,
-    greeting: Greeting,
-    names: readonly string[],
-  ): void {
+  function add(guildId: string, channelId: string, greeting: Greeting, names: readonly string[]): void {
     if (stopped || names.length === 0) return;
     const state = channels.get(channelId) ?? {
       guildId,
@@ -231,9 +174,12 @@ export function createGreeter(options: GreeterOptions): Greeter {
     channels.set(channelId, state);
     const batch = state.waiting.get(greeting) ?? { named: [], more: 0 };
     state.waiting.set(greeting, batch);
-    const room = GREETINGS_NAMED - batch.named.length;
-    batch.named.push(...names.slice(0, room));
-    batch.more += Math.max(0, names.length - room);
+    // Once each: who leaves and comes back within one wait is named once, and Discord refuses a repeated id.
+    for (const name of names) {
+      if (batch.named.includes(name)) continue;
+      if (batch.named.length < GREETINGS_NAMED) batch.named.push(name);
+      else batch.more += 1;
+    }
     schedule(state);
   }
 
@@ -245,28 +191,24 @@ export function createGreeter(options: GreeterOptions): Greeter {
         ({ bot, pending, kind, joinedAt }) =>
           !bot &&
           pending === false &&
-          (kind === "screened" ||
-            (kind === "joined" &&
-              Date.parse(joinedAt ?? "") >= now() - LATE_JOIN_MS)),
+          (kind === 'screened' || (kind === 'joined' && Date.parse(joinedAt ?? '') >= now() - LATE_JOIN_MS)),
       );
       if (due.length === 0) return;
       const settings = await settingsOf(guildId);
       if (!settings?.welcomeText || settings.welcomeChannelId === null) return;
       const welcomed: string[] = [];
       for (const { userId } of due) {
-        if (!(await options.isBlocked({ guildId, userId })))
-          welcomed.push(userId);
+        if (!(await options.isBlocked({ guildId, userId }))) welcomed.push(userId);
       }
-      add(guildId, settings.welcomeChannelId, "welcome", welcomed);
+      add(guildId, settings.welcomeChannelId, 'welcome', welcomed);
     },
     async left(guildId, { userId, username, bot, pending }) {
       // Who never got through the screening was never welcomed either.
-      if (bot || pending === true || username === "") return;
+      if (bot || pending === true || username === '') return;
       const settings = await settingsOf(guildId);
-      if (!settings?.farewellText || settings.farewellChannelId === null)
-        return;
+      if (!settings?.farewellText || settings.farewellChannelId === null) return;
       if (await options.isBlocked({ guildId, userId })) return;
-      add(guildId, settings.farewellChannelId, "farewell", [username]);
+      add(guildId, settings.farewellChannelId, 'farewell', [username]);
     },
     async idle() {
       await Promise.all([...channels.values()].map(({ posting }) => posting));

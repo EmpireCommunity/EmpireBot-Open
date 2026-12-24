@@ -8,15 +8,10 @@ import type {
   ModalContext,
   ModalHandler,
   SelectSpec,
-} from "@empirecommunity/bot-contracts";
-import type {
-  Greeter,
-  Greeting,
-  WelcomeSetup,
-  WelcomeView,
-} from "@empirecommunity/bot-domain";
+} from '@empirecommunity/bot-contracts';
+import type { Greeter, Greeting, WelcomeSetup, WelcomeView } from '@empirecommunity/bot-domain';
 
-import { welcomeManifest } from "./index.js";
+import { welcomeManifest } from './index.js';
 
 /** The settings screen and what happens when members come and go. */
 
@@ -24,7 +19,7 @@ import { welcomeManifest } from "./index.js";
 const PREVIEW = 500;
 /** Text and announcement channels. */
 const POSTABLE = [0, 5];
-const GREETINGS: readonly Greeting[] = ["welcome", "farewell"];
+const GREETINGS: readonly Greeting[] = ['welcome', 'farewell'];
 
 export interface WelcomeServices {
   readonly greeter: Greeter;
@@ -38,10 +33,7 @@ const askingOf = ({ guildId, channelId, actor, interaction }: Staffed) => ({
   staff: { actor, interaction, ...(channelId !== null && { channelId }) },
 });
 
-function greetingLines(
-  { settings }: WelcomeView,
-  greeting: Greeting,
-): MessageLine[] {
+function greetingLines({ settings }: WelcomeView, greeting: Greeting): MessageLine[] {
   const channel = settings[`${greeting}ChannelId`];
   const text = settings[`${greeting}Text`];
   return [
@@ -49,12 +41,8 @@ function greetingLines(
       ? { key: `welcome.settings.${greeting}.off` }
       : { key: `welcome.settings.${greeting}.channel`, params: { channel } },
     text === null
-      ? { key: "welcome.settings.noText" }
-      : {
-          key: "welcome.settings.text",
-          params: { text },
-          max: { text: PREVIEW },
-        },
+      ? { key: 'welcome.settings.noText' }
+      : { key: 'welcome.settings.text', params: { text }, max: { text: PREVIEW } },
   ];
 }
 
@@ -67,19 +55,15 @@ export function screenOf(view: WelcomeView): MessageSpec {
       shortId,
       placeholderKey: `welcome.settings.${greeting}.pick`,
       min: 0,
-      kind: "channel",
+      kind: 'channel',
       channelTypes: POSTABLE,
       // A channel that was deleted or hidden cannot be shown as chosen.
-      selected:
-        channel !== null && view.channelIds.includes(channel) ? [channel] : [],
+      selected: channel !== null && view.channelIds.includes(channel) ? [channel] : [],
     };
   };
   return {
-    key: "welcome.settings.screen",
-    lines: [
-      ...GREETINGS.flatMap((greeting) => greetingLines(view, greeting)),
-      { key: "welcome.settings.help" },
-    ],
+    key: 'welcome.settings.screen',
+    lines: [...GREETINGS.flatMap((greeting) => greetingLines(view, greeting)), { key: 'welcome.settings.help' }],
     selects: GREETINGS.map(select),
     buttons: GREETINGS.map((greeting) => ({
       action: `${greeting}-write`,
@@ -98,31 +82,19 @@ export function welcomeBotPart({ greeter, setup }: WelcomeServices) {
       const asking = askingOf(context);
       const revision = Number(context.shortId);
       const [channelId = null] = context.values;
-      const outcome = await setup.save({
-        ...asking,
-        greeting,
-        channelId,
-        revision,
-      });
+      const outcome = await setup.save({ ...asking, greeting, channelId, revision });
       const view = await setup.view(asking);
       if (!view.ok) return context.reply({ key: view.reasonKey });
       await context.update(screenOf(view));
       if (!outcome.ok) await context.reply({ key: outcome.reasonKey });
     };
     components[`${greeting}-write`] = (context) =>
-      context.showModal({
-        action: `${greeting}-text`,
-        shortId: context.shortId,
-      });
+      context.showModal({ action: `${greeting}-text`, shortId: context.shortId });
     // Submitted empty, the text is taken away.
     modals[`${greeting}-text`] = async (context) => {
       const asking = askingOf(context);
-      const written = (context.fields["text"] ?? "").trim();
-      const outcome = await setup.save({
-        ...asking,
-        greeting,
-        text: written === "" ? null : written,
-      });
+      const written = (context.fields['text'] ?? '').trim();
+      const outcome = await setup.save({ ...asking, greeting, text: written === '' ? null : written });
       if (!outcome.ok) return context.reply({ key: outcome.reasonKey });
       const view = await setup.view(asking);
       await context.reply(view.ok ? screenOf(view) : { key: view.reasonKey });
@@ -132,7 +104,7 @@ export function welcomeBotPart({ greeter, setup }: WelcomeServices) {
   return {
     moduleId: welcomeManifest.id,
     commands: {
-      "welcome.settings": async (context) => {
+      'welcome.settings': async (context) => {
         const view = await setup.view(askingOf(context));
         await context.reply(view.ok ? screenOf(view) : { key: view.reasonKey });
       },

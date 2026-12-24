@@ -363,7 +363,9 @@ describe('welcome and farewell', () => {
       welcomeText: null,
     });
 
-    // Taking the channel away asks for no right in it; a click on an old screen changes nothing.
+    // Taking a text or the channel away asks for no right in it; a click on an old screen changes nothing.
+    await screen.submit('welcome-text', '');
+    expect(screen.last()).toMatchObject({ key: 'welcome.settings.screen' });
     await screen.press('welcome-channel', [], '0');
     expect(screen.last()).toEqual(key('errors.stale_revision'));
     await screen.press('welcome-channel', []);
