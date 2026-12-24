@@ -1,4 +1,4 @@
-import { BAN_PAGE_SIZE, type ModerationCase } from '@empirecommunity/bot-contracts';
+import { BAN_PAGE_SIZE, type CaseState, type ModerationCase } from '@empirecommunity/bot-contracts';
 import { errorSummary } from '@empirecommunity/bot-core';
 import {
   loadCasesToReconcile,
@@ -52,17 +52,26 @@ export function punishmentAudit({ kind, reason }: ModerationCase, state: Settlem
   return { capability: CAPABILITIES[kind], reason, outcome: state === 'applied' ? 'success' : 'failure' };
 }
 
+/** Staff hear of each punishment a rule gave, also one that only a later read settles. */
+export function tellPunished({ staff }: Context, theCase: ModerationCase, state: CaseState): void {
+  const { guildId, kind, rule, number, targetId } = theCase;
+  if (rule === null || state === 'failed') return;
+  const problem = state === 'applied' ? (kind === 'ban' ? 'punished_ban' : 'punished_mute') : 'unconfirmed';
+  void staff.tell(guildId, [{ problem, rule, number, memberId: targetId }]);
+}
+
 /** Settles one pending case from what Discord shows. Writes the audit row and sends no message. */
 export async function recoverCase(context: Context, theCase: ModerationCase): Promise<void> {
   const found = await readBack(context, theCase);
   if (!found) return;
   const { state, gone } = found;
-  await settleCase(context.pool, theCase, {
+  const settled = await settleCase(context.pool, theCase, {
     state,
     messageSent: null,
     ...(gone && { close: { at: await context.clock(), as: 'not_found' } }),
     audit: punishmentAudit(theCase, state),
   });
+  if (settled) tellPunished(context, settled, state);
 }
 
 async function each(context: Context, cases: readonly ModerationCase[], work: (one: ModerationCase) => Promise<void>) {

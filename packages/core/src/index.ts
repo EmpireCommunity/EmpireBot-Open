@@ -15,7 +15,7 @@ export {
   STAFF_PERMISSIONS,
   VIEW_AND_SPEAK_PERMISSIONS,
 } from './authorization/permissions.js';
-export { holdsStaffCapability } from './authorization/staff.js';
+export { holdsStaffCapability, isStaffMember } from './authorization/staff.js';
 export type { StaffHolding, StaffHoldingOptions } from './authorization/staff.js';
 export { ConfigError, EXIT_CONFIG } from './config/error.js';
 export type { ConfigProblem } from './config/error.js';

@@ -243,7 +243,7 @@
       "not_found": "Não encontrado em {{date}}"
     },
     "by": "Por ID {{author}}",
-    "by_rule": "Pelo automod",
+    "by_rule": "Por uma regra",
     "reason": "Motivo: {{reason}}"
   }
 }

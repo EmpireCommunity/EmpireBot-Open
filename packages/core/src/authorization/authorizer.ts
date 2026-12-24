@@ -7,7 +7,7 @@ import type {
   ModuleManifest,
   RolePort,
 } from '@empirecommunity/bot-contracts';
-import { insertDeniedAttempt, loadAuthorizationFacts, type Pool } from '@empirecommunity/bot-db';
+import { insertDeniedAttempt, loadAuthorizationFacts, loadStaffMember, type Pool } from '@empirecommunity/bot-db';
 
 import { errorSummary, type Logger } from '../logger.js';
 import { powerListing } from '../services/settings.js';
@@ -18,6 +18,7 @@ import { acceptsNoCommandRule } from './exemptions.js';
 import type { Refusal } from './refusals.js';
 import { effectivePermissions } from './roles.js';
 import { isSetupCapability } from './setup.js';
+import { isStaffMember } from './staff.js';
 
 /** How long the channels of a server may take to be read from Discord. */
 const CHANNEL_READ_MS = 10_000;
@@ -38,6 +39,8 @@ export interface AuthorizerOptions {
 
 export interface Authorizer {
   readonly authorize: Authorize;
+  /** Whether the member is staff of the server, for what never acts on staff; so is anyone in a server unknown here. */
+  isStaff(guildId: string, userId: string): Promise<boolean>;
   /** Records a refusal a service made after authorize allowed the request; repeats are counted, not written. */
   recordDenied(attempt: DeniedAttempt): void;
   /** Writes the pending counts of refused attempts. */
@@ -118,6 +121,7 @@ export function createAuthorizer(options: AuthorizerOptions): Authorizer {
       Object.entries(systemOrigins).flatMap(([origin, allowed]) => allowed.map((key) => `${origin} ${key}`)),
     ),
   );
+  const sensitive = [...capabilities].filter(([, rule]) => rule.sensitive).map(([key]) => key);
   const powered = powerModulesOf(options.manifests);
   const denials = createDenialLog({ write: (attempt) => insertDeniedAttempt(pool, attempt), now, logger });
 
@@ -149,6 +153,10 @@ export function createAuthorizer(options: AuthorizerOptions): Authorizer {
         denials.record(attemptOf(request, request.capability, refused));
       }
       return { allowed: false, reasonKey: `errors.${refused}` };
+    },
+    async isStaff(guildId, userId) {
+      const facts = await loadStaffMember(pool, guildId, userId, sensitive);
+      return facts === null || isStaffMember(guildId, userId, facts);
     },
     recordDenied: (attempt) => denials.record(attempt),
     close: () => denials.close(),

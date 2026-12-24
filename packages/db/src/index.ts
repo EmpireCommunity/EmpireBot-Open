@@ -31,7 +31,8 @@ export type {
   WaitingNotice,
 } from './alerts.js';
 export { insertDeniedAttempt } from './audit.js';
-export { loadAuthorizationFacts } from './authorization.js';
+export { loadAuthorizationFacts, loadStaffMember } from './authorization.js';
+export type { StaffMemberFacts } from './authorization.js';
 export { createPool, DatabaseRejectedError, errorCode, pingDatabase, waitForDatabase } from './connection.js';
 export type { Client, ConnectionSettings, Pool, WaitOptions } from './connection.js';
 export {
@@ -135,6 +136,7 @@ export {
   recordUndoFailure,
   requestUndo,
   reserveCase,
+  resumeRuleBans,
   setMessageSent,
   settleCase,
   voidCase,

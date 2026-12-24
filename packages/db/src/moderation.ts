@@ -131,11 +131,11 @@ async function refuseRule(client: Client, wanted: Reservation, postedAt: Date): 
     `WITH state AS (SELECT ban_saved_at, bans_stopped_at FROM empirebot.automod_state WHERE guild_id = $1)
      SELECT EXISTS (SELECT 1 FROM empirebot.guild_module
                      WHERE guild_id = $1 AND module_id = 'moderation' AND enabled) AS on,
+            -- With a few seconds of slack: this time is the database's, and the message's is Discord's. A case closed
+            -- as not found was never confirmed, so nobody lifted it.
             EXISTS (SELECT 1 FROM empirebot.moderation_case
-                     WHERE guild_id = $1 AND target_id = $2
-                       AND ((closed_at >= $4::timestamptz AND closed_as IN ('lifted', 'lifted_by_hand', 'not_found'))
-                            -- Staff asked to lift it, and nobody can say yet whether that happened.
-                            OR (closed_at IS NULL AND undo_by IS NOT NULL))) AS lifted,
+                     WHERE guild_id = $1 AND target_id = $2 AND closed_as IN ('lifted', 'lifted_by_hand')
+                       AND closed_at >= $4::timestamptz - make_interval(secs => 5)) AS lifted,
             EXISTS (SELECT 1 FROM state WHERE bans_stopped_at IS NOT NULL) AS stopped,
             (SELECT count(*)::int FROM empirebot.moderation_case
               WHERE guild_id = $1 AND kind = $3 AND rule IS NOT NULL
@@ -161,6 +161,32 @@ export async function areRuleBansStopped(pool: Queryable, guildId: string): Prom
     [guildId],
   );
   return rowCount === 1;
+}
+
+// Every limit is counted and every punishment reserved under this lock.
+async function lockCounter(client: Client, guildId: string): Promise<void> {
+  await client.query(
+    'INSERT INTO empirebot.moderation_counter (guild_id, last_number) VALUES ($1, 0) ON CONFLICT DO NOTHING',
+    [guildId],
+  );
+  await client.query('SELECT 1 FROM empirebot.moderation_counter WHERE guild_id = $1 FOR UPDATE', [guildId]);
+}
+
+/**
+ * Rules ban again in a server, counting from now: whoever may choose the ban saved it. The only way the stop is cleared,
+ * under the counter's lock, so that a reservation under way cannot write it back.
+ */
+export function resumeRuleBans(pool: Pool, guildId: string, by: string): Promise<void> {
+  return transaction(pool, async (client) => {
+    await lockCounter(client, guildId);
+    await client.query(
+      `INSERT INTO empirebot.automod_state AS s (guild_id, ban_saved_by, ban_saved_at)
+       VALUES ($1, $2, clock_timestamp())
+       ON CONFLICT (guild_id) DO UPDATE
+         SET ban_saved_by = excluded.ban_saved_by, ban_saved_at = excluded.ban_saved_at, bans_stopped_at = NULL`,
+      [guildId, by],
+    );
+  });
 }
 
 async function stopBans(client: Client, guildId: string, at: Date): Promise<void> {
@@ -258,11 +284,7 @@ async function insertCase(client: Client, wanted: Reservation): Promise<Moderati
 export function reserveCase(pool: Pool, wanted: Reservation): Promise<Reserved> {
   return transaction<Reserved>(pool, async (client) => {
     const { guildId } = wanted;
-    await client.query(
-      'INSERT INTO empirebot.moderation_counter (guild_id, last_number) VALUES ($1, 0) ON CONFLICT DO NOTHING',
-      [guildId],
-    );
-    await client.query('SELECT 1 FROM empirebot.moderation_counter WHERE guild_id = $1 FOR UPDATE', [guildId]);
+    await lockCounter(client, guildId);
     const existing = await findCaseByRequest(client, guildId, wanted.requestId);
     if (existing) return { status: 'duplicate', case: existing };
     const pending = await findPendingCase(client, wanted);

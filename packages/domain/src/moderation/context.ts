@@ -16,7 +16,7 @@ import { type CaseAudit, closeCase, databaseNow, findCase, findOpenCase, type Po
 
 export interface ModerationOptions {
   readonly pool: Pool;
-  readonly authorizer: Pick<Authorizer, 'authorize' | 'recordDenied'>;
+  readonly authorizer: Pick<Authorizer, 'authorize' | 'isStaff' | 'recordDenied'>;
   readonly port: ModerationPort;
   /** Where staff hear of temporary bans that were not lifted. */
   readonly staff: ModerationStaffPort;
@@ -120,15 +120,15 @@ export interface Context extends ModerationOptions {
   readonly locks: Set<string>;
   /** Until when each server has heard of a rule refused over its limit. */
   readonly overLimit: Map<string, number>;
-  /** Servers whose staff did not hear that automatic bans stopped. */
-  readonly unheardStops: Set<string>;
+  /** Servers whose staff heard from this process that automatic bans stopped: nothing stored says they did. */
+  readonly heardStops: Set<string>;
 }
 
 export function contextOf(options: ModerationOptions): Context {
   const { now, pool, callLimitMs = CALL_LIMIT_MS, messageLimitMs = MESSAGE_LIMIT_MS } = options;
   const { expiryLimitMs = EXPIRY_LIMIT_MS } = options;
   const clock = async () => (now ? now() : databaseNow(pool));
-  return { ...options, callLimitMs, messageLimitMs, expiryLimitMs, clock, locks: new Set(), overLimit: new Map(), unheardStops: new Set() };
+  return { ...options, callLimitMs, messageLimitMs, expiryLimitMs, clock, locks: new Set(), overLimit: new Map(), heardStops: new Set() };
 }
 
 /** The ban, the unban and the expiry of one member of a server never run together in the process. */

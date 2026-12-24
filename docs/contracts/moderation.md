@@ -107,24 +107,29 @@ with these differences:
 | Point | Rule |
 |---|---|
 | Actor | `{ kind: 'system', origin: <the rule> }` ([system origins](permissions.md#system-origins)), with the member as target in both `authorize` calls, so never the owner or the bot; a mirror that is not fresh refuses. No two-factor, no staff limit, no suspension |
-| Case | **a rule and no author**: the new column `rule` holds the origin. It is not an erased author. History shows "by automod"; the reason is a fixed text per rule in the server's language, **never any message content** |
+| Case | **a rule and no author**: the new column `rule` holds the origin. It is not an erased author. History shows "by a rule"; the reason is a fixed text per rule in the server's language, **never any message content** |
 | Audit log reason | `#<case> <rule> <reason>`, cut as any other |
 | Audit rows | actor `system`, the rule, also when recovery or expiry writes them |
-| Idempotency | the interaction id is `automod:<message id>`: an event delivered again answers with the same case. An open mute or ban of the member refuses a second one |
-| Undo | `/moderation unmute` and `unban`, as for any case. A message posted before the member's last undo starts no new punishment, also when staff undid it in Discord itself |
+| Idempotency | the interaction id is `automod:<message id>`: an event delivered again answers with the same case. An open mute or ban of the member refuses a second one, and nothing runs beside an unban, an unmute or an expiry of theirs |
+| Undo | `/moderation unmute` and `unban`, as for any case. A message posted before the member's last undo starts no new punishment, also when staff undid it in Discord itself; the two clocks get 5 s of slack. An unmute or unban with no answer counts only if Discord no longer shows the punishment, and a case closed as not found was never lifted |
 | Member | the same direct message as a staff punishment |
-| Staff | told on the route of the change alerts, ids and codes only: each automatic punishment, or that Discord did not confirm it; the first refusal over a limit in a window; and that bans stopped, this one to the owner by direct message too and never only counted |
+| Staff | told on the route of the change alerts, ids and codes only: each automatic punishment, or that Discord did not confirm it, also when only recovery settles it; the first refusal over a limit in a window; and that bans stopped, this one to the owner by direct message too. Each process tells that bans stopped again, at the first ban asked of it, until staff heard it |
 
 A member already timed out in Discord with no case is left alone: the rule's mute would replace that timeout.
-The service refuses the owner, the bot and whoever is above the bot. Who else a rule spares (staff, exempt roles and
-channels) is the rule's to decide before it asks ([automod](messages.md#threads-exempt-roles-and-channels)).
+The service itself refuses the owner, the bot, whoever is above the bot and [staff](permissions.md#staff-roles), and no
+origin of the `moderation` module counts as a rule. The roles and channels a server exempts in the settings are the
+rule's to spare before it asks ([automod](messages.md#threads-exempt-roles-and-channels)).
+
+The answer says which was done: where bans are stopped a rule that asked for a ban gets a mute, which deletes no
+message. A rule's origin that declares `moderation.ban` declares `moderation.mute` too, or gets `not_allowed` there.
 
 **Limits**, counted over the cases with a rule, per server, in `PUNISHMENT_WINDOW_MINUTES`, under the case counter's lock,
 apart from those of staff, and for cases of every state:
 
 - **bans:** at most `AUTOMOD_LIMIT` (default 10, the number of OD-43). When automatic bans reach it, no rule bans in that
   server any more and a mute is given instead, until someone who may choose the ban sets it again
-  ([automod](messages.md#automatic-punishment)). A new window does not bring bans back, nor does a restart.
+  ([automod](messages.md#automatic-punishment)). A new window does not bring bans back, nor does a restart; saving the
+  ban again does, and the bans are counted from then.
 - **mutes:** at most `AUTOMOD_LIMIT` too, counted apart, so that stopped bans still leave mutes. Past it nobody is
   punished; the messages are still deleted.
 

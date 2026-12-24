@@ -13,7 +13,7 @@ import {
 import { createExpiry, type Expired } from './expiry.js';
 import { punish, type PunishRequest } from './punish.js';
 import { reconcile, recover } from './recovery.js';
-import { punishByRule, type RulePunishment, type RuleRefused } from './rule.js';
+import { punishByRule, type RulePunished, type RulePunishment, type RuleRefused } from './rule.js';
 import { undo, type UndoRequest, type Undone, voidWarning, type VoidRequest } from './undo.js';
 
 /** Punishments, their undo and their history. Later modules punish through it too. */
@@ -30,7 +30,7 @@ export interface History {
 export interface ModerationService {
   punish(request: PunishRequest): Promise<Punished | Refused>;
   /** A mute or a temporary ban by a rule of the bot: only its code asks, never data read from anywhere. */
-  punishByRule(request: RulePunishment): Promise<Punished | RuleRefused>;
+  punishByRule(request: RulePunishment): Promise<RulePunished | RuleRefused>;
   undo(request: UndoRequest): Promise<Undone | Refused>;
   voidWarning(request: VoidRequest): Promise<Undone | Refused>;
   /** Capability only, no hierarchy; each read is audited. */
