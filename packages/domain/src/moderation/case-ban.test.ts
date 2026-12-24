@@ -31,7 +31,19 @@ describe('the ban of a case', () => {
     ['something that is no id', '#1 someone spam in #general', false],
     ['another case', `#2 ${AUTHOR} spam in #general`, false],
   ])('once the author is erased, takes %s', (_, reason, expected) => {
-    expect(isCaseBan(theCase({ authorId: null }), reason)).toBe(expected);
+    expect(isCaseBan(theCase({ authorId: null, authorErased: true }), reason)).toBe(expected);
+  });
+
+  it('takes no id for a case that has no author and was not erased', () => {
+    expect(isCaseBan(theCase({ authorId: null, authorErased: false }), sent)).toBe(false);
+  });
+
+  it('sends and compares no space at the end of a cut reason', () => {
+    const reason = 'a '.repeat(400);
+    const cut = auditReason(`#1 ${AUTHOR} ${reason}`);
+
+    expect(cut.endsWith('a')).toBe(true);
+    expect(isCaseBan(theCase({ reason }), cut)).toBe(true);
   });
 
   // The cut counts the URL-encoded form, so accents and emoji move it, and so does the length of the id.
@@ -41,9 +53,10 @@ describe('the ban of a case', () => {
     expect(cut.length).toBeLessThan(`#1 ${author} ${reason}`.length);
 
     for (const authorId of [author, null]) {
-      expect(isCaseBan(theCase({ authorId, reason }), cut)).toBe(true);
-      expect(isCaseBan(theCase({ authorId, reason }), [...cut].slice(0, -1).join(''))).toBe(false);
-      expect(isCaseBan(theCase({ authorId, reason }), `#1 ${author} ${reason}`)).toBe(false);
+      const one = theCase({ authorId, authorErased: authorId === null, reason });
+      expect(isCaseBan(one, cut)).toBe(true);
+      expect(isCaseBan(one, [...cut].slice(0, -1).join(''))).toBe(false);
+      expect(isCaseBan(one, `#1 ${author} ${reason}`)).toBe(false);
     }
   });
 });

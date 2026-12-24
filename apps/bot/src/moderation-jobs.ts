@@ -16,7 +16,10 @@ export async function startModerationJobs(
   await jobs.work('moderation.recover', () => moderation.recover(PENDING_GRACE_MS));
   await jobs.schedule('moderation.recover', RECOVER_CRON, {});
   // The job holds nothing: the case rows are the schedule.
-  await jobs.work('moderation.expire', ({ signal }) => moderation.expire(signal));
+  // Telling staff is not waited for: the queue would not take the next run until it ended.
+  await jobs.work('moderation.expire', async ({ signal }) => {
+    await moderation.expire(signal);
+  });
   await jobs.schedule('moderation.expire', EXPIRE_CRON, {});
   await jobs.work('moderation.reconcile', () => moderation.reconcile());
   await jobs.schedule('moderation.reconcile', RECONCILE_CRON, {});

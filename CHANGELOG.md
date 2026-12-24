@@ -8,11 +8,28 @@ All notable changes to this project are documented here. The format follows
 
 ### Added
 
+- **The message pipeline**, the first part of automod and the message log ([contract](docs/contracts/messages.md)). No
+  installed module handles messages yet, so nothing changes for a server: no new intent is asked and nothing is read.
+  A bot part may now declare one message handler (`guard`, `record` or `consume`), with its manifest declaring
+  `GuildMessages` (and `MessageContent` to be given text); the library's message cache is off; every queue is bounded,
+  with a share per server, and what is
+  dropped is counted in the log once a minute.
+- **`MESSAGE_CONTENT_INTENT`** (default `false`): whether `bot` asks for the privileged Message Content Intent once an
+  installed module needs it. `createBotApp` takes `messageContent`.
+- **Storage of the message log** (migration 0010): its tables, the writer, export, erase and retention purge. No server
+  can turn the log or automod on yet, so nothing is recorded; only what they hold about people is installed. A host with
+  a database of its own sets `log_error_verbosity=terse`, `log_min_error_statement=panic`,
+  `log_parameter_max_length=0` and `log_parameter_max_length_on_error=0`; the Compose file sets them. `bot` and `web` warn at start when one differs. Once the log has
+  been on, **do not roll back below this release**: an older bot neither purges nor erases these rows, and fails to
+  remove a server that has them.
+- **`MESSAGE_LOG_RETENTION_DAYS`** (1 to 30, default 7). `bot` does not start when `TOMBSTONE_RETENTION_DAYS` is less
+  than this plus 1.
 - **Temporary bans.** `/moderation ban` takes an optional `duration` (1 hour to 90 days); the bot lifts the ban at its
   end, also while the module is off, and only when the ban in force is still the one it made. Staff are told of a ban
   that was not lifted. Without `duration` a ban is permanent, as every ban made before is. Run `migrate` (migration
   0009) before the new `bot`, then `command deploy`. An older `bot` on the new schema never lifts a temporary ban until
-  it is upgraded again.
+  it is upgraded again. It also has no text for a `replaced` case in history, and a suspension it records again over an
+  alert-only row stays alert-only, so after rolling forward that person is not suspended.
 - Module manifests take `systemOrigins`: a `system` actor is refused unless its origin is declared with the capability.
   `ModerationPort` gained `bans` and `mayUnban`, and the moderation service takes `staff` and has `expire`.
 
@@ -22,6 +39,14 @@ All notable changes to this project are documented here. The format follows
   that `apply` would refuse, and both commands tell the age of an entry by the database clock, not the host's.
 - **The audit row of a refused permission change** names the roles and channels of every refused entry, not only those
   of the first.
+- **A member's export is made and sent one file at a time**, named `my-data-<n>.json`; a file no longer says how many
+  there are (`parts`). A module's `export` may yield its sections in parts, and `DataService.export` answers files that
+  are made as they are read.
+- **`tombstones apply` also removes what is past its age**, so that a restored database holds nothing past its retention
+  before the bot starts. Departed members and servers wait for the daily purge. A module may declare `expire`, the part
+  of its purge that goes by age alone.
+- **A module's `purge` hook is run again until it reports `deleted: 0`**, each run committed: a run removes a bounded
+  part and counts only the rows it removed.
 - **The daily purge removes departed members 100 at a time**, each batch committed, instead of all of them in one
   transaction that a large backlog could keep open past the time of its job.
 - **A tombstone dated in the future** is refused with its own error code, `tombstone_in_future`, instead of the one for

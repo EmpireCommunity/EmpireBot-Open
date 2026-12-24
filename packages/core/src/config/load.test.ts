@@ -63,6 +63,7 @@ describe('configuration', () => {
       'database',
       'logLevel',
       'memberGraceDays',
+      'messageLogRetentionDays',
     ]);
   });
 
@@ -206,6 +207,36 @@ describe('configuration', () => {
     ['400', 400],
   ])('reads how long tombstones are kept: %s', (value, days) => {
     expect(loadBotConfig({ ...bot, TOMBSTONE_RETENTION_DAYS: value }).tombstoneDays).toBe(days);
+  });
+
+  it.each([
+    [undefined, false],
+    ['false', false],
+    ['true', true],
+  ])('asks for message content only when the host says so: %s', (value, expected) => {
+    expect(loadBotConfig({ ...bot, MESSAGE_CONTENT_INTENT: value }).messageContent).toBe(expected);
+  });
+
+  it('refuses anything else as the message content key', () => {
+    const refused = failure(() => loadBotConfig({ ...bot, MESSAGE_CONTENT_INTENT: 'yes' }));
+
+    expect(keys(refused)).toEqual(['MESSAGE_CONTENT_INTENT']);
+  });
+
+  it.each([
+    [undefined, 7],
+    ['1', 1],
+    ['30', 30],
+  ])('reads how long messages are kept: %s', (value, days) => {
+    const loaded = loadMigrateConfig({ ...database, MESSAGE_LOG_RETENTION_DAYS: value });
+
+    expect(loaded.messageLogRetentionDays).toBe(days);
+  });
+
+  it.each(['0', '31', '7d', '-1'])('refuses a message retention of %s days', (value) => {
+    const refused = failure(() => loadMigrateConfig({ ...database, MESSAGE_LOG_RETENTION_DAYS: value }));
+
+    expect(keys(refused)).toEqual(['MESSAGE_LOG_RETENTION_DAYS']);
   });
 
   it.each(['0', '-1', '45d', '3651'])('refuses a tombstone retention of %s days', (value) => {

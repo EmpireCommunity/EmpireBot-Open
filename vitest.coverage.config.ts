@@ -31,6 +31,10 @@ const CRITICAL = [
     'gateway/src/member-sync.ts',
     'gateway/src/limit.ts',
   ],
+  // The message log at rest, and what automod keeps.
+  ['db/src/message-log.ts', 'db/src/automod-data.ts', 'modules/src/{message-log,automod}/*.ts'],
+  // Message intake: what is dropped, what each stage may read, and the bounds under a flood.
+  ['gateway/src/message-*.ts', 'core/src/member-windows.ts'],
   // Change alerts: what is announced, and the notices and channel they use.
   ['core/src/alerts/*.ts', 'db/src/alerts.ts', 'gateway/src/alert-sender.ts'],
   // The screens of /bot that change permissions, modules and alerts.
@@ -73,7 +77,7 @@ export default defineConfig({
   test: {
     include: [
       'packages/{contracts,core,db,gateway,i18n,web}/src/**/*.test.ts',
-      'tools/{authorization,configuration,data,mirror,moderation,web}/*.test.ts',
+      'tools/{authorization,configuration,data,message-log,mirror,moderation,web}/*.test.ts',
     ],
     fileParallelism: false,
     testTimeout: 60_000,
@@ -82,7 +86,7 @@ export default defineConfig({
       provider: 'v8',
       include: [
         'packages/{contracts,core,db,domain,gateway,i18n,web}/src/**/*.ts',
-        'packages/modules/src/moderation/*.ts',
+        'packages/modules/src/{automod,message-log,moderation}/*.ts',
       ],
       exclude: ['**/*.test.ts', '**/*.testkit.ts'],
       reporter: ['text'],

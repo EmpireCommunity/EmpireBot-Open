@@ -12,7 +12,7 @@ describe('the jobs of moderation', () => {
     const moderation = {
       recover: vi.fn(async () => undefined),
       reconcile: vi.fn(async () => undefined),
-      expire: vi.fn<(signal: AbortSignal) => Promise<void>>(async () => undefined),
+      expire: vi.fn<(signal: AbortSignal) => Promise<{ told: Promise<void> }>>(async () => ({ told: Promise.resolve() })),
     };
     const { signal } = new AbortController();
     const handlers = new Map<string, () => Promise<unknown>>();

@@ -30,12 +30,17 @@ Embeds and announcements (F-060, F-061) are messages the bot sends on a command,
 
 Both are off until turned on (`/bot modules`). Commands answer ephemerally, after a deferred response. A module's bot
 part may declare a message handler with its **stage**: `guard` (may remove the message), `record` or `consume`. Stages run
-in that order, so no module imports or names another.
+in that order, so no module imports or names another. At most one installed module is `guard` and one `record`; a
+second one, or a message handler in a module without `GuildMessages`, stops the boot.
 
 ## Path of a message event
 
 The gateway reads the four message events as Discord sends them; the library keeps **no message cache**, so there are no
 library partials and no second copy of any text.
+
+Module switches are cached; while they are read, the events of the server wait and go on in the order they arrived. A
+read that has not ended in 15 s failed: the waiting events are dropped and counted, the last known switch is not used and
+the next event reads again. Until then neither module acts or records.
 
 **Dropped at intake**, before anything reads the content: no server; a server not allowed, or with neither module on; a
 type other than default or reply (system messages); a message of a bot or a webhook, **the bot's own included**. Those
@@ -52,6 +57,12 @@ A new message then goes through, in order:
 Each handler gets a view holding only what its row names. The hash uses a random key made at each start and is never
 stored or logged. Our rules look at new messages only; an edit goes to the record stage.
 
+A guard or record handler is given text only when its own module declares `MessageContent` and the host turned it on. A
+guard that fails removes nothing and the message is not consumed; it is still recorded, and the failure counted.
+
+An action of the guard that removed messages returns the rule and their ids, and the action queue pushes a `removed`
+record event. It and Discord's delete arrive in either order: the log applies both and never clears the rule.
+
 ### Edits, deletions and what is missing
 
 | Event | Message log |
@@ -62,6 +73,9 @@ stored or logged. Our rules look at new messages only; an edit goes to the recor
 | Delete | a stored message is marked deleted, with the rule when automod removed it. An event holds ids only: **who deleted is not known** |
 | Bulk delete | each stored id as a delete; one notice with the count |
 | Delete of a message not stored, or of a bot | nothing |
+
+An edit and a delete carry no parent, category or author. They change stored rows only; a channel ignored since is applied
+by reads and by the purge, not at this write. An edit from a channel the bot does not know is dropped and counted.
 
 A forwarded message counts for flood. Its text is another person's: it is not stored, only that it was a forward.
 
@@ -199,7 +213,9 @@ of `/bot data`. The settings screen asks for its address (`https`), and **the lo
 ## What remains
 
 A flood may fill a server's queue and so hide one message: it is counted, not recovered. A member may erase what they
-wrote before staff read it. What was posted while the bot was away is never recorded.
+wrote before staff read it. What was posted while the bot was away is never recorded. While the bot starts, a message
+in a channel not yet known is dropped and counted, and a moved channel may show its old category, so an ignored or exempt
+category can be missed. A delete dropped while its message was stored leaves it unmarked until its retention ends.
 
 ## Tables
 
@@ -223,7 +239,8 @@ Their personal data, export, erase and purge: [data.md](data.md#tables-of-messag
 | `MessageContent` | **privileged**: only when the host sets `MESSAGE_CONTENT_INTENT=true` (default `false`) and turns it on in the Developer Portal |
 
 Without `MessageContent`, text arrives empty: **flood and the bait channel work, the repeated rule is off, and the message
-log records nothing**, not even the messages whose text would still arrive (those that mention the bot). Both settings
+log stores no text**, not even of the messages whose text would still arrive (those that mention the bot). Deletes still
+reach the record stage and mark rows stored earlier, and the guard gets no content. Both settings
 screens say so. With the key `true` and the portal off, the gateway refuses the connection and the bot stops with a
 configuration error. With more than 10,000 users, Discord reviews the use of the intent.
 
@@ -258,13 +275,20 @@ Settings hold channel and role ids and that address, never member ids. Choosing 
 the actor to hold `moderation.mute` or `moderation.ban`: nobody sets up a punishment they may not give. The bot reads
 settings and switches from a cache at most 30 s old.
 
+The message log's settings are version **1**: `privacyPolicyUrl` (the address; empty or absent means not set),
+`noticeChannelId` (a channel id or null) and `ignoredChannelIds` (an array of channel ids). The writer and the purge read
+these keys in the database as stored, with no upgrade: under any other version nothing is recorded and the list removes
+nothing. A new version changes those reads in the same change.
+
 ## Under a flood
 
 | What | Bound |
 |---|---|
 | Counters of the rules | at most 30 entries per member, 20,000 members, and 4,000 of them for one server, so that a large one does not empty the others; the least recently seen is forgotten and starts from zero |
-| Actions (delete, punish) | a queue of 500, at most 100 per server, apart from recording so that it never waits for it |
-| Records | a queue of 5,000 events, at most 1,000 per server; one writer, in order of arrival, in batches of up to 100 or 1 s |
+| Events waiting for switches | 5,000, at most 1,000 per server; they may hold text |
+| New messages with the guard, and with the consumers | 5,000 of each, at most 1,000 per server, the two apart so that a slow consumer never keeps a message from the guard; they may hold text |
+| Actions (delete, punish) | a queue of 500, at most 100 per server, apart from recording so that it never waits for it; those of one server run one at a time, so a slow one delays the ones behind it |
+| Records | a queue of 5,000 events, at most 1,000 per server; one writer, in order of arrival, in batches of up to 100 or 1 s. Deletes have 1,000 places more, at most 200 per server. The writer waits 5 s on a lock and 10 s on a statement |
 | A full queue | the new work is dropped and **counted** per server and kind: a log line each minute, and a line in the notice channel |
 | Delete requests | at most 20 a second for the bot, a fifth of them for one server (a bulk delete is one) |
 | Refused delete (403) | that channel is not tried again for 10 minutes |
@@ -275,7 +299,8 @@ afterwards. A delete of a message that was dropped finds nothing.
 
 ## Later consumers
 
-Each has its own contract; this one fixes where it runs and what it may never do.
+Each has its own contract; this one fixes where it runs and what it may never do. Custom commands and replies also need
+the text, an order among consumers and a way to say a message was answered: their contract adds these.
 
 | Consumer | Reads | Rule fixed here |
 |---|---|---|

@@ -64,6 +64,15 @@ jobs:
           pnpm test:integration
           # Unit and integration tests together: fails below the thresholds of vitest.coverage.config.ts.
           pnpm coverage
+      # The tests make an insert fail with a marked text: the database's log names the constraint and not the text.
+      - name: The database log holds no row
+        run: |
+          logs="$(docker compose logs --no-color postgres)"
+          grep --quiet --fixed-strings refuse_the_marked_text <<<"$logs"
+          if grep --quiet --fixed-strings qx7-marked-text <<<"$logs"; then
+            echo "the database log holds the text of a row" >&2
+            exit 1
+          fi
       - if: failure()
         run: docker compose logs --no-color postgres
 

@@ -22,8 +22,9 @@ describe('the data jobs of the bot', () => {
     expect(schedule).toHaveBeenCalledWith('core.purge', PURGE_CRON, {});
     expect(data.resumeErases).toHaveBeenCalledOnce();
     await handlers.get('core.erase')?.({ data: { requestId: 'abc' } } as never);
-    await handlers.get('core.purge')?.({ data: {} } as never);
+    const { signal } = new AbortController();
+    await handlers.get('core.purge')?.({ data: {}, signal } as never);
     expect(data.runErase).toHaveBeenCalledWith('abc');
-    expect(data.purge).toHaveBeenCalledOnce();
+    expect(data.purge).toHaveBeenCalledExactlyOnceWith(signal);
   });
 });

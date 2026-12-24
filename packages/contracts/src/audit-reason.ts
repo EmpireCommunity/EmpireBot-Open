@@ -14,5 +14,6 @@ export function auditReason(text: string): string {
     if (length > MAX_AUDIT_REASON) break;
     cut += character;
   }
-  return cut;
+  // A cut may end in a space, which Discord may not keep, and the bot compares what comes back.
+  return cut.trimEnd();
 }

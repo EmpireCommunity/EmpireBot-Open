@@ -32,11 +32,19 @@ export type { AddressRange, EdgeAccess, ProxyTrust, WebListener } from './config
 export { createDataService } from './data/service.js';
 export type { DataService, DataServiceOptions, ExportOutcome } from './data/service.js';
 export type { ExportFile } from './data/export-files.js';
-export { mergeTombstones, parseTombstones, TombstoneFileError, tombstoneFile } from './data/tombstones.js';
+export {
+  checkTombstonePeriod,
+  mergeTombstones,
+  parseTombstones,
+  TombstoneFileError,
+  tombstoneFile,
+} from './data/tombstones.js';
 export { healthReport, startHealthServer } from './health.js';
 export type { HealthCheck, HealthServer } from './health.js';
 export { createLogger, errorSummary } from './logger.js';
 export type { LogFields, Logger } from './logger.js';
+export { createMemberWindows, MEMBER_WINDOW_LIMITS } from './member-windows.js';
+export type { MemberWindowLimits, MemberWindows } from './member-windows.js';
 export { BLOCK_DURATIONS, coreManifest, coreSettingsSchema } from './manifest.js';
 export { createBlockService } from './services/blocking.js';
 export type { BlockRequest, BlockService } from './services/blocking.js';

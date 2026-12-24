@@ -1,4 +1,5 @@
 import {
+  checkTombstonePeriod,
   coreManifest,
   createAuthorizer,
   createLogger,
@@ -28,6 +29,7 @@ await runProcess('bot', async () => {
   const logger = createLogger('bot', config.logLevel);
   if (!config.requireStaffTwoFactor) logger.warn('security.two_factor_off', { appProfile: config.appProfile });
   const pool = await openApplicationDatabase('bot', config.database, logger);
+  await checkTombstonePeriod(pool, config.tombstoneDays);
   const manifests = [coreManifest, ...installedManifests];
   const jobs = createJobs({ pool, manifests, logger });
   // Read only while an interaction is handled, after the application exists.
@@ -81,6 +83,7 @@ await runProcess('bot', async () => {
       logger,
       token: config.discordBotToken,
       allowedGuildIds: config.allowedGuildIds,
+      messageContent: config.messageContent,
       mirror: createMirrorStore(pool),
     });
     const connected = app;

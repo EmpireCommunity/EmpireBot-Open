@@ -10,7 +10,7 @@ import {
   type PunishmentKind,
 } from '@empirecommunity/bot-contracts';
 import type { Authorizer, Logger } from '@empirecommunity/bot-core';
-import { type CaseAudit, closeCase, databaseNow, findOpenCase, type Pool } from '@empirecommunity/bot-db';
+import { type CaseAudit, closeCase, databaseNow, findCase, findOpenCase, type Pool } from '@empirecommunity/bot-db';
 
 /** What the parts of the moderation service share (docs/contracts/moderation.md). */
 
@@ -154,10 +154,13 @@ export async function oneAtATime<Answer>(
  * Whether a ban is the case's: its reason is exactly what the bot sent for it. Once the author is erased from the case,
  * the id is whichever the reason holds, and the whole is built with it before the cut, which its length moves.
  */
-export function isCaseBan({ number, authorId, reason }: ModerationCase, banReason: string | null): boolean {
+export function isCaseBan(
+  { number, authorId, authorErased, reason }: ModerationCase,
+  banReason: string | null,
+): boolean {
   if (banReason === null) return false;
-  const author = authorId ?? new RegExp(`^#${number} (\\d{1,20}) `).exec(banReason)?.[1];
-  return author !== undefined && banReason === auditReason(`#${number} ${author} ${reason}`);
+  const author = authorErased ? new RegExp(`^#${number} (\\d{1,20}) `).exec(banReason)?.[1] : authorId;
+  return typeof author === 'string' && banReason === auditReason(`#${number} ${author} ${reason}`);
 }
 
 /** Rejects at the abort, whatever the work does: the library waits out a rate limit before it looks at a signal. */
@@ -246,7 +249,10 @@ export const expiryAudit = (reason: string, outcome: CaseAudit['outcome'] = 'suc
  * Closes a ban or mute that Discord no longer shows: lifted when an undo was asked for, naming who asked, expired when
  * its end passed, and otherwise lifted by hand if it was confirmed, else not found. Never a pending one.
  */
-export async function closeGone(context: Context, theCase: ModerationCase): Promise<void> {
+export async function closeGone(context: Context, asRead: ModerationCase): Promise<void> {
+  // Read again now that Discord was: an unban made meanwhile stored who asked before it removed anything.
+  const theCase = await findCase(context.pool, asRead.guildId, asRead.number);
+  if (!theCase || theCase.closedAt) return;
   const at = await context.clock();
   const { undoBy, undoReason, endsAt, kind, state } = theCase;
   if (undoBy !== null) {

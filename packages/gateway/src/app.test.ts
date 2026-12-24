@@ -1,7 +1,18 @@
-import type { MirrorStore } from '@empirecommunity/bot-contracts';
+import { type MirrorStore, NO_MEMBER_DATA, type RecordedEvent } from '@empirecommunity/bot-contracts';
 import { exitCodeFor, Secret } from '@empirecommunity/bot-core';
 import { createTranslator } from '@empirecommunity/bot-i18n';
-import { Client, type ClientOptions, Events, GatewayIntentBits, RESTEvents, Routes, Status } from 'discord.js';
+import {
+  ChannelType,
+  Client,
+  type ClientOptions,
+  Events,
+  GatewayIntentBits,
+  Message,
+  MessageManager,
+  RESTEvents,
+  Routes,
+  Status,
+} from 'discord.js';
 import { afterEach, describe, expect, it, vi } from 'vitest';
 
 import { type BotAppOptions, createBotApp } from './app.js';
@@ -30,6 +41,8 @@ function start(
     allowedGuildIds?: string[];
     reachedShards?: boolean;
     markAllStale?: () => Promise<void>;
+    modules?: BotAppOptions['modules'];
+    messageContent?: boolean;
   } = {},
 ) {
   const clients: Client[] = [];
@@ -53,7 +66,8 @@ function start(
     return client;
   };
   const app = createBotApp({
-    modules: [{ manifest: labManifest, bot: labBot() }],
+    modules: options.modules ?? [{ manifest: labManifest, bot: labBot() }],
+    ...(options.messageContent !== undefined && { messageContent: options.messageContent }),
     translator: createTranslator(labCatalogs()),
     ports,
     services: openServices(),
@@ -89,6 +103,84 @@ const cacheGuild = (client: Client, id: string) => {
 };
 
 afterEach(() => vi.useRealTimers());
+
+const recording = () => {
+  const events: RecordedEvent[] = [];
+  const module: BotAppOptions['modules'][number] = {
+    manifest: { id: 'log', intents: ['GuildMessages', 'MessageContent'], data: NO_MEMBER_DATA },
+    bot: {
+      moduleId: 'log',
+      messages: { stage: 'record', record: async (batch) => void events.push(...batch) },
+    },
+  };
+  return { events, modules: [module] };
+};
+
+describe('message events', () => {
+  const { Guilds, GuildMembers, GuildMessages, MessageContent } = GatewayIntentBits;
+
+  it.each([
+    [undefined, [Guilds, GuildMembers, GuildMessages]],
+    [true, [Guilds, GuildMembers, GuildMessages, MessageContent]],
+  ])('asks for message content only when the host does (%s), and keeps no message', async (messageContent, intents) => {
+    const test = start({ modules: recording().modules, ...(messageContent && { messageContent }) });
+
+    await test.app.start();
+
+    expect(test.given[0]?.intents).toEqual(intents);
+    // The factory's type names each manager apart: asked here as the library asks it.
+    const makeCache = present(test.given[0]?.makeCache) as unknown as (...of: unknown[]) => Map<string, unknown>;
+    const cache = makeCache(MessageManager, Message, MessageManager);
+    cache.set('1', {});
+    expect(cache.size).toBe(0);
+    await test.app.stop();
+  });
+
+  it('takes no text for read when no installed module asked for the intent, whatever the key says', async () => {
+    const log = recording();
+    const [installed] = log.modules;
+    const manifest = { ...present(installed).manifest, intents: ['GuildMessages'] as const };
+    const test = start({ modules: [{ ...present(installed), manifest }], messageContent: true });
+    await test.app.start();
+    const held = { isDMBased: () => false, isThread: () => false, parentId: null };
+    test.current().channels.cache.set(CHANNEL, held as never);
+    const d = { guild_id: ALLOWED, channel_id: CHANNEL, id: '1', type: 0, author: { id: '2' }, content: '' };
+
+    const packet = { t: 'MESSAGE_CREATE', d: { ...d, timestamp: '2026-01-01T00:00:00Z', attachments: [] } };
+    test.current().emit(Events.Raw, packet, 0);
+    await test.app.stop();
+
+    expect(log.events).toEqual([]);
+  });
+
+  it('places a message by the channels the library holds, and reads it from the payload', async () => {
+    const log = recording();
+    const test = start({ modules: log.modules, messageContent: true });
+    await test.app.start();
+    const channel = (id: string, parentId: string, type?: ChannelType, parent?: object) => {
+      const thread = type !== undefined;
+      const held = { isDMBased: () => false, isThread: () => thread, parentId, type, parent };
+      test.current().channels.cache.set(id, held as never);
+    };
+    const category = '100000000000000004';
+    channel(CHANNEL, category);
+    channel('11', CHANNEL, ChannelType.PublicThread, { id: CHANNEL, parentId: category });
+    channel('12', CHANNEL, ChannelType.PrivateThread, { id: CHANNEL, parentId: category });
+    channel('13', '99', ChannelType.PublicThread);
+
+    for (const [id, channelId] of [['1', CHANNEL], ['2', '11'], ['3', '12'], ['4', '13'], ['5', '14']]) {
+      const d = { guild_id: ALLOWED, channel_id: channelId, id, type: 0, author: { id: '2' }, content: 'x' };
+      const packet = { t: 'MESSAGE_CREATE', d: { ...d, timestamp: '2026-01-01T00:00:00Z', attachments: [] } };
+      test.current().emit(Events.Raw, packet, 0);
+    }
+    await test.app.stop();
+
+    expect(log.events).toMatchObject([
+      { messageId: '1', threadParentId: null, categoryId: category, content: 'x' },
+      { messageId: '2', threadParentId: CHANNEL, categoryId: category },
+    ]);
+  });
+});
 
 describe('gateway lifecycle', () => {
   it('asks only for the intents of the manifests, allows no mention and takes no partials', async () => {

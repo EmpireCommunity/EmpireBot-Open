@@ -7,11 +7,19 @@ import {
 } from '@empirecommunity/bot-core';
 import { migrate } from '@empirecommunity/bot-core/queues';
 import { sampleMigrations, sharedMigrations } from '@empirecommunity/bot-db';
+import { automodDataManifest } from '@empirecommunity/bot-modules/automod';
+import { messageLogDataManifest } from '@empirecommunity/bot-modules/message-log';
 import { moderationManifest } from '@empirecommunity/bot-modules/moderation';
 import { sampleDataManifest } from '@empirecommunity/bot-modules/sample';
 
 // Installed modules: an explicit list, the same as in apps/bot. Manifests only (docs/contracts/packages.md).
-const manifests = [coreManifest, sampleDataManifest, moderationManifest];
+const manifests = [
+  coreManifest,
+  sampleDataManifest,
+  moderationManifest,
+  messageLogDataManifest,
+  automodDataManifest,
+];
 
 await runProcess('migrate', async () => {
   const config = loadMigrateConfig();
@@ -24,6 +32,7 @@ await runProcess('migrate', async () => {
     memberGraceDays: config.memberGraceDays,
     caseRetentionDays: config.caseRetentionDays,
     caseLinkDays: config.caseLinkDays,
+    messageLogRetentionDays: config.messageLogRetentionDays,
     logger,
   });
 });

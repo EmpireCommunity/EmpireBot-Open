@@ -22,7 +22,7 @@ defineModule({
   actions: [...],                 // action types it handles (jobs.md)
   queues: [{ name: 'moderation.expire', options }],   // pg-boss queues, created by migrate (jobs.md)
   events: { emits: [...], handles: [...] },
-  data: { fields: [...], export, erase, purge, eraseGuild },   // mandatory; erase also gets the deletion time (data.md)
+  data: { fields: [...], export, erase, purge, eraseGuild, expire? },   // mandatory; erase also gets the deletion time (data.md)
 })
 ```
 
@@ -197,6 +197,8 @@ refusal is ephemeral. An interaction without a server is refused.
 A bot part may handle message events ([messages.md](messages.md#path-of-a-message-event)), declaring one **stage**:
 `guard` (may remove the message), `record` or `consume` (not run when the guard acted). Stages run in that order, so no
 module imports or names another. A handler gets only the fields its stage may read, and runs only where its module is on.
+At most one installed module is `guard` and one `record`; a second one, or a message handler without `GuildMessages`,
+stops the boot.
 
 ## Turning a module off
 

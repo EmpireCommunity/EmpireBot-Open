@@ -25,7 +25,7 @@ import {
 
 import { errorSummary, type Logger } from '../logger.js';
 import type { Secret } from '../secret.js';
-import { type ExportFile, exportFiles } from './export-files.js';
+import { type ExportFile, exportFiles, type ModuleExport } from './export-files.js';
 import { instantOf } from './tombstones.js';
 
 /**
@@ -34,11 +34,14 @@ import { instantOf } from './tombstones.js';
  */
 
 export type ExportOutcome =
-  | { readonly ok: true; readonly requestId: string; readonly files: readonly ExportFile[] }
+  | { readonly ok: true; readonly requestId: string; readonly files: AsyncIterable<ExportFile> }
   | { readonly ok: false; readonly retryAfterSeconds: number };
 
 export interface DataService {
-  /** Once per hour and member. The caller says afterwards whether the files reached them. */
+  /**
+   * Once per hour and member. The files are made as they are asked for; the caller says afterwards whether they reached
+   * the member.
+   */
   export(person: Person, maxFileBytes: number): Promise<ExportOutcome>;
   exportDelivered(requestId: string, delivered: boolean): Promise<void>;
   /** Records the request and answers its id; nothing is deleted before it is confirmed. */
@@ -52,8 +55,16 @@ export interface DataService {
   runErase(requestId: string): Promise<void>;
   /** Queues again every confirmed request that has not run. */
   resumeErases(): Promise<void>;
-  /** The daily job. Every part runs whatever the others do; throws at the end when one failed. */
-  purge(): Promise<void>;
+  /**
+   * The daily job. Every part runs whatever the others do; throws at the end when one failed. `signal` stops it
+   * between two batches, and it then throws.
+   */
+  purge(signal?: AbortSignal): Promise<void>;
+  /**
+   * What is past its age and nothing else: no departed member or server, whom a restored database may wrongly hold as
+   * gone. Throws at the end when a part failed.
+   */
+  expire(): Promise<void>;
   tombstones(): Promise<Tombstone[]>;
   /** Runs the erase of each entry the database does not hold, on a restored database. */
   applyTombstones(tombstones: readonly Tombstone[]): Promise<void>;
@@ -114,33 +125,62 @@ async function erasePerson(
   });
 }
 
-async function exportPerson(runner: Runner, person: Person, maxFileBytes: number): Promise<ExportOutcome> {
+// Each module is asked when the files get to it.
+async function* exportedModules(runner: Runner, person: Person): AsyncGenerator<ModuleExport> {
+  for (const { moduleId, data } of [runner.core, ...runner.modules]) {
+    const found = data.export(runner.context, person);
+    yield { moduleId, sections: Symbol.asyncIterator in found ? found : await found };
+  }
+}
+
+async function* exportedFiles(
+  runner: Runner,
+  person: Person,
+  requestId: string,
+  maxFileBytes: number,
+): AsyncGenerator<ExportFile> {
   const { pool, logger } = runner.options;
-  const requestId = randomBytes(16).toString('base64url');
-  const wait = await openExportRequest(pool, person, requestId);
-  if (wait !== null) return { ok: false, retryAfterSeconds: wait };
+  let files = 0;
+  let bytes = 0;
   try {
-    const exported = [];
-    for (const { moduleId, data } of [runner.core, ...runner.modules]) {
-      exported.push({ moduleId, sections: await data.export(runner.context, person) });
+    for await (const file of exportFiles(person, exportedModules(runner, person), runner.now(), maxFileBytes)) {
+      files += 1;
+      bytes += Buffer.byteLength(file.content);
+      yield file;
     }
-    const files = exportFiles(person, exported, runner.now(), maxFileBytes);
-    const bytes = files.reduce((total, { content }) => total + Buffer.byteLength(content), 0);
-    logger.info('data.exported', { requestId, files: files.length, bytes });
-    return { ok: true, requestId, files };
   } catch (error) {
     await closeExportRequest(pool, requestId, false);
     throw error;
   }
+  logger.info('data.exported', { requestId, files, bytes });
 }
 
-async function purgeModules(runner: Runner, at: Date, failed: (part: string, error: unknown) => void) {
-  const { pool } = runner.options;
+async function exportPerson(runner: Runner, person: Person, maxFileBytes: number): Promise<ExportOutcome> {
+  const requestId = randomBytes(16).toString('base64url');
+  const wait = await openExportRequest(runner.options.pool, person, requestId);
+  if (wait !== null) return { ok: false, retryAfterSeconds: wait };
+  return { ok: true, requestId, files: exportedFiles(runner, person, requestId, maxFileBytes) };
+}
+
+type Hook = ModuleData['purge'];
+
+// A hook removes what one transaction can, and is run again, each run committed, until one removes none: a backlog
+// keeps its progress whatever stops it.
+async function inBatches(runner: Runner, hook: Hook, at: Date, signal?: AbortSignal): Promise<void> {
+  let deleted: number;
+  do {
+    signal?.throwIfAborted();
+    ({ deleted } = await transaction(runner.options.pool, (tx) => hook(runner.context, at, tx)));
+  } while (deleted > 0);
+}
+
+async function purgeModules(runner: Runner, at: Date, failed: (part: string, error: unknown) => void, signal?: AbortSignal) {
   let complete = true;
   for (const { moduleId, data } of runner.modules) {
     try {
-      await transaction(pool, (tx) => data.purge(runner.context, at, tx));
+      await inBatches(runner, data.purge, at, signal);
     } catch (error) {
+      signal?.throwIfAborted();
       complete = false;
       failed(moduleId, error);
     }
@@ -148,14 +188,46 @@ async function purgeModules(runner: Runner, at: Date, failed: (part: string, err
   // The core removes the members the others find their rows by: not before every module has run.
   if (!complete) return;
   try {
-    // The core takes a batch of members at a time, each committed, until one finds none: a backlog keeps its progress.
-    let deleted: number;
-    do {
-      ({ deleted } = await transaction(pool, (tx) => runner.core.data.purge(runner.context, at, tx)));
-    } while (deleted > 0);
+    await inBatches(runner, runner.core.data.purge, at, signal);
   } catch (error) {
+    signal?.throwIfAborted();
     failed('core', error);
   }
+}
+
+// Every part runs; what failed is logged as it does, and the first failure is thrown at the end.
+function failures(logger: Logger) {
+  let failure: unknown;
+  return {
+    failed(part: string, error: unknown, guildId?: string) {
+      failure ??= error;
+      logger.error('data.purge_failed', { part, ...(guildId && { guildId }), ...errorSummary(error) });
+    },
+    throwFirst() {
+      if (failure !== undefined) throw failure;
+    },
+  };
+}
+
+async function expireAll(runner: Runner): Promise<void> {
+  const { pool, logger, tombstoneDays } = runner.options;
+  const at = runner.options.now ? runner.options.now() : await databaseNow(pool);
+  const { failed, throwFirst } = failures(logger);
+  for (const { moduleId, data } of [...runner.modules, runner.core]) {
+    const { expire } = data;
+    if (!expire) continue;
+    try {
+      await inBatches(runner, expire, at);
+    } catch (error) {
+      failed(moduleId, error);
+    }
+  }
+  try {
+    await transaction(pool, (tx) => purgeByAge(tx, at, tombstoneDays));
+  } catch (error) {
+    failed('retention', error);
+  }
+  throwFirst();
 }
 
 // One transaction for a whole server, with its row locked: everything of it goes, or nothing does.
@@ -167,29 +239,26 @@ async function purgeServer(runner: Runner, guildId: string, at: Date): Promise<b
   });
 }
 
-async function purgeAll(runner: Runner): Promise<void> {
+async function purgeAll(runner: Runner, signal?: AbortSignal): Promise<void> {
   const { pool, logger, tombstoneDays } = runner.options;
   // The database's clock dates what is purged here, so it decides what is old, unless a test injects one.
   const at = runner.options.now ? runner.options.now() : await databaseNow(pool);
-  let failure: unknown;
-  const failed = (part: string, error: unknown, guildId?: string) => {
-    failure ??= error;
-    logger.error('data.purge_failed', { part, ...(guildId && { guildId }), ...errorSummary(error) });
-  };
-  await purgeModules(runner, at, failed);
+  const { failed, throwFirst } = failures(logger);
+  await purgeModules(runner, at, failed, signal);
   try {
     await transaction(pool, (tx) => purgeByAge(tx, at, tombstoneDays));
   } catch (error) {
     failed('retention', error);
   }
   for (const guildId of await loadDueServers(pool, at)) {
+    signal?.throwIfAborted();
     try {
       if (await purgeServer(runner, guildId, at)) logger.info('data.server_purged', { guildId });
     } catch (error) {
       failed('server', error, guildId);
     }
   }
-  if (failure !== undefined) throw failure;
+  throwFirst();
 }
 
 export function createDataService(options: DataServiceOptions): DataService {
@@ -228,11 +297,12 @@ export function createDataService(options: DataServiceOptions): DataService {
       logger.info('data.erased', { requestId });
     },
     resumeErases,
-    async purge() {
+    async purge(signal) {
       // First, so that a failing purge never leaves a confirmed deletion waiting.
       await resumeErases();
-      await purgeAll(runner);
+      await purgeAll(runner, signal);
     },
+    expire: () => expireAll(runner),
     tombstones: () => loadTombstones(pool),
     async applyTombstones(tombstones) {
       let applied = 0;

@@ -3,6 +3,7 @@ import {
   type ConnectionSettings,
   createPool,
   DatabaseRejectedError,
+  loudLogSettings,
   ElevatedRoleError,
   type Pool,
   waitForDatabase,
@@ -37,6 +38,8 @@ export async function openApplicationDatabase(
   try {
     await waitForDatabase(pool, { onRetry: (code) => logger.warn('database.waiting', { code }) });
     await assertApplicationRole(pool);
+    const settings = await loudLogSettings(pool);
+    if (settings.length > 0) logger.warn('database.logs_rows', { settings });
     return pool;
   } catch (error) {
     await pool.end();

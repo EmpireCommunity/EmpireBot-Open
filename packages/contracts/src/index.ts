@@ -70,6 +70,15 @@ export type { ChangeNotice, LostCommand } from './alerts.js';
 export { INTENT_NAMES } from './intents.js';
 export type { IntentName } from './intents.js';
 export type {
+  ConsumedMessage,
+  GuardedMessage,
+  MessageAction,
+  MessageHandler,
+  MessageLocation,
+  RecordedEvent,
+  Removal,
+} from './messages.js';
+export type {
   MirrorChannel,
   MirrorGuild,
   MirrorGuildDetails,

@@ -1,4 +1,5 @@
 import type { InteractionContext, MemberActor } from './authorization.js';
+import type { MessageHandler } from './messages.js';
 import type { Gender } from './records.js';
 
 /**
@@ -75,8 +76,8 @@ export interface ReplyFile {
 export interface ReplySpec extends MessageSpec {
   /** Visible to the channel, in the language of the server. Ephemeral when absent. */
   readonly public?: boolean;
-  /** Only in an ephemeral reply. */
-  readonly files?: readonly ReplyFile[];
+  /** Only in an ephemeral reply. Each is sent before the next is asked for. */
+  readonly files?: readonly ReplyFile[] | AsyncIterable<ReplyFile>;
 }
 
 export interface ModalSpec {
@@ -152,4 +153,6 @@ export interface BotPart {
   /** Buttons and select menus. */
   readonly components?: Readonly<Record<string, ComponentHandler>>;
   readonly modals?: Readonly<Record<string, ModalHandler>>;
+  /** The manifest then declares the `GuildMessages` intent. */
+  readonly messages?: MessageHandler;
 }

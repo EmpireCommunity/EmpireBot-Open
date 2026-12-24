@@ -50,6 +50,8 @@ export interface BotConfig extends CommonConfig, StaffSecurity {
   readonly pseudonymKey: Secret;
   /** How long a deletion tombstone is kept: longer than the oldest backup that can be restored. */
   readonly tombstoneDays: number;
+  /** Ask Discord for the privileged intent MessageContent (docs/contracts/messages.md). */
+  readonly messageContent: boolean;
   /** Servers the bot serves; empty means every server (docs/contracts/module.md, "Interaction pipeline"). */
   readonly allowedGuildIds: readonly string[];
   /** Where people verify two-factor; a refusal that asks for it says the address when there is one. */
@@ -70,6 +72,8 @@ export interface MigrateConfig extends CommonConfig {
   /** Days a moderation case is kept after closing, and after its member erased their data or left. */
   readonly caseRetentionDays: number;
   readonly caseLinkDays: number;
+  /** Days a stored message is kept, from when it was posted. */
+  readonly messageLogRetentionDays: number;
 }
 
 // The table "Secrets per process" of docs/contracts/runtime.md. The database password is every process's own.
@@ -177,6 +181,16 @@ function readDays(env: Environment, key: string, fallback: number) {
   return { days, problems };
 }
 
+// Read by migrate alone: it writes it to the database, where bot reads it. At most 30 days, whatever the host.
+function readMessageLogDays(env: Environment) {
+  const key = 'MESSAGE_LOG_RETENTION_DAYS';
+  const value = isSet(env, key) ? (env[key] ?? '') : '7';
+  const days = /^[0-9]{1,2}$/.test(value) ? Number(value) : 0;
+  const problems: ConfigProblem[] =
+    days >= 1 && days <= 30 ? [] : [{ key, reason: 'must be a number of days from 1 to 30' }];
+  return { days, problems };
+}
+
 // Only migrate reads them: it writes them to the database, where bot can only read them.
 function readCaseDays(env: Environment, processName: ProcessName) {
   const of = (key: string) =>
@@ -223,6 +237,15 @@ function readPunishmentLimit(env: Environment) {
   return { limit, problems };
 }
 
+// Off unless the host says so: the intent is privileged, and with the portal off the gateway refuses the connection.
+function readMessageContent(env: Environment) {
+  const key = 'MESSAGE_CONTENT_INTENT';
+  const value = isSet(env, key) ? (env[key] ?? '') : 'false';
+  const problems: ConfigProblem[] =
+    value === 'true' || value === 'false' ? [] : [{ key, reason: 'must be true or false' }];
+  return { on: value === 'true', problems };
+}
+
 // Absent means production and required: a development setting that reaches a server by mistake stops the start.
 function readStaffSecurity(env: Environment, filesOnly: boolean) {
   const value = (key: string, fallback: string) => (isSet(env, key) ? (env[key] ?? '') : fallback);
@@ -259,8 +282,10 @@ function load(processName: ProcessName, env: Environment) {
     processName === 'bot' ? readPunishmentLimit(env) : { limit: { punishments: 10, windowMinutes: 10 }, problems: [] };
   const grace = processName === 'migrate' ? readGraceDays(env) : { days: DEFAULT_GRACE_DAYS, problems: [] };
   const cases = readCaseDays(env, processName);
+  const messages = processName === 'migrate' ? readMessageLogDays(env) : { days: 7, problems: [] };
   const tombstones =
     processName === 'bot' ? readTombstoneDays(env) : { days: DEFAULT_TOMBSTONE_DAYS, problems: [] };
+  const content = processName === 'bot' ? readMessageContent(env) : { on: false, problems: [] };
   const staff =
     processName === 'migrate'
       ? { security: { appProfile: 'production', requireStaffTwoFactor: true } as const, problems: [] }
@@ -276,9 +301,11 @@ function load(processName: ProcessName, env: Environment) {
     allowed.problems,
     grace.problems,
     cases.problems,
+    messages.problems,
     alerts.problems,
     punishments.problems,
     tombstones.problems,
+    content.problems,
     staff.problems,
     address.problems,
     web?.problems ?? [],
@@ -308,9 +335,11 @@ function load(processName: ProcessName, env: Environment) {
     memberGraceDays: grace.days,
     caseRetentionDays: cases.retention,
     caseLinkDays: cases.link,
+    messageLogRetentionDays: messages.days,
     alerts: alerts.volume,
     punishments: punishments.limit,
     tombstoneDays: tombstones.days,
+    messageContent: content.on,
     publicUrl: address.url,
     listener: web?.listener,
   };
@@ -322,7 +351,9 @@ function load(processName: ProcessName, env: Environment) {
 export function loadBotConfig(env: Environment = process.env): BotConfig {
   const loaded = load('bot', env);
   const { common, settings, secret, security, allowedGuildIds, alerts, punishments, tombstoneDays, publicUrl } = loaded;
+  const { messageContent } = loaded;
   return {
+    messageContent,
     ...(publicUrl !== undefined && { publicUrl }),
     ...common,
     ...security,
@@ -352,6 +383,7 @@ export function loadWebConfig(env: Environment = process.env): WebConfig {
 }
 
 export function loadMigrateConfig(env: Environment = process.env): MigrateConfig {
-  const { common, memberGraceDays, caseRetentionDays, caseLinkDays } = load('migrate', env);
-  return { ...common, memberGraceDays, caseRetentionDays, caseLinkDays };
+  const loaded = load('migrate', env);
+  const { common, memberGraceDays, caseRetentionDays, caseLinkDays, messageLogRetentionDays } = loaded;
+  return { ...common, memberGraceDays, caseRetentionDays, caseLinkDays, messageLogRetentionDays };
 }

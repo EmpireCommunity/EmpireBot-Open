@@ -27,6 +27,23 @@ const FORBIDDEN_MEMBERSHIPS = [
 ];
 
 /** bot and web refuse to run with a role that is superuser, has role attributes or one of the memberships above. */
+// docs/contracts/runtime.md, "Database logs".
+const QUIET_LOG: Readonly<Record<string, string>> = {
+  log_error_verbosity: 'terse',
+  log_min_error_statement: 'panic',
+  log_parameter_max_length: '0',
+  log_parameter_max_length_on_error: '0',
+};
+
+/** The settings by which the database would write the rows of a failed statement into its log. */
+export async function loudLogSettings(db: Pick<Pool, 'query'>): Promise<string[]> {
+  const { rows } = await db.query<{ name: string; value: string }>(
+    'SELECT name, current_setting(name) AS value FROM unnest($1::text[]) AS name',
+    [Object.keys(QUIET_LOG)],
+  );
+  return rows.filter(({ name, value }) => QUIET_LOG[name] !== value).map(({ name }) => name);
+}
+
 export async function assertApplicationRole(pool: Pick<Pool, 'query'>): Promise<void> {
   const { rows } = await pool.query<{ elevated: boolean }>(
     `SELECT me.rolsuper OR me.rolcreatedb OR me.rolcreaterole OR me.rolreplication OR me.rolbypassrls

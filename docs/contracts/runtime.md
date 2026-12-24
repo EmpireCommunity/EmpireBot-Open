@@ -51,7 +51,7 @@ Sections changed for the module system are **proposed** until the maintainers ap
 The database logs **no error detail, statement value or parameter**: `log_error_verbosity=terse`,
 `log_min_error_statement=panic`, `log_parameter_max_length=0`, `log_parameter_max_length_on_error=0`. The Compose file
 sets them, and a host with its own PostgreSQL sets the same: an error quoting a row would put text in a log that no erase
-reaches.
+reaches. `bot` and `web` warn at start, naming each one that differs.
 
 ## Secrets per process
 

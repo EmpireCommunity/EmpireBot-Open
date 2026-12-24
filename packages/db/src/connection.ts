@@ -43,6 +43,8 @@ export function createPool(
     password: settings.password,
     max: settings.maxConnections,
     connectionTimeoutMillis: CONNECT_TIMEOUT_MS,
+    // The limits of a statement act in the database: a peer that vanished is noticed by TCP alone.
+    keepAlive: true,
     // Named explicitly so that pg does not fall back to PG* environment variables: only the config module reads the
     // environment (docs/contracts/runtime.md).
     application_name: settings.applicationName,
