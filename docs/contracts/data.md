@@ -75,6 +75,17 @@ Rules: [messages.md](messages.md#message-log). `bot` alone has rights on the two
 - **Members are told:** the replies of `/bot data` link the server's privacy policy address
   ([messages.md](messages.md#harmful-content-and-members-under-age)).
 
+## Tables of joining and roles
+
+Rules: [joining-roles.md](joining-roles.md#stored-data).
+
+| Table | Personal data: purpose, retention, on erase |
+|---|---|
+| `member.pending` (new column; empty means unknown) | to see screening end; as the member row; deleted |
+| `temporary_role` | server, member, role, who gave it, end: to remove the role on time; until 1 day after it is closed; **kept while open**, so that erasing does not make a role permanent; the giver is removed |
+
+The member's temporary roles (role, end; no staff id) are part of "my data". A removed server loses all of it.
+
 ## Data hooks
 
 ```ts

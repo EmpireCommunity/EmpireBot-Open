@@ -249,6 +249,9 @@ policy address.
 | `/automod settings` | per rule: level or channel, action, mute or ban time; exempt roles and exempt channels (25 each). Lists the roles exempt as staff. Shows what is missing: the moderation module, the intent, a permission, hidden channels |
 | `/message-log settings` | privacy policy address, notice channel, ignored channels (25). Shows the retention and the intent |
 
+`automod` declares its exempt roles in [`settings.powerRoles`](module.md#settings-and-switches): a role that members get
+by themselves cannot be exempt, or anyone could turn automod off for themselves.
+
 Settings hold channel and role ids and that address, never member ids. Choosing an action that mutes or bans also needs
 the actor to hold `moderation.mute` or `moderation.ban`: nobody sets up a punishment they may not give. The bot reads
 settings and switches from a cache at most 30 s old.

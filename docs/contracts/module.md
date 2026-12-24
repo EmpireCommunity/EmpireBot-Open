@@ -16,7 +16,7 @@ defineModule({
   id: 'moderation',               // kebab-case, unique; downstream ids start with "x-"
   intents: [...],                 // gateway intents it needs
   botPermissions: [...],          // permissions its features need, for the install link and diagnostics
-  settings: { version: 1, schema, defaults, upgrade, capability: 'moderation.configure', announce: ['logChannelId'] },
+  settings: { version: 1, schema, defaults, upgrade, capability: 'moderation.configure', announce: ['logChannelId'], powerRoles: [] },
   capabilities: [{ key: 'moderation.ban', sensitive: true }, { key: 'moderation.configure', sensitive: false }],
   commands: [{ key: 'moderation.ban', capability: 'moderation.ban', cooldownSeconds: 3, defer: 'ephemeral' }],
   actions: [...],                 // action types it handles (jobs.md)
@@ -65,6 +65,10 @@ arrive with their first producer ([jobs.md](jobs.md)).
 - `settings.capability` is mandatory and is one of the module's own capabilities: it reads and writes the settings, in
   Discord and in the panel. It is `sensitive` when the settings decide who is punished or receives a role. The core's
   settings (server language) use `core.modules.manage`.
+- `settings.powerRoles` (optional) lists the keys whose roles get **power or exemption** from them (`automod`: exempt
+  roles). [Role contents](permissions.md#role-contents) reads them for every installed module, on or off, and saving them
+  takes the server's permission revision lock ([permissions.md](permissions.md#changing-grants-and-command-rules)). A
+  module that reads roles without declaring them does not pass review.
 - `settings.schema` is an object schema. `settings.announce` (optional) lists top-level keys of it
   ([change alerts](jobs.md#change-alerts)); a change anywhere inside a listed key counts. A name the schema does not
   have, or a repeated one, fails the boot, as does a `capability` the module does not declare.
@@ -198,7 +202,13 @@ module imports or names another. A handler gets only the fields its stage may re
 
 Commands answer with the notice, events and jobs stop, data stays until deleted. "My data" hooks and retention purge
 **keep running** for every installed module, enabled or not. The recovery, expiry of temporary bans, reconciliation
-and purge of [moderation](moderation.md) also run where it is off.
+and purge of [moderation](moderation.md) also run where it is off, and so does the expiry of temporary roles
+([joining-roles.md](joining-roles.md#temporary-roles)).
+
+## Member events
+
+A bot part may handle member join, update and leave; they arrive with `GuildMembers` and run where its module is on. An
+event is a hint: what matters is decided by the member read from the mirror or from Discord.
 
 ## Sample module
 
