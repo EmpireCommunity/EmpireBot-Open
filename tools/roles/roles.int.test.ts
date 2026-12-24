@@ -514,7 +514,10 @@ describe('the role service', () => {
       configuration,
       logger,
       now: () => time,
+      pending: async () => false,
+      botMayGive: async () => true,
       port: {
+        timedOutUntil: async () => null,
         addRole: async (person, roleId, { reason, signal }) => {
           added.push([person.userId, roleId, reason]);
           return result(signal);
@@ -556,14 +559,15 @@ describe('the role service', () => {
     ]);
   });
 
-  it.each<[string, (signal: AbortSignal) => Promise<CallResult>]>([
-    ['is refused', async () => 'refused'],
-    ['throws', () => Promise.reject(new Error('down'))],
-    ['never answers', (signal) => new Promise((resolve) => signal.addEventListener('abort', () => resolve('unknown')))],
-  ])('says the role was not given when the call %s', async (_, call) => {
+  it.each<[string, string, (signal: AbortSignal) => Promise<CallResult>]>([
+    // After a refused call none is made for a while: whoever joins waits.
+    ['is refused', 'permissions_unavailable', async () => 'refused'],
+    ['throws', 'role_not_given', () => Promise.reject(new Error('down'))],
+    ['never answers', 'role_not_given', (signal) => new Promise((done) => signal.addEventListener('abort', () => done('unknown')))],
+  ])('does not give the role when the call %s (%s)', async (_, reason, call) => {
     result = call;
 
-    expect(await join(service({ callLimitMs: 20 }))).toEqual(refusal('role_not_given'));
+    expect(await join(service({ callLimitMs: 20 }))).toEqual(refusal(reason));
   });
 
   it('tells staff once that a configured role became unsafe, and tries again until it arrives', async () => {

@@ -11,6 +11,9 @@ Discord gateway, interaction router and command deploy.
   which hold no rule and no SQL: they call the `services` given to `createBotApp`.
 - Change alerts: the host's `alerts` service is asked to deliver while connected and told what a removal left without an
   allowed role or channel; `sendAlert` posts one message that mentions nobody.
+- `BotApp.postMessage`: posts one message of a module in the server's language, mentioning nobody, and answers its id.
+- `BotApp.roles` (`RolePort`): the channels the bot can view with their overwrites, the end of a member's timeout, and
+  adding and removing one role.
 - A blocked member gets no reply and a module that is off refuses; only the core's member data commands
   pass both. A module is off in a server until staff switch it on.
 - `BotApp.moderation`: what the moderation service asks of Discord (ban, kick, timeout, their reads and the direct

@@ -6,6 +6,7 @@ import {
   type Authorizer,
   createAlertService,
   createBlockService,
+  type ConfigurationService,
   createConfigurationService,
   createCooldownService,
   createDataService,
@@ -35,6 +36,7 @@ export function composeBot(options: {
   readonly services: CoreServices;
   readonly alerts: AlertService;
   readonly data: DataService;
+  readonly configuration: ConfigurationService;
 } {
   const { pool, manifests, logger } = options;
   const { authorize } = options.authorizer;
@@ -49,6 +51,7 @@ export function composeBot(options: {
   return {
     alerts,
     data,
+    configuration,
     ports: {
       authorize,
       isBlocked: blocks.isBlocked,

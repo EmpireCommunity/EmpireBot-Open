@@ -8,8 +8,14 @@ All notable changes to this project are documented here. The format follows
 
 ### Added
 
-- **The role check**, the first part of joining and roles ([contract](docs/contracts/joining-roles.md)). The `roles`
-  module is not installed yet, so no role is given by the bot. A role that a member gets without a staff member giving
+- **Join roles and verification** ([contract](docs/contracts/joining-roles.md)). The `roles` module is installed, off
+  until a server turns it on: `/roles settings` (up to three join roles, a verification role, channel and minimum account
+  age, a raid pause), and a button or `/roles verify` for members. Join roles wait for rules screening; a role staff
+  removed is not given again. The bot's install needs **Manage Roles**, View Channel and Send Messages: see the
+  [README](README.md#join-roles-and-verification). Migration 0011 adds `member.pending`. A bot part may handle member
+  arrivals and role changes (`members`), a component handler is told the message it is on (`messageId`), `RolePort`
+  reads a member's timeout, and `MirrorStore` member writes report new memberships.
+- **The role check**, the first part of joining and roles ([contract](docs/contracts/joining-roles.md)). A role that a member gets without a staff member giving
   it may carry no dangerous or unknown permission and no capability; a staff member gives or takes no role that carries
   more than they have, or opens a channel they have less of. `/bot permissions` refuses a capability to a role that
   members get by themselves, and asks for a confirmation before members who already hold a role get one with it.

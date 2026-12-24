@@ -46,6 +46,16 @@ describe('the role port', () => {
     await expect(read).rejects.toThrow('too long');
   });
 
+  it('reads when the timeout of a member ends, and none for who has none', async () => {
+    const until = '2030-01-01T00:00:00.000Z';
+    const signal = new AbortController().signal;
+
+    expect(await port(async () => ({ communication_disabled_until: until })).roles.timedOutUntil(person, signal)).toBe(until);
+    const { rest, roles } = port(async () => ({}));
+    expect(await roles.timedOutUntil(person, signal)).toBeNull();
+    expect(rest.get).toHaveBeenCalledWith(`/guilds/${GUILD}/members/${USER}`, expect.anything());
+  });
+
   it('reads the overwrites of every channel', async () => {
     const { rest, roles } = port(async () => [
       { id: '2', permission_overwrites: [{ id: GUILD, type: 0, allow: '0', deny: '1024' }] },

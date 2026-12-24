@@ -4,8 +4,9 @@ import { type REST, Routes } from 'discord.js';
 import { call } from './moderation-port.js';
 
 /**
- * One role added or removed, and the channels with their overwrites. docs.discord.com/developers/resources/guild
- * (add-guild-member-role, remove-guild-member-role, get-guild-channels), checked 2026-12-24.
+ * One role added or removed, the channels with their overwrites and a member's timeout.
+ * docs.discord.com/developers/resources/guild (add-guild-member-role, remove-guild-member-role, get-guild-channels,
+ * get-guild-member), checked 2026-12-24.
  */
 
 interface ChannelPayload {
@@ -19,7 +20,7 @@ interface ChannelPayload {
 }
 
 // The library waits out a rate limit before it looks at the signal: the answer here ends with it.
-async function until<Answer>(signal: AbortSignal, work: Promise<Answer>): Promise<Answer> {
+export async function until<Answer>(signal: AbortSignal, work: Promise<Answer>): Promise<Answer> {
   let stop: () => void = () => undefined;
   const aborted = new Promise<never>((_, reject) => {
     stop = () => reject(signal.reason as Error);
@@ -58,6 +59,10 @@ export function createRolePort(restOf: (guildId: string) => REST): RolePort {
           deny,
         })),
       }));
+    },
+    async timedOutUntil({ guildId, userId }, signal) {
+      const found = await until(signal, restOf(guildId).get(Routes.guildMember(guildId, userId), { signal }));
+      return (found as { readonly communication_disabled_until?: string | null }).communication_disabled_until ?? null;
     },
     addRole: (person, roleId, options) => change('put', person, roleId, options),
     removeRole: (person, roleId, options) => change('delete', person, roleId, options),

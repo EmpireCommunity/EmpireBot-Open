@@ -98,8 +98,10 @@ setting, such as an exemption from [automod](messages.md); for staff, only what 
   role, not `@everyone`, not managed by an integration; a mirror that is not fresh denies.
 - **Configuring** needs `roles.configure`, and for each role the actor must also pass the staff row: nobody offers a role
   they could not give, or one that opens a channel they cannot see. The screen lists the channels each role opens. An
-  entry left unchanged is not checked against who saves the rest; moving a role between uses is a new entry. Every key of
-  both modules' settings is announced to staff, a lower account age included.
+  entry left unchanged is not checked against who saves the rest; moving a role between uses is a new entry. Every key
+  staff choose of both modules' settings is announced to staff, a lower account age included; the two the bot writes (the
+  id of its button message and since when the join roles apply) are not. The `roles` settings are written only through
+  `RoleSetup`, which checks the channel and keeps those two.
 - **A panel role never restricts:** a role with a `deny` grant, a `deny` command rule or an overwrite that denies cannot
   be offered, and a member removing a role from themselves is checked again.
 - **The other direction:** `/bot permissions` and the settings that give power refuse these roles
@@ -168,12 +170,16 @@ these texts, the verification message or a panel, must hold `ViewChannel` and `S
 |---|---|
 | Role work on join | a queue per server of 1,000 (5,000 in all), one at a time per server; the library waits on rate limits |
 | A full queue | dropped and **counted**; staff are told how many got no join role, at most once in 10 minutes |
+| A role call Discord refuses | none in that server for 10 minutes; staff are told once; who waits for a join role keeps waiting |
 | Welcome and farewell | at most one message per channel every 10 s, naming up to 10 and counting the rest |
 | Clicks | one change at a time per member |
 
-Queues live in memory. A join dropped or missed for longer than 24 hours is not repaired: the member verifies, or staff
-give the role. **In a raid a join role lets in whoever joins**: screening, verification or turning the module off are
-the answer, until anti-raid exists.
+Queues live in memory. A restart loses the joins that wait, those held for the member list and the raid pause, however
+recent. A join dropped, lost so or missed for longer than 24 hours is not repaired: the member verifies, or staff give
+the role. While the server cannot be judged (the mirror is not up to date, or a check fails), its queue waits and tries
+again; a member who waits so for 10 minutes is dropped and counted. A join role that was deleted is skipped, the others
+are given, and staff are told once. **In a raid a join role lets in whoever joins**: screening, verification or turning
+the module off are the answer, until anti-raid exists.
 
 ## Stored data
 
@@ -217,6 +223,8 @@ bot asks:
   where `@everyone` has none, opens a channel that denies the staff member's own role.
 - Discord's own AutoMod has exempt roles, which this bot does not read: a role with no permission can carry that.
 - Verification protects nothing where `@everyone` already sees the channels; the screen says so.
+- The raid pause counts joins, not ends of the rules screening: in a server with screening, accounts that joined before
+  and accept the rules after the pause get the join roles.
 
 ## Changes this makes elsewhere
 

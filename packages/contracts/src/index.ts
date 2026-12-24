@@ -28,6 +28,7 @@ export type {
   ComponentHandler,
   HandlerContext,
   MessageParams,
+  MemberHandler,
   MessageLine,
   MessageSpec,
   ModalContext,
@@ -79,6 +80,7 @@ export type {
   Removal,
 } from './messages.js';
 export type {
+  MemberArrival,
   MirrorChannel,
   MirrorGuild,
   MirrorGuildDetails,
