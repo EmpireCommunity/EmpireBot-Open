@@ -11,7 +11,7 @@ import { FLOW_LIFETIME_SECONDS, startFlow } from './flow.js';
 import { pageLocale } from './language.js';
 import { createLimits } from './limits.js';
 import { renderPage, type Result, RESULTS, STYLE } from './pages.js';
-import { answerBadConnection, createRateLog, MAX_CONNECTIONS, securityHeaders, SERVER_OPTIONS } from './port.js';
+import { answerBadConnection, createCountedLog, MAX_CONNECTIONS, securityHeaders, SERVER_OPTIONS } from './port.js';
 import { createVerification } from './verification.js';
 
 /**
@@ -66,7 +66,8 @@ export function createWebApp(options: WebAppOptions): FastifyInstance {
   const translator = createTranslator(options.catalogs, (key) => logger.warn('i18n.missing', { key }));
   const manifests = [coreManifest, ...options.modules.map(({ manifest }) => manifest)];
   const limits = createLimits();
-  const limited = createRateLog(logger, clock);
+  const limited = createCountedLog(logger, 'verify.rate_limited', clock);
+  const refusedByEdge = createCountedLog(logger, 'security.access_denied', clock);
   const verification = createVerification({ ...options, manifests, sessionKey, limits, limited });
   const addressOf = createClientAddress(config.proxyTrust);
   const clientFrom = (request: FastifyRequest) =>
@@ -76,7 +77,7 @@ export function createWebApp(options: WebAppOptions): FastifyInstance {
   // With the edge check on, nothing is answered without its token, whatever was asked for.
   const denied = async (request: FastifyRequest): Promise<boolean> => {
     if (!edge || (await edge(request.headers['cf-access-jwt-assertion']))) return false;
-    logger.warn('security.access_denied');
+    refusedByEdge();
     return true;
   };
   // Callbacks still running: a sign-in ends, its token revoked, even when the browser left or the process stops.

@@ -75,18 +75,22 @@ Staff confirm that their Discord account has two-factor authentication on by sig
 confirmation counts for 30 days. It needs an https address of your own.
 
 1. In the Discord Developer Portal, under OAuth2, add the redirect `<your address>/auth/callback`, exactly, for
-   example `https://staff.example.com/auth/callback`. Save the client secret in `secrets/discord_client_secret`.
-2. Set `PUBLIC_URL` to the address, without a trailing slash, and `DISCORD_CLIENT_ID` to the application id. `bot`
+   example `https://staff.example.com/auth/callback`. Save the client secret in `secrets/discord_client_secret`, as
+   the header of `compose.yaml` says for every secret, `chmod 444` included.
+2. In a `.env` file beside `compose.yaml`, set `PUBLIC_URL` to the address, without a trailing slash, and `DISCORD_CLIENT_ID` to the application id. `bot`
    reads `PUBLIC_URL` too, to say the address to whoever has to verify.
 3. Put an HTTPS reverse proxy on the same machine in front of `127.0.0.1:8080`, then `docker compose up -d`. If your
    address has a path, the proxy keeps it. Leave query strings out of the proxy's access log: the callback address
-   carries the sign-in code.
+   carries the sign-in code. `WEB_PUBLISH` changes the published address and port. A proxy in a container cannot reach
+   `127.0.0.1` of the host: publish on an address it can reach, never one open to the internet.
 4. So that the limits count each visitor rather than the proxy, set `TRUSTED_PROXIES` to the address `web` sees the
-   proxy connect from (with a proxy on the host, the gateway of the `outbound` Docker network) and
-   `CLIENT_ADDRESS_HEADER` to the header your proxy sets, for example `X-Forwarded-For`.
+   proxy connect from (with a proxy on the host, the gateway that `docker network inspect empirebot_outbound` shows)
+   and `CLIENT_ADDRESS_HEADER` to the header your proxy sets, for example `X-Forwarded-For`. Without this, all visitors
+   share one limit and one of them can lock everybody out.
 
 With Cloudflare Access in front, `ACCESS_TEAM_DOMAIN` and `ACCESS_AUDIENCE` make `web` refuse every request without a
-valid Access token.
+valid Access token. An address reachable from the whole internet should turn this check on: the limits slow an attack
+from many addresses, they do not stop it.
 
 ### Deleted data and backups
 

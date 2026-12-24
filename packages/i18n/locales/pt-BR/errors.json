@@ -4,7 +4,7 @@
   "server_not_allowed": "Este bot não está disponível neste servidor.",
   "module_disabled": "Esse recurso está desligado neste servidor.",
   "denied": "Você não tem permissão para fazer isso.",
-  "two_factor_required": "Isso exige verificação em duas etapas: entre no painel e tente de novo.",
+  "two_factor_required": "Isso exige verificação em duas etapas: confirme seu acesso na página de verificação na web e tente de novo.",
   "two_factor_required_at": "Isso exige verificação em duas etapas: confirme em <{{url}}> e tente de novo.",
   "cooldown": "Aguarde {{seconds}} s para usar de novo.",
   "invalid_input": "Essa entrada não é válida.",

@@ -6,6 +6,8 @@ import { type AddressInfo, connect } from 'node:net';
 
 import { afterAll, beforeAll, beforeEach, describe, expect, it, vi } from 'vitest';
 
+import { installedManifests as botManifests } from '../../apps/bot/src/modules.js';
+import { installedModules as webModules } from '../../apps/web/src/modules.js';
 import { NO_MEMBER_DATA, type ModuleManifest } from '../../packages/contracts/src/index.js';
 import { createAuthorizer } from '../../packages/core/src/authorization/authorizer.js';
 import { coreManifest } from '../../packages/core/src/manifest.js';
@@ -173,6 +175,25 @@ describe('the page', () => {
     expect(portuguese.body).toContain('Entrar com o Discord');
     expect((await app.inject({ url: '/assets/verify.css' })).headers['content-type']).toContain('text/css');
     expect(calls).toEqual([]);
+  });
+
+  it('decides with the modules the bot has installed', () => {
+    expect(webModules.map(({ manifest }) => manifest)).toEqual([...botManifests]);
+  });
+
+  it('signs in whole below the path of the public address, within the same limits', async () => {
+    const app = webApp({}, `${PUBLIC_URL}/staff`);
+    const started = await start(app, '/staff');
+
+    const url = `/staff${callbackUrl(started.state)}`;
+    const response = await app.inject({ url, headers: { cookie: started.cookie } });
+
+    expect(response.statusCode).toBe(200);
+    expect(await records()).toEqual(recorded);
+    expect(calls[0]?.body.get('redirect_uri')).toBe(`${PUBLIC_URL}/staff/auth/callback`);
+    // The start and the callback were 2 of the 10.
+    for (let at = 0; at < 8; at += 1) expect((await app.inject({ url: '/staff/auth/login' })).statusCode).toBe(302);
+    expect((await app.inject({ url: '/staff/auth/login' })).statusCode).toBe(429);
   });
 
   it('is served below the path of the public address', async () => {
@@ -563,6 +584,48 @@ describe('the public port', () => {
     expect((await callbackFrom(app, '2001:db8:2::1', 30)).statusCode).toBe(200);
   });
 
+  it('bounds the time headers and a request may take, and the open connections', () => {
+    expect(webApp().server).toMatchObject({ headersTimeout: 10_000, requestTimeout: 60_000, maxConnections: 512 });
+  });
+
+  const limited = () => new Response('{}', { status: 429, headers: { 'retry-after': '30' } });
+
+  it.each([
+    ['the exchange', 'token', 503],
+    ['the revocation', 'revoke', 200],
+  ] as const)('calls Discord no more after a 429 of %s', async (_, step, first) => {
+    const app = webApp();
+    discordSays[step] = limited;
+    expect((await signIn(app)).statusCode).toBe(first);
+    calls.length = 0;
+
+    expect((await signIn(app)).statusCode).toBe(503);
+    expect(calls).toEqual([]);
+
+    now += 30_000;
+    Object.assign(discordSays, usual);
+    expect((await signIn(app)).statusCode).toBe(200);
+  });
+
+  it('asks nothing about the user once another sign-in was told to wait, and still revokes', async () => {
+    const app = webApp();
+    let release: (response: Response) => void = () => undefined;
+    discordSays.token = () => new Promise<Response>((resolve) => (release = resolve)) as unknown as Response;
+    const first = await start(app);
+    const second = await start(app);
+    // `then` sends the request: the injected one waits to be asked for.
+    const waiting = callback(app, first).then((response) => response);
+    await vi.waitFor(() => expect(paths()).toHaveLength(1), { timeout: 5000 });
+    discordSays.token = limited;
+    expect((await callback(app, second)).statusCode).toBe(503);
+
+    release(json({ access_token: ACCESS, token_type: 'Bearer', scope: 'identify' }));
+
+    expect((await waiting).statusCode).toBe(503);
+    expect(paths()).toEqual(['/oauth2/token', '/oauth2/token', '/oauth2/token/revoke']);
+    expect(await records()).toEqual([]);
+  });
+
   it('calls Discord no more after its 429, until the time it gives, but still revokes', async () => {
     const app = webApp();
     discordSays.user = () => new Response('{}', { status: 429, headers: { 'retry-after': '30' } });
@@ -599,7 +662,8 @@ describe('the edge access check', () => {
         expect(refused.headers).toMatchObject(secured);
       }
       expect((await app.inject({ url: '/', headers: { 'cf-access-jwt-assertion': token } })).statusCode).toBe(200);
-      expect(lines.join('')).toContain('security.access_denied');
+      // Five refusals, one line: the count is written at most once a minute.
+      expect(lines.filter((line) => line.includes('security.access_denied'))).toHaveLength(1);
       expect(lines.join('')).not.toContain(token);
     } finally {
       vi.unstubAllGlobals();
