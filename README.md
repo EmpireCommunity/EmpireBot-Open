@@ -15,7 +15,8 @@ warn, their undo and a member's history), which is off in a server until staff s
 with `/bot permissions`. Its commands need the bot to have Ban Members, Kick Members and Moderate Members, and a role
 above the members it acts on. Members export and delete their own data with `/bot data`. The commands that change permissions or block members ask for a recent two-factor confirmation, which
 `web` records: staff sign in with Discord on [its one page](#two-factor-verification-page). A second module gives
-[join roles and a verification button](#join-roles-and-verification), off until switched on too. It needs the Server Members Intent turned on, and its commands are registered by a
+[join roles and a verification button](#join-roles-and-verification), off until switched on too. A third posts
+[welcome and farewell messages](#welcome-and-farewell). It needs the Server Members Intent turned on, and its commands are registered by a
 separate step ([gateway](packages/gateway/README.md)). The web process serves no panel yet. The phase 0 contracts were
 approved by the maintainers on 2026-12-08. The development plan and roadmap are in [docs/plan.md](docs/plan.md).
 
@@ -107,6 +108,19 @@ channel permissions. Put the bot's role just above the roles it gives and below 
 warns when it is not. Keep the token secret, and if it leaks, reset it in the Developer Portal at once, then check the
 audit log and the roles of the server. A verification button keeps out careless automated accounts, not a script
 written to press it: rules screening and the server's verification level are the stronger gates.
+
+### Welcome and farewell
+
+Turn the `welcome` module on with `/bot modules`, grant `welcome.configure` with `/bot permissions`, and set it up with
+`/welcome settings`: a channel and a text for the welcome, and a channel and a text for the farewell. You must be able to
+view and write in a channel to choose it. The welcome may use `{member}`, `{server}` and `{count}`; the farewell
+`{username}`, `{server}` and `{count}`. The bot needs View Channel and Send Messages in those channels.
+
+Choose the channel before writing its text. Only the members being welcomed can be pinged, whatever the text says;
+display names and nicknames are never posted, and bots are neither welcomed nor named. The farewell also names who was
+kicked or banned. Joins close together share one message, at most one per channel every 10 seconds, and nobody is
+greeted twice within 10 minutes.
+What is waiting to be posted is lost on a restart, and a member who leaves while the bot is offline gets no farewell.
 
 ### Deleted data and backups
 

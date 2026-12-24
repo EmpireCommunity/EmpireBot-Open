@@ -15,7 +15,7 @@ import { ButtonStyle, ComponentType, escapeMarkdown, TextInputStyle } from 'disc
 
 /** i18n keys to what Discord receives. Nothing here can mention anyone: the sender sets the allowed mentions. */
 
-const MAX_CONTENT = 2000;
+export const MAX_CONTENT = 2000;
 const MAX_BUTTONS = 25;
 const BUTTONS_PER_ROW = 5;
 const MAX_LABEL = 80;
@@ -49,8 +49,11 @@ export function escapeParams(params: MessageParams = {}): Record<string, string 
   );
 }
 
+/** A text of data as Discord shows it, with no markdown, mention or link of its own. */
+export const escapeText = (value: string) => escape(value).replace(/[\]()]/g, '\\$&');
+
 // Never inside an escape or a character: a backslash left at the end would escape what follows it.
-function cutEscaped(text: string, max: number): string {
+export function cutEscaped(text: string, max: number): string {
   if (text.length <= max) return text;
   let kept = '';
   for (const character of text) {
@@ -72,7 +75,7 @@ function lineParams({ params, max = {} }: MessageLine): Record<string, string | 
 
 export interface Renderer {
   message(spec: MessageSpec, voice: Voice): { content: string; components: object[] };
-  modal(action: string, shortId: string, voice: Voice): object;
+  modal(action: string, shortId: string, voice: Voice, values?: Readonly<Record<string, string>>): object;
 }
 
 /** The language of a text and the gender of who it speaks to. */
@@ -161,7 +164,7 @@ export function createRenderer(
     return all;
   };
 
-  const textInput = (action: string, field: ModalFieldDeclaration, voice: Voice) => ({
+  const textInput = (action: string, field: ModalFieldDeclaration, voice: Voice, value: string | undefined) => ({
     type: ComponentType.Label,
     label: say(voice, `${moduleId}.components.${action}.fields.${field.id}`),
     component: {
@@ -171,6 +174,7 @@ export function createRenderer(
       required: field.required ?? false,
       min_length: field.minLength ?? 0,
       max_length: field.maxLength,
+      ...(value !== undefined && { value }),
     },
   });
 
@@ -182,12 +186,12 @@ export function createRenderer(
       if (content.length > MAX_CONTENT) throw new Error(`message ${spec.key} is over ${MAX_CONTENT} characters`);
       return { content, components: layout(spec, voice) };
     },
-    modal(action, shortId, voice) {
+    modal(action, shortId, voice, values = {}) {
       const declaration = declared(action, 'modal');
       return {
         custom_id: buildCustomId({ module: moduleId, action, shortId }),
         title: say(voice, `${moduleId}.components.${action}.title`),
-        components: (declaration.fields ?? []).map((field) => textInput(action, field, voice)),
+        components: (declaration.fields ?? []).map((field) => textInput(action, field, voice, values[field.id])),
       };
     },
   };

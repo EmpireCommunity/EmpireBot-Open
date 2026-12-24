@@ -112,12 +112,12 @@ async function removeChannels(client: Client, guildId: string, match: string, ch
 }
 
 const MEMBER_ROWS =
-  'jsonb_to_recordset($2::jsonb) AS m("userId" bigint, "joinedAt" timestamptz, "roleIds" bigint[], pending boolean)';
+  'jsonb_to_recordset($2::jsonb) AS m("userId" bigint, "joinedAt" timestamptz, "roleIds" bigint[], pending boolean, bot boolean)';
 
 // Read before the write, in its transaction: what is new is told once, also across a restart.
 async function arrivalsOf(client: Client, guildId: string, members: readonly MirrorMember[]): Promise<MemberArrival[]> {
   const { rows } = await client.query<Omit<MemberArrival, 'joinedAt'> & { joinedAt: Date | null }>(
-    `SELECT m."userId"::text AS "userId", m."joinedAt", m.pending,
+    `SELECT m."userId"::text AS "userId", m."joinedAt", m.pending, coalesce(m.bot, false) AS bot,
             CASE WHEN o.user_id IS NULL OR o.left_at IS NOT NULL OR (m."joinedAt" > o.joined_at) IS TRUE THEN 'joined'
                  WHEN o.pending AND NOT m.pending THEN 'screened'
                  WHEN o.pending IS NULL AND NOT m.pending THEN 'learned'
@@ -253,11 +253,13 @@ function partWrites(pool: Pool): PartWrites {
       }),
     removeMember: (guildId, userId) =>
       transaction(pool, async (client) => {
-        await client.query(
-          'UPDATE empirebot.member SET left_at = now() WHERE guild_id = $1 AND user_id = $2 AND left_at IS NULL',
+        const { rows } = await client.query<{ pending: boolean | null }>(
+          `UPDATE empirebot.member SET left_at = now() WHERE guild_id = $1 AND user_id = $2 AND left_at IS NULL
+           RETURNING pending`,
           [guildId, userId],
         );
         await client.query('DELETE FROM empirebot.member_role WHERE guild_id = $1 AND user_id = $2', [guildId, userId]);
+        return rows[0] ?? null;
       }),
     saveMemberList: (guildId, members) =>
       transaction(pool, async (client) => {

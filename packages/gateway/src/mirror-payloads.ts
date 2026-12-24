@@ -45,13 +45,14 @@ const channel = z
   });
 
 const member = z
-  .object({ user: z.object({ id }), roles: z.array(id), joined_at: time, pending: z.boolean().optional() })
+  .object({ user: z.object({ id, bot: z.boolean().optional() }), roles: z.array(id), joined_at: time, pending: z.boolean().optional() })
   .transform(
     ({ user, roles, joined_at: joinedAt, pending }): MirrorMember => ({
       userId: user.id,
       joinedAt: joinedAt ?? null,
       roleIds: roles,
       ...(pending !== undefined && { pending }),
+      ...(user.bot && { bot: true }),
     }),
   );
 
@@ -74,7 +75,15 @@ export const payloads = {
   channelBody: channel,
   member: z.object({ guild_id: id }),
   memberBody: member,
-  memberRemove: z.object({ guild_id: id, user: z.object({ id }) }),
+  // A username is at most 32 characters: docs.discord.com/developers/resources/user
+  memberRemove: z.object({
+    guild_id: id,
+    user: z.object({
+      id,
+      username: z.string().max(100).optional(),
+      bot: z.boolean().optional(),
+    }),
+  }),
   membersChunk: z.object({
     guild_id: id,
     members: z.array(member),

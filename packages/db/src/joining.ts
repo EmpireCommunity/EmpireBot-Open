@@ -50,3 +50,17 @@ export async function loadServerRoles(
   );
   return rows[0] ?? null;
 }
+
+/** What a welcome message says of the server. */
+export async function loadServerSummary(
+  pool: Pick<Pool, 'query'>,
+  guildId: string,
+): Promise<{ readonly name: string; readonly members: number } | null> {
+  const { rows } = await pool.query<{ name: string; members: number }>(
+    `SELECT g.name,
+            (SELECT count(*)::int FROM empirebot.member WHERE guild_id = g.id AND left_at IS NULL) AS members
+       FROM empirebot.guild g WHERE g.id = $1`,
+    [guildId],
+  );
+  return rows[0] ?? null;
+}

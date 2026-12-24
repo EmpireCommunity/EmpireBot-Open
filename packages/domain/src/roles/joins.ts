@@ -43,6 +43,10 @@ interface Waiting {
   readonly userId: string;
   /** Since when they could not be judged. */
   since?: number;
+  /** Their own change failed: what goes well for others says nothing of it. */
+  own?: boolean;
+  /** The join roles still to give, fixed at the first try: one that staff take off meanwhile does not come back. */
+  roleIds?: string[];
 }
 
 interface Server {
@@ -109,20 +113,23 @@ export function createJoinQueue(options: JoinQueueOptions): JoinQueue {
   }
 
   // False while nothing can be judged, such as before the mirror is up to date again.
-  async function give(guildId: string, userId: string): Promise<boolean> {
-    const settings = await settingsOf(guildId);
-    for (const roleId of settings?.joinRoleIds ?? []) {
+  async function give(guildId: string, { userId }: Waiting, roleIds: string[]): Promise<boolean> {
+    for (let [roleId] = roleIds; roleId !== undefined; [roleId] = roleIds) {
       const outcome = await roles.join({ guildId, userId }, roleId);
       if (!outcome.ok && outcome.reasonKey === 'errors.permissions_unavailable') return false;
+      roleIds.shift();
     }
     return true;
   }
 
   // Nobody behind the first can be judged either. Who has waited too long goes; for the rest, it tries again later.
-  async function wait(guildId: string, server: Server): Promise<void> {
+  // Who fails on their own goes only when it is their try that just failed.
+  async function wait(guildId: string, server: Server, tried: Waiting): Promise<void> {
     const at = now();
     for (const member of server.waiting) member.since ??= at;
-    const kept = server.waiting.filter(({ since = at }) => at - since < UNJUDGED_MAX_MS);
+    const kept = server.waiting.filter(
+      (member) => (member.own && member !== tried) || at - (member.since ?? at) < UNJUDGED_MAX_MS,
+    );
     const gone = server.waiting.length - kept.length;
     server.waiting.splice(0, server.waiting.length, ...kept);
     total -= gone;
@@ -139,20 +146,33 @@ export function createJoinQueue(options: JoinQueueOptions): JoinQueue {
       total -= 1;
       // A join that waited into a pause would get its role during it.
       if (now() < server.pausedUntil) continue;
+      let failed = false;
+      let read = false;
       try {
-        if (await give(guildId, member.userId)) {
-          // Judged again: an earlier spell counts against nobody.
-          for (const other of server.waiting) delete other.since;
+        const settings = await settingsOf(guildId);
+        read = true;
+        member.roleIds ??= [...(settings?.joinRoleIds ?? [])];
+        if (await give(guildId, member, member.roleIds)) {
+          // The server is judged again: an earlier spell counts against nobody who only waited through it.
+          for (const other of server.waiting) if (!other.own) delete other.since;
           continue;
         }
       } catch (error) {
-        // A settings or screening read that fails is one more way not to be able to judge.
+        // A read that fails is one more way not to be able to judge: of the server, or past its settings of the member.
         logger.error('roles.join_failed', { guildId, ...errorSummary(error) });
+        failed = true;
+        // Their clock starts at their own first failure: only a try of theirs after it can end them.
+        if (read && !member.own) {
+          member.own = true;
+          delete member.since;
+        }
       }
       if (stopped) return;
-      server.waiting.unshift(member);
+      // A read that may fail for this member alone goes to the tail, so that another is tried next.
+      if (failed) server.waiting.push(member);
+      else server.waiting.unshift(member);
       total += 1;
-      return wait(guildId, server);
+      return wait(guildId, server, member);
     }
   }
 

@@ -50,6 +50,8 @@ export interface MirrorMember {
   readonly roleIds: readonly string[];
   /** Still on the rules screening. Absent when Discord did not say, which counts as still on it. */
   readonly pending?: boolean;
+  /** An application's account. Told with an arrival, never stored. */
+  readonly bot?: boolean;
 }
 
 /** What join roles wait for, told by the write that first saw it. */
@@ -61,6 +63,19 @@ export interface MemberArrival {
    * there already, of whom the mirror did not know whether screening had ended.
    */
   readonly kind: 'joined' | 'screened' | 'learned';
+  readonly pending: boolean | null;
+  readonly bot: boolean;
+  /** Found in the member list, or held until it was read: it may be long past. */
+  readonly listed?: boolean;
+}
+
+/** Someone the mirror had as a member who left. */
+export interface MemberDeparture {
+  readonly userId: string;
+  /** The account's name as the event carried it, never a display name or nickname. Not stored. */
+  readonly username: string;
+  readonly bot: boolean;
+  /** What the mirror knew of rules screening; null when it did not. */
   readonly pending: boolean | null;
 }
 
@@ -82,7 +97,8 @@ export interface MirrorStore {
   saveChannel(guildId: string, channel: MirrorChannel): Promise<void>;
   deleteChannel(guildId: string, channelId: string): Promise<readonly LostCommand[]>;
   saveMember(guildId: string, member: MirrorMember): Promise<MemberArrival | null>;
-  removeMember(guildId: string, userId: string): Promise<void>;
+  /** Null when it was not a member already. */
+  removeMember(guildId: string, userId: string): Promise<{ readonly pending: boolean | null } | null>;
   /** Only ever the complete list: whoever is not in it has left, and the server becomes fresh. */
   saveMemberList(guildId: string, members: readonly MirrorMember[]): Promise<readonly MemberArrival[]>;
   markStale(guildId: string): Promise<void>;

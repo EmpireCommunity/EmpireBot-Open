@@ -1,7 +1,6 @@
 import type { RolePort } from '@empirecommunity/bot-contracts';
 import {
   type AlertService,
-  channelPermissions,
   type ConfigurationService,
   DANGEROUS_PERMISSIONS,
   effectivePermissions,
@@ -15,6 +14,8 @@ import {
 } from '@empirecommunity/bot-core';
 import { loadServerRoles, type Pool, type ServerRoles } from '@empirecommunity/bot-db';
 
+import { type Channels, factsOf, inChannel, refusedToPost, speaks } from '../channel-post.js';
+
 /**
  * What staff set up of joining and roles, and what the screen warns about (docs/contracts/joining-roles.md,
  * "Features" and "Permissions and intents"). The settings are written by the core, which checks every role added.
@@ -25,7 +26,7 @@ const MODULE = 'roles';
 const CALL_MS = 10_000;
 /** Staff roles named in one alert. */
 const STAFF_ROLES_NAMED = 20;
-const { ViewChannel, SendMessages } = VIEW_AND_SPEAK_PERMISSIONS;
+const { ViewChannel } = VIEW_AND_SPEAK_PERMISSIONS;
 
 export interface RolesSettings {
   readonly joinRoleIds: readonly string[];
@@ -93,8 +94,6 @@ export interface RoleSetup {
 
 const refuse = (code: string) => ({ ok: false, reasonKey: `roles.settings.errors.${code}` }) as const;
 
-const factsOf = (server: ServerRoles) => new Map(server.roles.map((role) => [role.roleId, role]));
-
 const managesRoles = (server: ServerRoles, guildId: string) =>
   (effectivePermissions(factsOf(server), guildId, server.botRoleIds) & DANGEROUS_PERMISSIONS.ManageRoles) !== 0n;
 
@@ -119,16 +118,6 @@ function staffBelow(server: ServerRoles, guildId: string): string[] {
     })
     .map(({ roleId }) => roleId);
 }
-
-type Channels = Awaited<ReturnType<RolePort['channels']>>;
-
-// What someone holding these roles can do in one channel.
-function inChannel(server: ServerRoles, guildId: string, userId: string, roleIds: readonly string[], of: Channels[number]) {
-  const permissions = effectivePermissions(factsOf(server), guildId, roleIds);
-  return channelPermissions({ guildId, userId, roleIds, permissions }, of.overwrites);
-}
-
-const speaks = (bits: bigint) => (bits & ViewChannel) !== 0n && (bits & SendMessages) !== 0n;
 
 function warningsOf(
   server: ServerRoles,
@@ -187,17 +176,10 @@ export function createRoleSetup(options: RoleSetupOptions): RoleSetup {
   };
   const channelsOf = (guildId: string) => options.channels(guildId, AbortSignal.timeout(CALL_MS));
 
-  // The staff member and the bot must both see the channel and write in it, as Discord has it now.
   async function mayPost({ guildId, staff }: Asking, channelId: string): Promise<Outcome> {
     const found = await serverOf(guildId);
-    const { actor, interaction } = staff;
-    if (!found || actor.kind !== 'member' || !interaction) return refuse('unavailable');
-    const { server, botId } = found;
-    const channel = (await channelsOf(guildId)).find((one) => one.channelId === channelId);
-    if (!channel || !speaks(inChannel(server, guildId, botId, server.botRoleIds, channel))) return refuse('botChannel');
-    const owner = actor.userId === server.ownerId;
-    const own = owner || speaks(inChannel(server, guildId, actor.userId, interaction.actorRoleIds, channel));
-    return own ? { ok: true } : refuse('actorChannel');
+    const refused = await refusedToPost(found, guildId, staff, () => channelsOf(guildId), channelId);
+    return refused ? refuse(refused) : { ok: true };
   }
 
   const stored = async ({ guildId, staff }: Asking) => {

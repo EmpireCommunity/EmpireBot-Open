@@ -61,6 +61,7 @@ let database: TestDatabase;
 let authorizer: ReturnType<typeof createAuthorizer>;
 let configuration: ReturnType<typeof createConfigurationService>;
 let channels: readonly ChannelOverwrites[];
+let channelReads = 0;
 let added: [string, string][];
 let answer: 'done' | 'refused';
 let timeoutReads: number;
@@ -208,7 +209,10 @@ beforeAll(async () => {
     manifests,
     requireTwoFactor: false,
     botUserId: () => BOT,
-    channels: async () => channels,
+    channels: async () => {
+      channelReads += 1;
+      return channels;
+    },
     logger,
   });
   configuration = createConfigurationService({ pool, authorize: authorizer.authorize, manifests, logger });
@@ -355,7 +359,7 @@ describe('join roles', () => {
     await bot.send('GUILD_MEMBER_ADD', member(ANA, { pending: true }));
 
     // What the queue was told before this member left and came back.
-    await bot.joins.arrived(GUILD, [{ userId: ANA, joinedAt: null, kind: 'screened', pending: false }]);
+    await bot.joins.arrived(GUILD, [{ userId: ANA, joinedAt: null, kind: 'screened', pending: false, bot: false }]);
     await bot.joins.idle();
     expect(added).toEqual([]);
     await bot.send('GUILD_MEMBER_UPDATE', member(ANA));
@@ -515,6 +519,27 @@ describe('the setup', () => {
     await query('DELETE FROM empirebot.permission_grant');
   });
 
+  it('reads the channels once for a save that offers several roles', async () => {
+    await bot.send('GUILD_MEMBER_ADD', member(STAFF));
+    await query(
+      `INSERT INTO empirebot.permission_grant (guild_id, role_id, capability, effect) VALUES ($1, $2, 'roles.configure', 'allow')`,
+      [GUILD, MODS],
+    );
+    const staff: Staff = { actor: { kind: 'member', userId: STAFF }, interaction: { actorRoleIds: [MODS] } };
+    channelReads = 0;
+
+    expect(await save(bot, { joinRoleIds: [JOIN, VERIFIED], verificationRoleId: null }, staff)).toMatchObject({
+      ok: true,
+    });
+    expect(channelReads).toBe(1);
+    // A later save reads them as they are then. Taking a role away reads nothing.
+    await save(bot, { joinRoleIds: [JOIN] }, staff);
+    expect(channelReads).toBe(1);
+    expect(await save(bot, { joinRoleIds: [JOIN, VERIFIED] }, staff)).toMatchObject({ ok: true });
+    expect(channelReads).toBe(2);
+    await query('DELETE FROM empirebot.permission_grant');
+  });
+
   it('warns of what is wrong, and tells staff once of a staff role below the bot', async () => {
     await save(bot, { verificationChannelId: CHANNEL });
     channels = [{ channelId: CHANNEL, overwrites: [] }, { channelId: CLOSED, overwrites: [] }];
@@ -648,7 +673,15 @@ describe('the screens', () => {
     expect(keys(await press('post', await revision()))).toEqual(['roles.settings.screen']);
     expect(keys(await press('back', 'back'))).toEqual(['roles.settings.screen']);
 
-    await made.members?.arrived(GUILD, [{ userId: ANA, joinedAt: null, kind: 'screened', pending: false }]);
+    await made.members?.arrived?.(GUILD, [
+      {
+        userId: ANA,
+        joinedAt: null,
+        kind: 'screened',
+        pending: false,
+        bot: false,
+      },
+    ]);
     await made.members?.rolesChanged?.(GUILD);
     await made.members?.stop?.();
     await bot.send('GUILD_MEMBER_ADD', member(ANA));

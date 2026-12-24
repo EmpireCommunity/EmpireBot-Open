@@ -425,3 +425,39 @@ describe('gateway lifecycle', () => {
     expect(test.leave).not.toHaveBeenCalled();
   });
 });
+
+describe('posted messages', () => {
+  const USER = '1300000000000000002';
+
+  async function connected() {
+    const test = start();
+    await test.app.start();
+    const post = vi.fn(async () => ({ id: '1300000000000000003' }));
+    Object.assign(test.current().rest, { post });
+    test.current().guilds.cache.set(ALLOWED, {
+      id: ALLOWED,
+      preferredLocale: 'en-US',
+    } as never);
+    return { app: test.app, post };
+  }
+
+  it('ping only who is listed, whatever a staff text says, without previews and within the limit', async () => {
+    const { app, post } = await connected();
+    const signal = new AbortController().signal;
+    const text = `@everyone @here <@&5> <@${USER}> https://example.com ${'\\['.repeat(1500)}`;
+
+    await app.postText(ALLOWED, CHANNEL, () => text, [USER, USER], signal);
+
+    const [route, { body }] = present(post.mock.calls[0]) as unknown as [string, { body: Record<string, unknown> }];
+    expect(route).toBe(Routes.channelMessages(CHANNEL));
+    expect(body).toMatchObject({
+      flags: 4,
+      allowed_mentions: { parse: [], users: [USER] },
+    });
+    const content = String(body['content']);
+    expect(content.length).toBeLessThanOrEqual(2000);
+    // Cut between escapes, never inside one.
+    expect(content.endsWith('\\[…')).toBe(true);
+    await app.stop();
+  });
+});

@@ -623,3 +623,47 @@ describe('the role service', () => {
     expect(told).toHaveLength(2);
   });
 });
+
+// Last: it leaves a second server behind.
+describe('requests that share one read of the channels', () => {
+  const OTHER = id(2);
+
+  it('read them again for another server', async () => {
+    await query(`INSERT INTO empirebot.guild (id, name, owner_id) VALUES ($1, 'h', $2)`, [OTHER, OWNER]);
+    await query(
+      `INSERT INTO empirebot.guild_sync (guild_id, state, synced_at, heartbeat_at)
+       VALUES ($1, 'fresh', now(), now() + interval '1 hour')`,
+      [OTHER],
+    );
+    await query('INSERT INTO empirebot.member (guild_id, user_id) SELECT $1, user_id FROM empirebot.member WHERE guild_id = $2', [OTHER, GUILD]);
+    await query(
+      `INSERT INTO empirebot.guild_role (guild_id, role_id, name, position, permissions, managed)
+       SELECT $1, CASE WHEN role_id = $2 THEN $1 ELSE role_id END, name, position, permissions, managed
+         FROM empirebot.guild_role WHERE guild_id = $2`,
+      [OTHER, GUILD],
+    );
+    await query('INSERT INTO empirebot.member_role (guild_id, user_id, role_id) SELECT $1, user_id, role_id FROM empirebot.member_role WHERE guild_id = $2', [OTHER, GUILD]);
+    await query(
+      `INSERT INTO empirebot.permission_grant (guild_id, role_id, capability, effect)
+       SELECT $1, role_id, capability, effect FROM empirebot.permission_grant WHERE guild_id = $2`,
+      [OTHER, GUILD],
+    );
+    let reads = 0;
+    channels = async () => {
+      reads += 1;
+      return secretChannel();
+    };
+    const batch = {};
+    const change = (guildId: string) =>
+      authorizer.authorize({
+        guildId,
+        batch,
+        actor: { kind: 'member', userId: STAFF },
+        capability: 'roles.assign',
+        target: { roleId: PLAIN, userId: JOINER },
+      });
+
+    expect([await change(GUILD), await change(GUILD), await change(OTHER)]).toEqual(Array(3).fill({ allowed: true }));
+    expect(reads).toBe(2);
+  });
+});

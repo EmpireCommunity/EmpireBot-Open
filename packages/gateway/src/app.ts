@@ -1,6 +1,6 @@
 import { setTimeout as sleep } from 'node:timers/promises';
 
-import type { MessageSpec, MirrorStore, ModerationPort, RolePort } from '@empirecommunity/bot-contracts';
+import type { MessageParams, MessageSpec, MirrorStore, ModerationPort, RolePort } from '@empirecommunity/bot-contracts';
 import {
   type AlertSender,
   type AlertService,
@@ -35,7 +35,7 @@ import { createModerationPort, guildViewOf } from './moderation-port.js';
 import { pause } from './pause.js';
 import type { GatewayPorts } from './ports.js';
 import { createRegistry, type InstalledModule } from './registry.js';
-import { createRenderer } from './render.js';
+import { createRenderer, cutEscaped, escapeParams, MAX_CONTENT } from './render.js';
 import { NO_MENTIONS } from './responder.js';
 import { createRolePort, until } from './role-port.js';
 import { type DeliveredChannel, deliveredChannelOf } from './roles.js';
@@ -85,6 +85,17 @@ export interface BotApp {
     spec: MessageSpec,
     signal: AbortSignal,
   ): Promise<string>;
+  /**
+   * Posts a text that staff wrote, cut at what Discord takes, in the language of the server. Only the members listed can
+   * be pinged, whatever the text says.
+   */
+  postText(
+    guildId: string,
+    channelId: string,
+    compose: (say: (key: string, params?: MessageParams) => string) => string,
+    pingedUserIds: readonly string[],
+    signal: AbortSignal,
+  ): Promise<void>;
   /** Posts one alert. Rejects for a server the bot is not in, or does not serve. */
   readonly sendAlert: AlertSender['send'];
   /**
@@ -185,6 +196,7 @@ export function createBotApp(options: BotAppOptions): BotApp {
 
   const mirror = createMirror({
     arrived: members.arrived,
+    left: members.left,
     roleChanged: members.roleChanged,
     store: options.mirror,
     logger,
@@ -268,6 +280,23 @@ export function createBotApp(options: BotAppOptions): BotApp {
     return (posted as { readonly id: string }).id;
   };
 
+  const postText: BotApp['postText'] = async (guildId, channelId, compose, pingedUserIds, signal) => {
+    const { rest, guild } = serving(guildId);
+    const query = { guildId, userId: '0', userLocale: '', guildLocale: guild.preferredLocale };
+    const { guild: locale } = await options.ports.resolveLocale(query);
+    const body = {
+      content: cutEscaped(
+        compose((key, params) => translator.translate(locale, key, escapeParams(params))),
+        MAX_CONTENT,
+      ),
+      // A plain address stays a link, without its preview.
+      flags: MessageFlags.SuppressEmbeds,
+      // Discord refuses a message that lists an id twice.
+      allowed_mentions: { parse: [], users: [...new Set(pingedUserIds)] },
+    };
+    await until(signal, rest.post(Routes.channelMessages(channelId), { body, signal }));
+  };
+
   const enforceAllowList = async (guildIds: Iterable<string>) => {
     for (const guildId of guildIds) {
       if (!isAllowedGuild(guildId)) await leaveGuild(guildId);
@@ -346,6 +375,7 @@ export function createBotApp(options: BotAppOptions): BotApp {
     roles,
     sendAlert,
     postMessage,
+    postText,
     async start() {
       logger.info('guild.allow_list', { mode: allowed.size === 0 ? 'open' : 'list', allowed: allowed.size });
       await mirror.markAllStale();

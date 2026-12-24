@@ -81,6 +81,7 @@ export type {
 } from './messages.js';
 export type {
   MemberArrival,
+  MemberDeparture,
   MirrorChannel,
   MirrorGuild,
   MirrorGuildDetails,

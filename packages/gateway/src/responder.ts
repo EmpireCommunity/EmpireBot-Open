@@ -111,7 +111,7 @@ export function createResponder(
     async showModal(spec) {
       if (interaction.isModalSubmit()) throw new Error('a modal cannot open another one');
       if (deferred !== null || sent) throw new Error('a modal is the first response: nothing before it');
-      await interaction.showModal(renderer.modal(spec.action, spec.shortId, voice(false)) as never);
+      await interaction.showModal(renderer.modal(spec.action, spec.shortId, voice(false), spec.values) as never);
       sent = true;
     },
 

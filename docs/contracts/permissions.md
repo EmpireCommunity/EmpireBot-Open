@@ -20,6 +20,7 @@ type AuthorizationRequest = {
   channelId?: string    // channel rules apply only when present
   command?: string      // key of the command whose command rules apply
   target?: { userId: string } | { roleId: string; userId?: string; change?: 'add' | 'remove' }   // absent: add
+  batch?: object        // the requests of ONE save: the channels of a server are read once for all that pass the same object
 } & (
   | { actor: { kind: 'member'; userId }; interaction?: InteractionContext; capability: string }
   | { actor: { kind: 'member'; userId }; interaction?: InteractionContext; public: true; command: string }
