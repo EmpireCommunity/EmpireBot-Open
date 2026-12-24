@@ -188,7 +188,9 @@ async function carryOut(
   }
   if (reserved.status === 'duplicate') return ruled(reserved.case);
   if (reserved.stoppedBans) void tellStopped(context, guildId, rule);
-  const done = await apply(context, request, reserved.case, asked.present);
+  // An unmute that started after the last check: the ban is not made, and the case closes as failed.
+  const withdrawn = () => yieldsToStaff(context, request) !== null;
+  const done = await apply(context, { ...request, withdrawn }, reserved.case, asked.present);
   tellPunished(context, reserved.case, done.state);
   return ruled(reserved.case, done);
 }
