@@ -293,6 +293,24 @@ describe('message stages', () => {
     expect(test.record.mock.calls.map(([batch]) => batch.length)).toEqual([RECORD_BATCH, 1]);
   });
 
+  it('writes a refused batch again one by one, and loses only what still fails', async () => {
+    const written: string[] = [];
+    const test = setup({
+      enabled: async ({ moduleId }) => moduleId === 'message-log',
+      record: async (batch) => {
+        const ids = batch.map((event) => (event.kind === 'created' ? event.messageId : ''));
+        if (ids.includes('2')) throw new Error('refused');
+        written.push(...ids);
+      },
+    });
+
+    for (const id of [1, 2, 3]) test.send(create(id));
+    await test.pipeline.idle();
+
+    expect(written).toEqual(['1', '3']);
+    expect(test.dropped()).toMatchObject([{ guildId: GUILD, kind: 'record_failed', count: 1 }]);
+  });
+
   it('records no text and shows the guard none when the host did not ask for it', async () => {
     const test = setup({ messageContent: false });
     const edit = { ...removal(1), content: MARKED, edited_timestamp: '2026-01-01T00:00:01+00:00' };

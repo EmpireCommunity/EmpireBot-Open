@@ -1,5 +1,7 @@
-import type { Tombstone } from '@empirecommunity/bot-db';
+import { loadMessageLogRetentionDays, type Tombstone } from '@empirecommunity/bot-db';
 import { z } from 'zod';
+
+import { ConfigError } from '../config/error.js';
 
 /** The file that keeps deletions apart from the backups (docs/contracts/data.md, "Backups"). */
 
@@ -92,4 +94,14 @@ export function mergeTombstones(
     if (time > cutoff) merged.set(`${entry.guildId}:${entry.userId}:${entry.scope}:${time}`, { time, entry });
   }
   return [...merged.values()].sort((a, b) => Number(a.time - b.time)).map(({ entry }) => entry);
+}
+
+/**
+ * A deletion has to be remembered longer than any message it covers can stay (docs/contracts/runtime.md): else what a
+ * member deleted could be stored again from a late event. Refuses the start.
+ */
+export async function checkTombstonePeriod(db: Parameters<typeof loadMessageLogRetentionDays>[0], days: number) {
+  if (days >= (await loadMessageLogRetentionDays(db)) + 1) return;
+  const reason = 'must be at least MESSAGE_LOG_RETENTION_DAYS plus 1';
+  throw new ConfigError('bot', [{ key: 'TOMBSTONE_RETENTION_DAYS', reason }]);
 }

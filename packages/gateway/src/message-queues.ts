@@ -96,8 +96,15 @@ export function createRecordQueue(write: (events: readonly RecordedEvent[]) => P
       for (const { guildId } of batch) shares.release(guildId);
       try {
         await write(batch);
-      } catch (error) {
-        for (const { guildId } of batch) drops.add(guildId, 'record_failed', error);
+      } catch {
+        // Written again one by one: what cannot be written loses nobody else's.
+        for (const event of batch) {
+          try {
+            await write([event]);
+          } catch (error) {
+            drops.add(event.guildId, 'record_failed', error);
+          }
+        }
       }
     } while (queue.length >= RECORD_BATCH);
   };
