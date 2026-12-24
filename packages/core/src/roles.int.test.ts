@@ -38,29 +38,31 @@ const TABLES = [
   'sample_greeting',
 ];
 
-// docs/contracts/runtime.md, "Database roles": S select, I insert, U update, D delete.
+// docs/contracts/runtime.md, "Database roles": S select, I insert, U update, D delete. Until the panel is built web
+// keeps only what the verification page uses.
 const MIRROR = { bot: 'SIUD', web: 'S' };
-const SHARED = { bot: 'SIUD', web: 'SIUD' };
+const CONFIGURATION = { bot: 'SIUD', web: '' };
 const RIGHTS: Record<string, { bot: string; web: string }> = {
   // bot writes guild by column only, never purge_after: see COLUMN_RIGHTS. It removes no server: purge_audit does.
   guild: { bot: 'S', web: 'S' },
   guild_role: MIRROR,
-  guild_channel: MIRROR,
+  guild_channel: { bot: 'SIUD', web: '' },
   guild_sync: MIRROR,
   member: MIRROR,
   member_role: MIRROR,
-  audit_event: { bot: 'S', web: 'S' },
+  audit_event: { bot: 'S', web: '' },
   change_notice: { bot: 'SD', web: '' },
-  guild_module: SHARED,
-  guild_setting: SHARED,
-  permission_grant: SHARED,
-  command_rule: SHARED,
-  guild_alert_channel: MIRROR,
+  guild_module: CONFIGURATION,
+  guild_setting: CONFIGURATION,
+  permission_grant: { bot: 'SIUD', web: 'S' },
+  command_rule: CONFIGURATION,
+  guild_alert_channel: CONFIGURATION,
   member_block: { bot: 'SIUD', web: '' },
-  staff_verification: { bot: 'SD', web: 'SIUD' },
+  // web inserts by column only, never the date: see COLUMN_RIGHTS.
+  staff_verification: { bot: 'SD', web: 'SD' },
   schema_migration: { bot: '', web: '' },
   retention_setting: { bot: 'S', web: '' },
-  permission_revision: { bot: 'SIUD', web: 'SIU' },
+  permission_revision: { bot: 'SIUD', web: '' },
   privacy_request: { bot: 'SIUD', web: '' },
   deletion_tombstone: { bot: 'SID', web: '' },
   sample_greeting: { bot: 'SIUD', web: '' },
@@ -68,8 +70,9 @@ const RIGHTS: Record<string, { bot: string; web: string }> = {
 
 // Where the grants on some columns say more than those on the table.
 const COLUMN_RIGHTS: Record<string, { bot?: string; web?: string }> = {
-  audit_event: { bot: 'SI', web: 'SI' },
+  audit_event: { bot: 'SI' },
   guild: { bot: 'SIU' },
+  staff_verification: { web: 'SI' },
 };
 
 describe('rights of the application roles', () => {
@@ -145,31 +148,29 @@ describe('rights of the application roles', () => {
     await refused(role, `SET ROLE empirebot_owner`);
   });
 
-  it.each(['empirebot_bot', 'empirebot_web'] as const)(
-    'let %s add audit rows without writing id, producer or at, and never change them',
-    async (role) => {
-      const columns = 'guild_id, actor_kind, action, outcome';
-      const values = "1, 'member', 'test.action', 'success'";
+  it('let bot add audit rows without writing id, producer or at, and never change them', async () => {
+    const role = 'empirebot_bot';
+    const columns = 'guild_id, actor_kind, action, outcome';
+    const values = "1, 'member', 'test.action', 'success'";
 
-      // The identity column needs no right on its sequence.
-      await run(role, `INSERT INTO empirebot.audit_event (${columns}) VALUES (${values})`);
-      const { rows } = await run(role, "SELECT producer FROM empirebot.audit_event WHERE action = 'test.action'");
-      expect(rows.map((row) => row.producer)).toContain(role);
+    // The identity column needs no right on its sequence.
+    await run(role, `INSERT INTO empirebot.audit_event (${columns}) VALUES (${values})`);
+    const { rows } = await run(role, "SELECT producer FROM empirebot.audit_event WHERE action = 'test.action'");
+    expect(rows.map((row) => row.producer)).toContain(role);
 
-      await refused(role, `INSERT INTO empirebot.audit_event (${columns}, producer) VALUES (${values}, 'x')`);
-      await refused(role, `INSERT INTO empirebot.audit_event (${columns}, at) VALUES (${values}, now())`);
-      await refused(
-        role,
-        `INSERT INTO empirebot.audit_event (id, ${columns}) OVERRIDING SYSTEM VALUE VALUES (999, ${values})`,
-      );
-      await refused(role, "UPDATE empirebot.audit_event SET reason = 'x'");
-      await refused(role, 'DELETE FROM empirebot.audit_event');
-      await refused(
-        role,
-        "INSERT INTO empirebot.change_notice (guild_id, table_name, operation, key, db_role) VALUES (1,'a','b','{}','c')",
-      );
-    },
-  );
+    await refused(role, `INSERT INTO empirebot.audit_event (${columns}, producer) VALUES (${values}, 'x')`);
+    await refused(role, `INSERT INTO empirebot.audit_event (${columns}, at) VALUES (${values}, now())`);
+    await refused(
+      role,
+      `INSERT INTO empirebot.audit_event (id, ${columns}) OVERRIDING SYSTEM VALUE VALUES (999, ${values})`,
+    );
+    await refused(role, "UPDATE empirebot.audit_event SET reason = 'x'");
+    await refused(role, 'DELETE FROM empirebot.audit_event');
+    await refused(
+      role,
+      "INSERT INTO empirebot.change_notice (guild_id, table_name, operation, key, db_role) VALUES (1,'a','b','{}','c')",
+    );
+  });
 
   it('let nobody but the owner execute or attach the recording functions', async () => {
     for (const role of ['empirebot_bot', 'empirebot_web']) {
@@ -218,15 +219,15 @@ describe('the permission revision', () => {
     ['jump ahead, which could exhaust it', `UPDATE ${ROW} SET revision = 2147483647 WHERE guild_id = 900`],
     ['move the row to another server', `UPDATE ${ROW} SET guild_id = 901 WHERE guild_id = 900`],
     ['create it already advanced', `INSERT INTO ${ROW} (guild_id, revision) VALUES (901, 7)`],
-  ])('does not let web %s', async (_, sql) => {
-    await expect(run('empirebot_web', sql)).rejects.toMatchObject({ code: '23000' });
+  ])('does not let a writer %s', async (_, sql) => {
+    await expect(run('empirebot_bot', sql)).rejects.toMatchObject({ code: '23000' });
   });
 
-  it('lets web create it and add one', async () => {
-    await run('empirebot_web', `INSERT INTO ${ROW} (guild_id) VALUES (901)`);
+  it('lets a writer create it and add one', async () => {
+    await run('empirebot_bot', `INSERT INTO ${ROW} (guild_id) VALUES (901)`);
     const next = `UPDATE ${ROW} SET revision = revision + 1 WHERE guild_id = 901 RETURNING revision`;
 
-    expect((await run('empirebot_web', next)).rows).toEqual([{ revision: 1 }]);
+    expect((await run('empirebot_bot', next)).rows).toEqual([{ revision: 1 }]);
   });
 });
 
@@ -244,12 +245,12 @@ describe('change records', () => {
   it('are written for a change made with raw SQL, naming the role that made it', async () => {
     await clear();
 
-    await run('empirebot_web', "INSERT INTO empirebot.permission_grant VALUES (1, 55, 'core.setup', 'allow')");
+    await run('postgres', "INSERT INTO empirebot.permission_grant VALUES (1, 55, 'core.setup', 'allow')");
 
     const { audit, notices } = await records();
     expect(audit).toEqual([
       {
-        producer: 'empirebot_web',
+        producer: 'postgres',
         action: 'permission_grant.insert',
         actor_kind: 'database',
         target_id: '55',
@@ -261,14 +262,14 @@ describe('change records', () => {
         table_name: 'permission_grant',
         operation: 'insert',
         key: { roleId: '55', capability: 'core.setup' },
-        db_role: 'empirebot_web',
+        db_role: 'postgres',
       },
     ]);
   });
 
   it('hold the names of changed settings, never their values or the author', async () => {
     await run(
-      'empirebot_web',
+      'postgres',
       `INSERT INTO empirebot.guild_setting (guild_id, module_id, schema_version, data, updated_by)
        VALUES (1, 'core', 1, '{"locale": "secretvalue", "kept": 1}', 424242)`,
     );
@@ -339,10 +340,10 @@ describe('change records', () => {
   });
 
   it('are written for command rules and deletions', async () => {
-    await run('empirebot_web', "INSERT INTO empirebot.command_rule VALUES (1, 'sample.ping', 'channel', 7, 'deny', 5)");
+    await run('postgres', "INSERT INTO empirebot.command_rule VALUES (1, 'sample.ping', 'channel', 7, 'deny', 5)");
     await clear();
 
-    await run('empirebot_web', 'DELETE FROM empirebot.command_rule');
+    await run('postgres', 'DELETE FROM empirebot.command_rule');
 
     const { audit, notices } = await records();
     expect(audit[0]?.detail).toMatchObject({ old: { effect: 'deny', cooldown_seconds: 5 }, new: null });
@@ -351,11 +352,11 @@ describe('change records', () => {
 
   it('cannot be avoided by moving a row to another key or server', async () => {
     await run('postgres', "INSERT INTO empirebot.guild (id, name, owner_id) VALUES (2, 'h', 20) ON CONFLICT DO NOTHING");
-    await run('empirebot_web', "INSERT INTO empirebot.permission_grant VALUES (1, 66, 'core.setup', 'allow') ON CONFLICT DO NOTHING");
+    await run('postgres', "INSERT INTO empirebot.permission_grant VALUES (1, 66, 'core.setup', 'allow') ON CONFLICT DO NOTHING");
 
     for (const change of ['guild_id = 2', 'role_id = 67', "capability = 'core.other'"]) {
       await expect(
-        run('empirebot_web', `UPDATE empirebot.permission_grant SET ${change} WHERE role_id = 66`),
+        run('postgres', `UPDATE empirebot.permission_grant SET ${change} WHERE role_id = 66`),
       ).rejects.toMatchObject({ code: '23000' });
     }
   });

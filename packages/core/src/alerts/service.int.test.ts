@@ -69,14 +69,15 @@ const expired = () =>
     .filter(({ event }) => event === 'alerts.expired')
     .map(({ count }) => count);
 
-async function query(sql: string, values: unknown[] = [], as: 'postgres' | 'empirebot_web' | 'empirebot_bot' = 'postgres') {
+async function query(sql: string, values: unknown[] = [], as: 'postgres' | 'empirebot_bot' = 'postgres') {
   const { rows } = await database.pool(as).query(sql, values);
   return rows as Record<string, unknown>[];
 }
-const web = (sql: string, values: unknown[] = []) => query(sql, values, 'empirebot_web');
+/** A change made past the bot, by another role. */
+const outside = (sql: string, values: unknown[] = []) => query(sql, values);
 const notices = async () => Number((await query('SELECT count(*) AS total FROM empirebot.change_notice'))[0]?.['total']);
 const grants = (capability: string, from: number, to = from) =>
-  web(
+  outside(
     `INSERT INTO empirebot.permission_grant (guild_id, role_id, capability, effect)
      SELECT ${GUILD}, role, $1, 'allow' FROM generate_series($2::int, $3::int) AS role`,
     [capability, from, to],
@@ -155,7 +156,7 @@ describe('a change of settings', () => {
   it('announces an announced key however many others changed with it', async () => {
     await stored();
     // Their names sort before the announced one.
-    await web(
+    await outside(
       `UPDATE empirebot.guild_setting SET data =
          (SELECT jsonb_object_agg('a' || n, n) FROM generate_series(10, 34) AS n) || '{"logChannelId": "5"}'`,
     );
@@ -167,7 +168,7 @@ describe('a change of settings', () => {
     ]);
   });
 
-  it.each(['empirebot_web', 'empirebot_bot'] as const)('of the schema version alone, written by %s', async (role) => {
+  it.each(['postgres', 'empirebot_bot'] as const)('of the schema version alone, written by %s', async (role) => {
     await stored();
     await query('UPDATE empirebot.guild_setting SET schema_version = 9', [], role);
 
@@ -178,7 +179,7 @@ describe('a change of settings', () => {
   });
 
   it.each([
-    ['empirebot_web', ['core.alerts.settingVersion']],
+    ['postgres', ['core.alerts.settingVersion']],
     ['empirebot_bot', []],
   ] as const)('that rewrote it with no other key or version, written by %s', async (role, expected) => {
     await stored();
@@ -190,7 +191,7 @@ describe('a change of settings', () => {
     expect(await notices()).toBe(0);
   });
 
-  it.each(['empirebot_web', 'empirebot_bot'] as const)(
+  it.each(['postgres', 'empirebot_bot'] as const)(
     'of the schema version with a key nobody announces, written by %s',
     async (role) => {
       await stored();
@@ -204,10 +205,10 @@ describe('a change of settings', () => {
     },
   );
 
-  it('of a row removed and written again by web, whatever it holds', async () => {
+  it('of a row removed and written again past the bot, whatever it holds', async () => {
     await stored();
-    await web('DELETE FROM empirebot.guild_setting');
-    await web(`INSERT INTO empirebot.guild_setting (guild_id, module_id, schema_version, data) VALUES (1, 'lab', 9, '{}')`);
+    await outside('DELETE FROM empirebot.guild_setting');
+    await outside(`INSERT INTO empirebot.guild_setting (guild_id, module_id, schema_version, data) VALUES (1, 'lab', 9, '{}')`);
 
     await alerts.deliver();
 
@@ -227,7 +228,7 @@ describe('a flood', () => {
   });
 
   it('of made-up names does not either, and the summary counts all that waits', async () => {
-    await web(
+    await outside(
       `INSERT INTO empirebot.guild_module (guild_id, module_id, enabled)
        SELECT 1, 'made_' || n, false FROM generate_series(1, 1001) AS n`,
     );

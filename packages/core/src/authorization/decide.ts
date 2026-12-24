@@ -7,7 +7,7 @@ import { effectivePermissions } from './roles.js';
 import { checkTarget, type Standing } from './target.js';
 
 export const TWO_FACTOR_VALID_MS = 30 * 24 * 60 * 60 * 1000;
-/** How far ahead of this clock a verification may be dated: web writes it, with a clock of its own. */
+/** How far ahead of this clock a verification may be dated: the database dates it, with a clock of its own. */
 export const TWO_FACTOR_CLOCK_SKEW_MS = 5 * 60 * 1000;
 
 /** What the manifests and the core say about the capability asked for. */

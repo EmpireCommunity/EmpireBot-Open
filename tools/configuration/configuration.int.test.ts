@@ -13,6 +13,7 @@ import {
   type TestDatabase,
 } from '../../packages/core/src/testkit/database.testkit.js';
 import { createMirrorStore } from '../../packages/db/src/mirror.js';
+import { recordStaffVerification } from '../../packages/db/src/staff-verification.js';
 import { type BotApp, createBotApp } from '../../packages/gateway/src/app.js';
 import {
   APPLICATION,
@@ -97,8 +98,8 @@ const mirrored = (id: string, roles: string[] = []) => ({
 
 const dispatch = (type: string, data: unknown) => void discord.client.emit(Events.Raw, { t: type, d: data }, 0);
 
-async function query(sql: string, values: unknown[] = [], as: 'postgres' | 'empirebot_web' = 'postgres') {
-  const { rows } = await database.pool(as).query(sql, values);
+async function query(sql: string, values: unknown[] = []) {
+  const { rows } = await database.pool('postgres').query(sql, values);
   return rows as Record<string, unknown>[];
 }
 
@@ -205,18 +206,16 @@ const allowRule = (subjectType: 'role' | 'channel', subjectId: string) =>
      VALUES ($1, 'lab.echo', $2, $3, 'allow')`,
     [GUILD, subjectType, subjectId],
   );
-const webGrant = (capability: string) =>
+const rawGrant = (capability: string) =>
   query(
     `INSERT INTO empirebot.permission_grant (guild_id, role_id, capability, effect) VALUES ($1, $2, $3, 'allow')`,
     [GUILD, ROLE, capability],
-    'empirebot_web',
   );
-const webSwitch = (moduleId: string) =>
-  query(
-    'INSERT INTO empirebot.guild_module (guild_id, module_id, enabled) VALUES ($1, $2, false)',
-    [GUILD, moduleId],
-    'empirebot_web',
-  );
+const rawSwitch = (moduleId: string) =>
+  query('INSERT INTO empirebot.guild_module (guild_id, module_id, enabled) VALUES ($1, $2, false)', [
+    GUILD,
+    moduleId,
+  ]);
 const notices = async () => Number((await query('SELECT count(*) AS total FROM empirebot.change_notice'))[0]?.['total']);
 const alertChannel = (channelId: string) =>
   query('INSERT INTO empirebot.guild_alert_channel (guild_id, channel_id) VALUES ($1, $2)', [GUILD, channelId]);
@@ -300,7 +299,7 @@ beforeEach(async () => {
   ]) {
     await query(`DELETE FROM empirebot.${table}`);
   }
-  await query('INSERT INTO empirebot.staff_verification VALUES ($1, now())', [OWNER], 'empirebot_web');
+  await recordStaffVerification(database.pool('empirebot_web'), OWNER);
   await query('DELETE FROM empirebot.change_notice');
   // Past the window of the test before.
   time += 11 * MINUTE;
@@ -572,13 +571,13 @@ describe('change alerts', () => {
   const added = (capability: string, by: string) =>
     said('core.alerts.grant.added', { capability, role: ROLE, by });
 
-  it('posts a direct write as web, and deletes the notice', async () => {
+  it('posts a write made past the bot, and deletes the notice', async () => {
     await alertChannel(CHANNEL);
-    await webGrant('lab.manage');
+    await rawGrant('lab.manage');
 
     await alerts.deliver();
 
-    expect(postedTo(CHANNEL)).toEqual([added('lab.manage', 'empirebot\\_web')]);
+    expect(postedTo(CHANNEL)).toEqual([added('lab.manage', 'postgres')]);
     expect(await notices()).toBe(0);
   });
 
@@ -607,17 +606,17 @@ describe('change alerts', () => {
     ],
   ])('tells the owner by direct message when %s', async (_, arrange) => {
     await arrange();
-    await webGrant('lab.manage');
+    await rawGrant('lab.manage');
 
     await alerts.deliver();
 
-    expect(postedTo(DM)).toEqual(toOwner(added('lab.manage', 'empirebot\\_web')));
+    expect(postedTo(DM)).toEqual(toOwner(added('lab.manage', 'postgres')));
     expect(await notices()).toBe(0);
   });
 
   it('posts each change once when two rounds meet', async () => {
     await alertChannel(CHANNEL);
-    await webGrant('lab.manage');
+    await rawGrant('lab.manage');
 
     void alerts.deliver();
     // The second answers with the round already running, so that a stopping bot waits for it.
@@ -630,7 +629,7 @@ describe('change alerts', () => {
     // The direct message channel may be known already: neither opening it nor posting in it works.
     const owner = ['/users/@me/channels', `/channels/${DM}/messages`];
     for (const route of owner) unreachable.add(route);
-    await webGrant('lab.manage');
+    await rawGrant('lab.manage');
 
     await alerts.deliver();
     await alerts.deliver();
@@ -645,16 +644,16 @@ describe('change alerts', () => {
 
   it('names every real change in a summary, however many made-up ones were written before it', async () => {
     await alertChannel(CHANNEL);
-    for (const made of ['a', 'b', 'c', 'd']) await webGrant(`made.up.${made}`);
-    await webGrant('lab.manage');
+    for (const made of ['a', 'b', 'c', 'd']) await rawGrant(`made.up.${made}`);
+    await rawGrant('lab.manage');
 
     await alerts.deliver();
 
     expect(postedTo(CHANNEL)).toEqual([
       [
         said('core.alerts.summary', { count: 5, minutes: 10 }),
-        said('core.alerts.summaryUnknown', { times: 4, by: 'empirebot\\_web' }),
-        said('core.alerts.summaryItem', { name: 'lab.manage', times: 1, by: 'empirebot\\_web' }),
+        said('core.alerts.summaryUnknown', { times: 4, by: 'postgres' }),
+        said('core.alerts.summaryItem', { name: 'lab.manage', times: 1, by: 'postgres' }),
       ].join('\n'),
     ]);
   });
@@ -662,9 +661,9 @@ describe('change alerts', () => {
   it('sends one summary above the threshold, then holds the rest of the window', async () => {
     await alertChannel(CHANNEL);
     for (const capability of ['lab.manage', 'core.members.block', 'core.permissions.manage']) {
-      await webGrant(capability);
+      await rawGrant(capability);
     }
-    await webSwitch('lab');
+    await rawSwitch('lab');
 
     await alerts.deliver();
 
@@ -674,7 +673,7 @@ describe('change alerts', () => {
     expect(summary).toContain(said('core.alerts.summary', { count: 4, minutes: 10 }));
     expect(await notices()).toBe(0);
 
-    await webSwitch('other');
+    await rawSwitch('other');
     await alerts.deliver();
     expect(postedTo(CHANNEL)).toHaveLength(1);
     expect(await notices()).toBe(1);
@@ -723,7 +722,7 @@ describe('change alerts', () => {
 
 describe('no message', () => {
   it('mentions anyone, in answers or alerts', async () => {
-    await webGrant('lab.manage');
+    await rawGrant('lab.manage');
     await interact(block());
     await alerts.deliver();
 

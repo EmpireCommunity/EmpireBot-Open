@@ -8,6 +8,8 @@ export { createAuthorizer } from './authorization/authorizer.js';
 export type { Authorizer, AuthorizerOptions } from './authorization/authorizer.js';
 export { acceptsNoCommandRule, skipsBlockAndModuleSwitch } from './authorization/exemptions.js';
 export { DANGEROUS_PERMISSIONS, VIEW_AND_SPEAK_PERMISSIONS } from './authorization/permissions.js';
+export { holdsStaffCapability } from './authorization/staff.js';
+export type { StaffHolding, StaffHoldingOptions } from './authorization/staff.js';
 export { ConfigError, EXIT_CONFIG } from './config/error.js';
 export type { ConfigProblem } from './config/error.js';
 export { loadBotConfig, loadMigrateConfig, loadWebConfig, LOG_LEVELS } from './config/load.js';

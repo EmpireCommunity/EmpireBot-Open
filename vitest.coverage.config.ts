@@ -10,6 +10,8 @@ const source = (path: string) => fileURLToPath(new URL(path, import.meta.url));
 const CRITICAL = [
   // Authorization and its queries, the two-factor check and the record of refusals.
   ['core/src/authorization/*.ts', 'db/src/authorization.ts', 'db/src/audit.ts'],
+  // The web login: what it reads and writes to record a two-factor verification.
+  ['db/src/staff-verification.ts'],
   // Block and cooldown, and the services that write grants, rules, switches and settings with their audit rows.
   [
     'core/src/services/*.ts',
