@@ -26,6 +26,8 @@ Sections changed for the module system are **proposed** until the maintainers ap
 - `REQUIRE_STAFF_TWO_FACTOR` is `true` by default. `false` is accepted **only** with `APP_PROFILE=development` and
   without `SECRETS_FILES_ONLY=true`; anywhere else it stops the start (exit 78). When accepted, every start logs a warning.
 - `MEMBER_GRACE_DAYS` (default 30, from 1 to 3650) is read by `migrate`.
+- `TOMBSTONE_RETENTION_DAYS` (default 45, from 1 to 3650) is read by `bot`: how long a deletion is remembered for a
+  [restore](data.md#my-data), which has to be longer than the oldest backup the host can restore.
 - `ALERT_SUMMARY_THRESHOLD` and `ALERT_WINDOW_MINUTES` (default 10 and 10, each from 1 to 1440) are read by `bot`: the
   volume above which [change alerts](jobs.md#change-alerts) become one summary.
 - Per-server settings live in the database, never in the environment.

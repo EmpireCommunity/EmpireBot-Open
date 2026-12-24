@@ -8,6 +8,14 @@ All notable changes to this project are documented here. The format follows
 
 ### Changed
 
+- **`PSEUDONYM_KEY` and `SESSION_KEY` need at least 32 characters**: a shorter one stops the start.
+- **Module manifests take `data`**, the data about people the module holds and its export, erase and purge hooks; a
+  manifest without it stops the boot. A module that holds none declares `NO_MEMBER_DATA`.
+- `bot` no longer has `DELETE` on the server table: a server row goes only through `purge_audit`, once its grace has
+  passed.
+- The alert channel gets 15 seconds to take an alert, and the direct message to the owner has 15 seconds of its own
+  after it.
+- `createBotApp` also takes `services.data`.
 - **A module is now off in every server until staff turn it on**, the sample module included, with `/bot modules`.
 - `createBotApp` takes `services`, `checkCooldown` and `resolveLocale` take and return more, and a module id `bot` is
   refused: the core's slash command is `/bot`.
@@ -20,6 +28,17 @@ All notable changes to this project are documented here. The format follows
 
 ### Added
 
+- **My data:** `/bot data export` gives a member a file with what the bot holds about them in that server, once an hour,
+  and `/bot data delete` deletes it after a confirmation button that works for 5 minutes. Both work for blocked members
+  and for modules that are off.
+- A daily retention purge: data of members and of servers the bot was removed from once their grace has passed, audit
+  entries and privacy requests after 1 year, two-factor records after 30 days, expired blocks.
+- Deletion tombstones, kept `TOMBSTONE_RETENTION_DAYS` (default 45), and `node apps/bot/dist/tombstones.js
+  (export <file> | apply <file>)` to delete again what an older backup brought back.
+- Migration 0005: privacy requests, tombstones and the functions that pseudonymize and purge the audit log. The sample
+  module has a table of its own, in a migration series that runs after it.
+- A change of the schema version of a setting is announced whatever else changed with it, also when the setting is
+  removed and written again.
 - Blocks, module switches, cooldowns with per-role and per-channel overrides, and the language and gender of each member
   are enforced and used by `bot`; the temporary stand-ins are gone. A blocked member or a disabled module still leaves
   the core's member data commands usable, and no command of a module can claim that.
