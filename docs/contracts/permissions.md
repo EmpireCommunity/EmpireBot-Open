@@ -105,7 +105,7 @@ An "allow" for a sensitive capability then passes the suspension check and the
 
 `authorize` reads `staff_suspension` ([moderation.md](moderation.md#limit-and-suspension)): a `member` or `panel` actor
 suspended in that server is refused every sensitive capability, of the core and of any module, with `actor_suspended`.
-The server owner is excepted.
+The server owner is excepted, and a row written for the owner's refusal suspends nobody, also after ownership moves.
 
 - Default for staff capabilities: **nobody** but the owner. `@everyone` is a role like the others.
 - Setup capabilities: `core.setup`, `core.modules.manage`, `core.permissions.manage`, `core.panel.access`. Discord

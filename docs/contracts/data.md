@@ -50,9 +50,9 @@ Rules and fields: [moderation.md](moderation.md#tables).
 
 | Table | Main fields | Personal data: purpose, retention, on erase |
 |---|---|---|
-| `moderation_case` | server, number, kind, member, author, reason, state, times, who asked to undo and why, end of the link | member and reason: the history of punishments; 1 year after closing; kept. Author: staff accountability and the limits; removed from the case. Who asked to undo and the reason they wrote: removed |
+| `moderation_case` | server, number, kind, member, author, reason, state, times (the end of a temporary ban included), who asked to undo and why, end of the link | member and reason: the history of punishments; 1 year after closing; kept. Author: staff accountability and the limits; removed from the case. Who asked to undo and the reason they wrote: removed |
 | `moderation_counter` | server, last number | none |
-| `staff_suspension` (core) | server, user, when, when lifted and by whom, when announced | stops a misused account; while it stands, 1 day after a lift (the owner's row, which suspends nothing, 1 day after it was written); kept while it stands. Who lifted: removed |
+| `staff_suspension` (core) | server, user, when, whether it suspends, when lifted and by whom, when announced | stops a misused account; while it stands, 1 day after a lift (the owner's row, which suspends nothing, 1 day after it was written); kept while it stands. Who lifted: removed |
 
 ## Data hooks
 
