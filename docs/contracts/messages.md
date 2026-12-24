@@ -170,7 +170,9 @@ message of a recorded channel for the retention period: Discord does not send it
 
 ### Notice channel
 
-Optional, a channel of the same server. At most one message every 10 seconds per server, at most 20 lines, then a count.
+Optional, a channel of the same server: checked when it is saved and again when it is posted to. At most one message
+every 10 seconds per server, at most 20 lines, then a count; counts of bulk deletes, hidden changes and lost events
+follow.
 A line has **no member id and no content**: channel, message id, edited or deleted; `show` names the author to who may
 read it. Changes in channels that `@everyone` cannot view are only counted, as are bulk deletes and dropped events. The
 screen warns when `@everyone` can view the notice channel. So content stays in the database, where the retention and an
@@ -187,6 +189,10 @@ voice or stage channel**, computed with role and member overwrites read from Dis
 hidden from the bot, or whose overwrites it cannot read, counts as gone; a channel that is gone is read only by the owner
 or an `Administrator`. The rows, pages and totals of `list` hold only messages of channels the reader passes this check
 for.
+
+A thread is read as its channel, and counts as gone once Discord no longer answers for it. `list` asks about at most 50
+threads, the newest first: past them a thread is left out for all but the owner and administrators. `show` answers the
+same for a message that is not there and for one the reader may not read.
 
 - Each read writes its `audit_event` in the transaction of the read, before the answer: the reader and the message or
   channel; a member filtered by is the row's target, never its detail; no content. A refusal for the channel is recorded
@@ -280,6 +286,14 @@ The message log's settings are version **1**: `privacyPolicyUrl` (the address; e
 `noticeChannelId` (a channel id or null) and `ignoredChannelIds` (an array of channel ids). The writer and the purge read
 these keys in the database as stored, with no upgrade: under any other version nothing is recorded and the list removes
 nothing. A new version changes those reads in the same change.
+
+`recordedSince` is the time, on the database's clock, at which a channel last **became** recorded: the address first
+set, a channel no longer ignored, or the notice channel moved. Only the module's service sets it, and the writer stores
+nothing posted before it, or before the log was switched on. Any other save leaves it, so that messages still queued are
+kept.
+
+The module can be switched on without the address or the intent: it records nothing until it has both, and the screen
+says which is missing. An ignored channel hidden from the bot cannot be shown in the menu and stays ignored.
 
 ## Under a flood
 

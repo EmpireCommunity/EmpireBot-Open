@@ -13,7 +13,9 @@ it and answer a health check. `bot` connects to Discord and has `/bot` (the memb
 modules, language, permissions, alerts and blocks) and a first moderation module (ban, permanent or temporary, kick, mute,
 warn, their undo and a member's history), which is off in a server until staff switch it on with `/bot modules` and grant its capabilities
 with `/bot permissions`. Its commands need the bot to have Ban Members, Kick Members and Moderate Members, and a role
-above the members it acts on. Members export and delete their own data with `/bot data`. The commands that change permissions or block members ask for a recent two-factor confirmation, which
+above the members it acts on. The message log, also off until switched on, lets staff read what an edited or deleted
+message said, once `/message-log settings` has the address of your privacy policy; it needs View Channels, Send
+Messages for its notice channel, and the Message Content Intent (`MESSAGE_CONTENT_INTENT=true`). Members export and delete their own data with `/bot data`. The commands that change permissions or block members ask for a recent two-factor confirmation, which
 `web` records: staff sign in with Discord on [its one page](#two-factor-verification-page). It needs the Server Members Intent turned on, and its commands are registered by a
 separate step ([gateway](packages/gateway/README.md)). The web process serves no panel yet. The phase 0 contracts were
 approved by the maintainers on 2026-12-08. The development plan and roadmap are in [docs/plan.md](docs/plan.md).
