@@ -35,6 +35,17 @@ the same day. It stays **proposed** until the maintainers approve it; the code i
 | Server departure dates set by the database | runtime, permissions, data | new migration; `bot` loses the write on `purge_after` |
 | Two-factor can be turned off only in development | runtime, permissions | `APP_PROFILE`; a development setup sets it |
 
+## Changes proposed for the verification page
+
+**Proposed**: it needs the maintainers' approval and a security review of the text.
+
+| Change | Contracts | Builders affected and migration path |
+|---|---|---|
+| One page records the two-factor login, with no session; the panel's login, session and API wait | panel, permissions | `web`; nothing published yet |
+| The login flow is kept in a cookie and derived values, not in `oauth_flow` | panel | no table and no purge job until the panel |
+| `web` loses the writes it does not use until the panel is built | runtime | new migration; the role tests change with it |
+| New `web` configuration keys; `bot` reads `PUBLIC_URL`; `createWebApp` takes its ports | panel, runtime, packages | `.env.example`, Compose file, apps |
+
 ## Requirements already fixed for later contracts
 
 Not written yet. Each of these contracts must include its rows.

@@ -28,6 +28,7 @@ Sections changed for the module system are **proposed** until the maintainers ap
 - `MEMBER_GRACE_DAYS` (default 30, from 1 to 3650) is read by `migrate`.
 - `ALERT_SUMMARY_THRESHOLD` and `ALERT_WINDOW_MINUTES` (default 10 and 10, each from 1 to 1440) are read by `bot`: the
   volume above which [change alerts](jobs.md#change-alerts) become one summary.
+- The keys of the web listener and login are in [panel.md](panel.md#configuration).
 - Per-server settings live in the database, never in the environment.
 - Development and production use different Discord applications, databases and secrets.
 
@@ -39,7 +40,7 @@ A process receives only its row. It **refuses to start** if it is given a secret
 |---|---|---|---|
 | Discord bot token | yes | **never** | never |
 | OAuth client secret | never | yes | never |
-| Session key (hashes session and CSRF values) | never | yes | never |
+| Session key (hashes session and CSRF values; derives the login flow values) | never | yes | never |
 | Pseudonym key (anonymizes records on deletion) | yes | never | never |
 | Database password | `bot` role | `web` role | `migrator` role |
 
@@ -65,7 +66,7 @@ Created by whoever operates the database (a Compose init script when self-hostin
 | `empirebot_owner` | no | nobody | owns both schemas and every object |
 | `empirebot_migrator` | yes | `migrate` only | member of the owner role; the only one that changes structure |
 | `empirebot_bot` | yes | `bot` | DML table by table; DML in `empirebot_jobs`; no DDL |
-| `empirebot_web` | yes | `web` | DML only on panel tables; **no access** to `empirebot_jobs` |
+| `empirebot_web` | yes | `web` | DML only on the tables it needs (below); **no access** to `empirebot_jobs` |
 
 - No role of the bot is a member of predefined server roles (such as `pg_read_server_files` or
   `pg_execute_server_program`), and none is allowed to change `session_replication_role`.
@@ -90,6 +91,12 @@ Created by whoever operates the database (a Compose init script when self-hostin
   is itself; a downstream executor also selects and updates the rows targeted at it. A downstream migration series adds
   the grants and policies of its own role.
 - A downstream process gets its own role with the same rules (`empirebot_<host>`).
+
+**Until the panel is built (proposed),** `web` serves only the
+[verification page](panel.md#first-version-the-verification-page), so a migration takes back every write it does not
+use: on settings, module switches, grants, command rules, `permission_revision` and `audit_event`. It keeps its reads and
+`SELECT`, `INSERT`, `UPDATE` and `DELETE` on `staff_verification`. The table below is what the panel needs; its
+migration grants those writes again.
 
 | Table group ([data.md](data.md)) | `bot` | `web` |
 |---|---|---|

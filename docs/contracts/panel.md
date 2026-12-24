@@ -10,6 +10,186 @@ Sections changed for the module system are **proposed** until the maintainers ap
 
 `web` serves the single-page app and the API from one origin, with no CORS. It holds no bot token.
 
+## First version: the verification page
+
+**Proposed.** Decisions: OD-61 (the panel comes later; the two-factor login stays), OD-35. Until the panel is built,
+`web` serves one page: a staff member signs in with Discord, and the page records that their account has two-factor on.
+**It opens no session**, shows no server data and changes nothing but `staff_verification`. Of the rest of this file,
+only [the edge access check](#optional-edge-access-check-cloudflare-access) and the client address rule under
+[Session](#session) apply to it; Login, Session, Mirror freshness and API v1 describe the panel.
+
+Discord facts, checked 2026-12-24 (`discord-dev` plugin and the pages named):
+
+| Fact | Source |
+|---|---|
+| Scope `identify` returns the user `id` and `mfa_enabled` (whether the account has two-factor on) | [User object](https://docs.discord.com/developers/resources/user#user-object) |
+| `state` binds the request to the browser; the response carries `iss` = `https://discord.com` | [State and security](https://docs.discord.com/developers/topics/oauth2#state-and-security), [issuer identification](https://docs.discord.com/developers/topics/oauth2#issuer-identification) |
+| PKCE: only `S256`; a verifier of 43 to 128 characters, sent again at the exchange | [PKCE](https://docs.discord.com/developers/topics/oauth2#authorization-code-grant-pkce) |
+| Token and revocation requests are form encoded only; revoking a token ends the whole authorization | [OAuth2](https://docs.discord.com/developers/topics/oauth2#authorization-code-grant) |
+| 401, 403 and 429 answers count towards a temporary block of the address, shared with anything else behind it | [Invalid request limit](https://docs.discord.com/developers/topics/rate-limits#invalid-request-limit-aka-cloudflare-bans) |
+
+**What it proves:** that the Discord account that authorized has two-factor on. Discord does not say whether a code was
+typed in that browser session, so a browser already signed in to Discord passes without one.
+
+### Routes
+
+All `GET`, below the path of `PUBLIC_URL`. Any other path or method is 404; `HEAD` is not answered, so that nothing but a
+real visit consumes a callback. Request bodies are refused and each query value is at most 512 characters.
+
+| Route | Does |
+|---|---|
+| `/` | the page: what it is for, what is stored, a link to sign in. Also `/assets/verify.css`. No script, nothing from other origins |
+| `/auth/login` | starts the flow and redirects to Discord |
+| `/auth/callback` | the only redirect URI (`PUBLIC_URL` + `/auth/callback`); finishes the flow and renders the result |
+
+### Flow
+
+**Start** (`/auth/login`), with no database write:
+
+1. Build the flow value `v1.<expiry>.<nonce>`: expiry 10 minutes ahead, nonce 32 random bytes.
+2. Derive, with HMAC-SHA-256 under the session key and a distinct label each, `state` and the PKCE `code_verifier` from
+   the flow value (both base64url). The verifier never leaves the server.
+3. Set the flow cookie to the flow value and redirect to `https://discord.com/oauth2/authorize` with
+   `response_type=code`, `client_id`, `scope=identify`, `redirect_uri`, `state`, `code_challenge`,
+   `code_challenge_method=S256` and `prompt=consent`.
+
+**Callback** (`/auth/callback`), in this order:
+
+1. With `error`: say it was cancelled. Nothing else happens.
+2. The flow cookie is present, well formed and not expired, and `state` equals the one derived from it (constant time).
+   Then `iss` = `https://discord.com` and `code` is present. Otherwise: invalid or expired, **no call to Discord**.
+3. Exchange the code at `https://discord.com/api/v10/oauth2/token`: form encoded, client secret by HTTP Basic,
+   `grant_type=authorization_code`, `code`, `redirect_uri`, `code_verifier`. The answer must be a `Bearer` token whose
+   `scope` holds `identify`.
+4. `GET /users/@me` with that token. Only `id` and `mfa_enabled` are read.
+5. `mfa_enabled` not `true` (absent included): **delete** the person's `staff_verification`, whatever their roles or the
+   state of the mirror, and stop.
+6. [Eligibility](#eligibility). Eligible: insert or replace `staff_verification` with the time of this login.
+7. After a successful exchange, on every path, failures included: revoke the token
+   (`/oauth2/token/revoke`, form encoded, same client authentication). No access or refresh token is stored. A failed
+   revocation is tried once more, logged, and does not change the answer.
+
+Calls to Discord go to fixed URLs, follow no redirect and time out after 10 seconds. The exchange is never retried: a
+code works once. A second callback with the same code is refused by Discord and shows "invalid or expired".
+
+### Eligibility
+
+`staff_verification` is written only for a person who **holds** `core.panel.access` or a sensitive capability of an
+installed module in at least one server the bot is in. Holding is as in
+[changing grants](permissions.md#changing-grants-and-command-rules): the server owner holds every capability; a setup
+capability is also held with `Administrator` or `Manage Server`; otherwise a role of the person (`@everyone` included)
+is granted it and none is denied it. It is computed from the mirror by one function in `bot-core`, next to `authorize`,
+without the two-factor step.
+
+Only a **fresh** server ([freshness](permissions.md#panel-two-factor-and-freshness)) can make someone eligible. When none
+does and a server the bot is in is not fresh, the answer is "try later", not a refusal. No answer names a server or
+says which one counted. The record gives nothing by itself: the bot still checks roles and capabilities at every action.
+
+### Cookie and lifetimes
+
+| Item | Value |
+|---|---|
+| Flow cookie | `__Host-empirebot_verify`; `Secure`, `HttpOnly`, `SameSite=Lax`, `Path=/`, no `Domain`, `Max-Age=600` |
+| Contents | the flow value only: no verifier, no token, nothing about the person |
+| End | deleted by a callback whose `state` matched; a new start replaces it |
+| Session | none: no session cookie, no `panel_session`, no `oauth_flow` table |
+| `staff_verification` | counts for 30 days ([two-factor](permissions.md#recent-two-factor-verification)); purged after that; removed by a login without two-factor and by "my data" erase |
+
+Stored: the Discord user id and the time, one row per person. Written by `web` only (callback, steps 5 and 6), only for
+the id Discord returned in that request, never for an id from the address, a cookie or a form. `bot` reads it and
+deletes it (erase, purge). No `audit_event`: the record is per person, not per server; the log line below is the trail.
+
+The database role of `web` needs no other write until the panel exists ([runtime](runtime.md#database-roles)).
+
+### What the person sees
+
+Language: the first `Accept-Language` preference starting with `pt` gives pt-BR, anything else en. The text lives in the
+`panel` namespace of the catalogs. No page shows a name, a server, a role or an internal detail.
+
+| Case | Status | pt-BR | en |
+|---|---|---|---|
+| The page | 200 | Confirme que sua conta do Discord usa a verificação em duas etapas para liberar os comandos de staff. Guardamos seu ID do Discord e o horário, por até 30 dias. Botão: **Entrar com o Discord** | Confirm that your Discord account uses two-factor authentication to unlock staff commands. We keep your Discord ID and the time, for up to 30 days. Button: **Sign in with Discord** |
+| Recorded | 200 | Verificação concluída. Os comandos que suas permissões liberam funcionam por 30 dias. Pode fechar esta página. | Verification complete. The commands your permissions allow work for 30 days. You can close this page. |
+| Two-factor off | 403 | Sua conta não tem a verificação em duas etapas ativada. Ative em Configurações de usuário > Minha conta e tente de novo. Qualquer verificação anterior foi removida. | Your account does not have two-factor authentication on. Turn it on in User Settings > My Account and try again. Any earlier verification was removed. |
+| Not eligible | 403 | Esta conta não tem permissão de staff que precise desta verificação. Nada foi registrado. Confira se entrou com a conta certa. | This account has no staff permission that needs this verification. Nothing was recorded. Check that you signed in with the right account. |
+| Cancelled at Discord | 200 | Você cancelou a autorização. Nada mudou. | You cancelled the authorization. Nothing changed. |
+| Invalid or expired (also `invalid_grant`) | 400 | Este pedido expirou ou não é válido. Comece de novo. | This request expired or is not valid. Start again. |
+| Discord failed, timed out or limited us | 503 | Não foi possível falar com o Discord agora. Tente de novo em alguns minutos. | We could not reach Discord. Try again in a few minutes. |
+| Mirror not fresh | 503 | O bot ainda está sincronizando o servidor. Tente de novo em alguns minutos. | The bot is still syncing the server. Try again in a few minutes. |
+| Too many attempts | 429 | Muitas tentativas. Aguarde alguns minutos. | Too many attempts. Wait a few minutes. |
+| Anything else (database, client secret refused) | 500 | Algo deu errado. Tente de novo mais tarde. | Something went wrong. Try again later. |
+
+Every result except "Recorded" links back to `/`. The edge access check refuses with a bare 403.
+
+### Headers
+
+Every response: `Content-Security-Policy: default-src 'none'; style-src 'self'; base-uri 'none'; form-action 'none';
+frame-ancestors 'none'`, `X-Content-Type-Options: nosniff`, `Referrer-Policy: no-referrer`, `Cache-Control: no-store`,
+`Cross-Origin-Opener-Policy: same-origin`, and `Strict-Transport-Security: max-age=31536000` when `PUBLIC_URL` is https.
+No CORS header.
+
+### Limits
+
+Kept in memory (one instance; a restart forgets them). A client is its [address](#session), IPv6 by /64; at most 10,000
+are remembered, the oldest dropped first. Over a limit: 429 with `Retry-After`.
+
+| Limit | Value |
+|---|---|
+| `/auth/login` and `/auth/callback` together, per client | 10 in 5 minutes |
+| `/` and assets, per client | 60 in 1 minute |
+| Code exchanges, all clients together | 30 in 1 minute, counted after step 2 of the callback |
+| After a 429 from Discord | no call to Discord until its `Retry-After` has passed |
+
+Behind a proxy that is not listed as trusted, every visitor shares one address and so one limit.
+
+### Logs
+
+Event types and opaque ids only: `verify.recorded` and `verify.removed` (user id), `verify.refused` (user id, cause code),
+`verify.invalid_flow` (cause code), `verify.discord_error` (step, status), `verify.revoke_failed` (status),
+`verify.rate_limited` (a count, at most once a minute), `security.access_denied`. Never an address (the request's or the
+client's), a code, `state`, verifier, cookie, token or secret.
+
+### Configuration
+
+Read by the config module, with the [rules for configuration](runtime.md#configuration). `web` keys:
+
+| Key | Rule |
+|---|---|
+| `PUBLIC_URL` | required. `https` origin, optionally with a path prefix, which the proxy keeps; no query, fragment, user or trailing slash. `http` only for `localhost` or `127.0.0.1` with `APP_PROFILE=development` |
+| `DISCORD_CLIENT_ID` | required; the application id, not a secret |
+| `DISCORD_CLIENT_SECRET[_FILE]` | required |
+| `SESSION_KEY[_FILE]` | required; derives the flow values. Changing it only ends logins in progress |
+| `WEB_HOST`, `WEB_PORT` | listener; `127.0.0.1` and `8080` by default. A container sets `WEB_HOST` |
+| `TRUSTED_PROXIES`, `CLIENT_ADDRESS_HEADER` | both or neither: addresses or CIDR ranges, and the one header read from them. With a list in the header, the right-most address that is not a trusted proxy |
+| `ACCESS_TEAM_DOMAIN`, `ACCESS_AUDIENCE` | both or neither: turns the edge access check on |
+
+`bot` also reads `PUBLIC_URL`, optional: when set, the `two_factor_required` refusal includes it.
+
+The owner of the Discord application registers the redirect URI, exactly, under OAuth2 → Redirects. `web` speaks plain
+HTTP and is published only behind an HTTPS reverse proxy.
+
+### Health
+
+As in [health](runtime.md#health): `web` is healthy with the database reachable and its listener open. Discord is not
+part of it, and the health port is not the public one.
+
+### Composition
+
+`createWebApp({ modules, catalogs, config, pool, logger, discord, clock })`: every port is mandatory, with no default.
+`modules` gives the sensitive capabilities; `discord` is the three calls above; tests inject a fake one. No environment
+variable changes where those calls go.
+
+### Test plan of the page
+
+- Start to record, end to end with a real database and a fake Discord; the token is revoked and appears nowhere.
+- No call to Discord without the cookie, with another flow's or an altered `state`, an expired or altered flow value,
+  a wrong or missing `iss`, or no `code`; `invalid_grant` shows invalid or expired.
+- `mfa_enabled` false or absent removes the record and writes none, also for a stale mirror and a person with no role.
+- Eligibility: owner, grant, deny over grant, `Manage Server`, no role, a member who left, a server left, stale mirror.
+- Token revoked on refusal and on a database failure.
+- Edge check, forged forwarded address, each limit at its boundary (clock injected), headers on errors too.
+- `web` is refused writes on grants, command rules, settings, modules, the revision and the audit log.
+
 ## Optional edge access check (Cloudflare Access)
 
 When configured, every request needs a valid `Cf-Access-Jwt-Assertion`: signature against the team's
