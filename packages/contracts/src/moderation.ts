@@ -7,7 +7,7 @@ import type { Person } from './data.js';
 
 export type PunishmentKind = 'ban' | 'kick' | 'mute' | 'warn';
 export type CaseState = 'pending' | 'applied' | 'failed' | 'unknown';
-export type CaseClosure = 'expired' | 'lifted' | 'lifted_by_hand' | 'voided' | 'not_found';
+export type CaseClosure = 'expired' | 'lifted' | 'lifted_by_hand' | 'replaced' | 'voided' | 'not_found';
 
 export interface ModerationCase {
   readonly guildId: string;
@@ -23,7 +23,7 @@ export interface ModerationCase {
   /** Null while the direct message has no outcome. */
   readonly messageSent: boolean | null;
   readonly createdAt: Date;
-  /** Of a mute. */
+  /** Of a mute or a temporary ban; null for a permanent ban. */
   readonly endsAt: Date | null;
   readonly undoBy: string | null;
   readonly undoReason: string | null;

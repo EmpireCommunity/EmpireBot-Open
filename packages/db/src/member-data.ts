@@ -64,7 +64,7 @@ export async function exportCoreData(db: DataClient, person: Person): Promise<Ex
     ],
     [
       'suspension',
-      `SELECT suspended_at AS "suspendedAt", lifted_at AS "liftedAt" FROM empirebot.staff_suspension
+      `SELECT suspended_at AS "suspendedAt", lifted_at AS "liftedAt", suspends FROM empirebot.staff_suspension
         WHERE ${own.where}`,
       own.values,
     ],
@@ -200,14 +200,12 @@ export async function purgeByAge(tx: DataClient, now: Date, tombstoneDays: numbe
     [now],
   );
   // A lifted suspension goes after the largest punishment window, 1 day: the counts start from the lift until then.
-  // The owner's, which suspends nothing, goes once announced and past it.
+  // A row that suspends nothing goes once announced and past it, by its mark and not by who owns the server now.
   removed += await count(
     tx,
-    `DELETE FROM empirebot.staff_suspension s USING empirebot.guild g
-      WHERE g.id = s.guild_id
-        AND (s.lifted_at <= $1::timestamptz - interval '1 day'
-             OR (s.user_id = g.owner_id AND s.announced_at IS NOT NULL
-                 AND s.suspended_at <= $1::timestamptz - interval '1 day'))`,
+    `DELETE FROM empirebot.staff_suspension
+      WHERE lifted_at <= $1::timestamptz - interval '1 day'
+         OR (NOT suspends AND announced_at IS NOT NULL AND suspended_at <= $1::timestamptz - interval '1 day')`,
     [now],
   );
   // A request still waiting for its job is never dropped: it is a deletion that has not happened.

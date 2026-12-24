@@ -1,6 +1,6 @@
 // The moderation service against a real PostgreSQL with the rights of bot, the real authorize and a fake Discord: the
 // order of the steps, the limits, pending and repeated requests, undo, recovery and reconciliation.
-import { afterAll, beforeAll, beforeEach, describe, expect, it } from 'vitest';
+import { afterAll, afterEach, beforeAll, beforeEach, describe, expect, it } from 'vitest';
 
 import type {
   CallResult,
@@ -584,6 +584,42 @@ describe('the limit', () => {
 
     for (let at = 0; at < 2; at += 1) expect(await over(MEMBER, OWNER)).toEqual(refusedWith('limit_reached'));
     expect(await suspensions()).toEqual([{ user_id: OWNER }]);
+  });
+
+  describe('when the server changes owner', () => {
+    const ownedBy = (userId: string) => query('UPDATE empirebot.guild SET owner_id = $2 WHERE id = $1', [HERE, userId]);
+    const marks = () =>
+      query('SELECT suspends, announced_at IS NULL AS untold FROM empirebot.staff_suspension WHERE user_id = $1', [MOD]);
+    afterEach(() => ownedBy(OWNER));
+
+    it('suspends a former owner only once they go over it again, in the same window too', async () => {
+      await ownedBy(MOD);
+      await kicks(10);
+      await over();
+      expect(await marks()).toEqual([{ suspends: false, untold: true }]);
+      await query('UPDATE empirebot.staff_suspension SET announced_at = now()');
+
+      await ownedBy(OWNER);
+      expect(await service().punish(request('warn'))).toMatchObject({ ok: true });
+      now += 1000;
+
+      expect(await over()).toEqual(refusedWith('limit_suspended'));
+      expect(await marks()).toEqual([{ suspends: true, untold: true }]);
+    });
+
+    it('keeps the suspension of whoever was owner for a while, whatever they went over then', async () => {
+      await kicks(10);
+      await over();
+      await ownedBy(MOD);
+      now += 11 * 60_000;
+      await kicks(10);
+      expect(await over()).toEqual(refusedWith('limit_reached'));
+
+      await ownedBy(OWNER);
+
+      expect(await marks()).toMatchObject([{ suspends: true }]);
+      expect(await over()).toMatchObject({ reasonKey: 'errors.actor_suspended' });
+    });
   });
 
   it('refuses the 31st case of any kind, without suspending', async () => {
