@@ -1,7 +1,6 @@
 import type { ModerationCase } from '@empirecommunity/bot-contracts';
 import { errorSummary } from '@empirecommunity/bot-core';
 import {
-  type CaseAudit,
   loadCasesToReconcile,
   loadPendingCases,
   settleCase,
@@ -46,13 +45,9 @@ export async function readBack({ port, clock }: Context, theCase: ModerationCase
   }
 }
 
-/** The audit row of a settled punishment, by its author; by the bot once the author is erased. */
-export function punishmentAudit({ authorId, kind, reason }: ModerationCase, state: Settlement['state']): CaseAudit {
-  const actor =
-    authorId === null
-      ? ({ actorKind: 'system', actorId: 'moderation.recovery' } as const)
-      : ({ actorKind: 'member', actorId: authorId } as const);
-  return { ...actor, capability: CAPABILITIES[kind], reason, outcome: state === 'applied' ? 'success' : 'failure' };
+/** The audit row of a settled punishment, without its actor. */
+export function punishmentAudit({ kind, reason }: ModerationCase, state: Settlement['state']): Settlement['audit'] {
+  return { capability: CAPABILITIES[kind], reason, outcome: state === 'applied' ? 'success' : 'failure' };
 }
 
 /** Settles one pending case from what Discord shows. Writes the audit row and sends no message. */
@@ -87,7 +82,12 @@ export async function recover(context: Context, olderThanMs: number): Promise<vo
 
 /** The open bans and mutes of the servers where the module is on: only a definite answer closes one. */
 export async function reconcile(context: Context): Promise<void> {
+  // A server that cannot be read once is left for the next run: each further read would likely fail the same way.
+  const unreadable = new Set<string>();
   await each(context, await loadCasesToReconcile(context.pool, MODULE_ID), async (theCase) => {
-    if ((await isInForce(context, theCase)) === false) await closeGone(context, theCase);
+    if (unreadable.has(theCase.guildId)) return;
+    const inForce = await isInForce(context, theCase);
+    if (inForce === null) unreadable.add(theCase.guildId);
+    if (inForce === false) await closeGone(context, theCase);
   });
 }

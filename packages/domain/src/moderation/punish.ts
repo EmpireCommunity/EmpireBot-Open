@@ -189,6 +189,9 @@ export async function punish(context: Context, request: PunishRequest): Promise<
   if (held) return held;
   const asked = await askDiscord(context, request);
   if (!asked.ok) return asked;
+  // Again: a rate limit may have held those reads, and whoever was demoted meanwhile does nothing.
+  const demoted = await authorizeStaff(context, staff, capability, targetId);
+  if (demoted) return demoted;
 
   const at = await context.clock();
   const reserved = await reserveCase(context.pool, {

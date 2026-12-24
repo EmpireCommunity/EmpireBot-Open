@@ -209,7 +209,15 @@ export interface Settlement {
   readonly messageSent: boolean | null;
   /** Closes the case at `at`: a failed one, and an unknown ban or mute that is not in force. */
   readonly close?: { readonly at: Date; readonly as: CaseClosure | null };
-  readonly audit: CaseAudit;
+  /** The actor is the case's author: settleCase names it from the row it wrote. */
+  readonly audit: Omit<CaseAudit, 'actorKind' | 'actorId'>;
+}
+
+// The bot once the author erased their data, also when they did so while the call was out: their id stays out.
+function authorOf({ authorId, authorErased }: ModerationCase): Pick<CaseAudit, 'actorKind' | 'actorId'> {
+  return authorId === null || authorErased
+    ? { actorKind: 'system', actorId: 'moderation.recovery' }
+    : { actorKind: 'member', actorId: authorId };
 }
 
 /** Only for a case still pending, with its audit row: null when something else settled it. */
@@ -226,7 +234,7 @@ export function settleCase(
         WHERE guild_id = $1 AND number = $2 AND state = 'pending' RETURNING ${CASE}`,
       [guildId, number, state, messageSent, close?.at ?? null, close?.as ?? null],
     );
-    if (settled) await insertCaseAudit(client, settled, audit);
+    if (settled) await insertCaseAudit(client, settled, { ...audit, ...authorOf(settled) });
     return settled;
   });
 }

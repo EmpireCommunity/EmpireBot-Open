@@ -13,6 +13,7 @@ import { createMirrorStore } from '../../packages/db/src/mirror.js';
 import { sampleMigrations } from '../../packages/db/src/sample.js';
 import { createModerationService, type ModerationService } from '../../packages/domain/src/index.js';
 import { type BotApp, createBotApp } from '../../packages/gateway/src/app.js';
+import { createRenderer } from '../../packages/gateway/src/render.js';
 import {
   APPLICATION,
   CHANNEL,
@@ -27,6 +28,7 @@ import {
 import { createTranslator, readCatalogs } from '../../packages/i18n/src/index.js';
 import { moderationBotPart } from '../../packages/modules/src/moderation/bot.js';
 import { moderationManifest } from '../../packages/modules/src/moderation/index.js';
+import { historyMessage } from '../../packages/modules/src/moderation/messages.js';
 import { sampleDataManifest } from '../../packages/modules/src/sample/index.js';
 
 const OWNER = '200000000000000009';
@@ -448,6 +450,12 @@ describe('a command that cannot be done', () => {
     }
   });
 
+  it('takes no case number the database could not hold', async () => {
+    const answer = await run('unwarn', AIDE, { case: 2_147_483_648, reason: REASON });
+
+    expect(answer.content).toBe(said('errors.invalid_input'));
+  });
+
   it('closes a mute already ended by hand, without a call', async () => {
     const number = Number((await cases()).find((one) => one['kind'] === 'mute' && one['closed_as'] === null)?.['number']);
     timeouts.delete(TARGET);
@@ -513,6 +521,35 @@ describe('text a member or a staff member wrote', () => {
     expect(page.length).toBeLessThanOrEqual(2000);
     expect(page.match(/Reason: /g)).toHaveLength(5);
     expect(page).toContain(said('moderation.history.page', { page: 1, pages: 2 }));
+  });
+
+  it.each(['en', 'pt-BR'])('fits a page in %s when every line is as long as it gets', (locale) => {
+    const at = new Date('2026-12-28T23:59:00Z');
+    const id = '18446744073709551615';
+    const longest = {
+      guildId: GUILD,
+      number: 2_147_483_647,
+      kind: 'warn',
+      targetId: id,
+      authorId: id,
+      authorErased: false,
+      reason: '['.repeat(512),
+      state: 'unknown',
+      messageSent: false,
+      createdAt: at,
+      endsAt: at,
+      undoBy: null,
+      undoReason: null,
+      closedAt: at,
+      closedAs: 'not_found',
+    } as const;
+    const totals = { ban: 1_000_000, kick: 1_000_000, mute: 1_000_000, warn: 1_000_000 };
+    const cases = Array.from({ length: 5 }, () => longest);
+
+    const spec = historyMessage({ user: id, page: 800_000, pageSize: 5, totals, cases });
+    const renderer = createRenderer(translator, 'moderation', () => undefined);
+
+    expect(renderer.message(spec, { locale, gender: null }).content.length).toBeLessThanOrEqual(2000);
   });
 
   it('is in no log', () => {

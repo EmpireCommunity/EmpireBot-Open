@@ -279,6 +279,28 @@ describe('a punishment', () => {
     expect([calls, await cases()]).toEqual([[], []]);
   });
 
+  it('asks for the permission again after the reads, so that one demoted meanwhile does nothing', async () => {
+    const demoting: ModerationPort = {
+      ...port,
+      async member(person) {
+        await query(`DELETE FROM empirebot.permission_grant WHERE role_id = 101 AND capability = 'moderation.ban'`);
+        return port.member(person);
+      },
+    };
+    try {
+      const outcome = await service({ port: demoting }).punish(request('ban'));
+
+      expect(outcome).toEqual(refusedWith('not_allowed', { reasonKey: 'errors.denied' }));
+      expect([calls, await cases()]).toEqual([[], []]);
+    } finally {
+      await query(
+        `INSERT INTO empirebot.permission_grant (guild_id, role_id, capability, effect)
+         VALUES ($1, 101, 'moderation.ban', 'allow')`,
+        [HERE],
+      );
+    }
+  });
+
   it('is refused while the mirror is not fresh', async () => {
     await query(`UPDATE empirebot.guild_sync SET heartbeat_at = now() - interval '1 hour'`);
     try {
@@ -468,13 +490,25 @@ describe('a failure', () => {
     expect(await cases('state')).toEqual([{ state: 'pending' }]);
   });
 
-  it('leaves the audit row of a case whose author was erased to the bot', async () => {
+  /** The deletion of "my data" of whoever made the case, less than a day after they did. */
+  const authorErases = () => inTransaction((tx) => eraseFromCases(tx, { guildId: HERE, userId: MOD }, new Date(now)));
+  const byTheBot = (outcome: string) => [{ actor_id: 'moderation.recovery', action: 'moderation.ban', outcome }];
+
+  it('leaves the audit row of a case whose author erased their data to the bot', async () => {
     await pending('ban');
-    await query('UPDATE empirebot.moderation_case SET author_id = NULL, author_erased = true');
+    await authorErases();
 
     await service().recover(0);
 
-    expect(await audit()).toEqual([{ actor_id: 'moderation.recovery', action: 'moderation.ban', outcome: 'failure' }]);
+    expect(await audit()).toEqual(byTheBot('failure'));
+  });
+
+  it('does so too when they erase it while the call is out', async () => {
+    say.beforeAnswer = authorErases;
+
+    await service().punish(request('ban'));
+
+    expect(await audit()).toEqual(byTheBot('success'));
   });
 });
 
@@ -789,6 +823,24 @@ describe('reconciliation', () => {
 
     expect(await cases('closed_as')).toEqual([{ closed_as: 'lifted_by_hand' }, { closed_as: 'lifted_by_hand' }]);
     expect(calls).toEqual([]);
+  });
+
+  it('leaves a server it cannot read after the first try', async () => {
+    await service().punish(request('ban'));
+    await service().punish(request('ban', '1000'));
+    await moduleOn(true);
+    let reads = 0;
+    const down: ModerationPort = {
+      ...port,
+      async ban() {
+        reads += 1;
+        throw new Error('unreadable');
+      },
+    };
+
+    await service({ port: down }).reconcile();
+
+    expect(reads).toBe(1);
   });
 
   it('never closes a pending case as lifted by hand', async () => {

@@ -45,7 +45,7 @@ export const moderationManifest = {
     },
     { ...command('unmute', 'mute'), options: [user, reason] },
     { ...command('warn', 'warn'), options: [user, reason] },
-    { ...command('unwarn', 'warn'), options: [{ name: 'case', type: 'integer', required: true, minValue: 1 }, reason] },
+    { ...command('unwarn', 'warn'), options: [{ name: 'case', type: 'integer', required: true, minValue: 1, maxValue: 2_147_483_647 }, reason] },
     {
       ...command('history', 'history'),
       options: [user, { name: 'page', type: 'integer', minValue: 1, maxValue: 1_000_000 }],
