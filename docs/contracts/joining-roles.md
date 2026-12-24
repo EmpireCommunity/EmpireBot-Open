@@ -176,8 +176,9 @@ these texts, the verification message or a panel, must hold `ViewChannel` and `S
 
 Queues live in memory. A restart loses the joins that wait, those held for the member list and the raid pause, however
 recent. A join dropped, lost so or missed for longer than 24 hours is not repaired: the member verifies, or staff give
-the role. While the server cannot be judged (the mirror is not up to date), its queue waits and tries again. **In a raid a join role lets in whoever joins**: screening, verification or turning the module off are
-the answer, until anti-raid exists.
+the role. While the server cannot be judged (the mirror is not up to date), its queue waits and tries again. **In a raid
+a join role lets in whoever joins**: screening, verification or turning the module off are the answer, until anti-raid
+exists.
 
 ## Stored data
 

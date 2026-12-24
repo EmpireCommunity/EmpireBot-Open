@@ -376,11 +376,10 @@ describe('join roles', () => {
   it('are not paused for members who were there when the screening state was first learned', async () => {
     const known = Array.from({ length: 60 }, (_, at) => member(id(1000 + at)));
     await bot.send('GUILD_MEMBER_ADD', member(ANA, { pending: true }));
-    for (const one of known) await query('INSERT INTO empirebot.member (guild_id, user_id, joined_at) VALUES ($1, $2, $3)', [
-      GUILD,
-      one.user.id,
-      one.joined_at,
-    ]);
+    for (const { user, joined_at: joinedAt } of known) {
+      const insert = 'INSERT INTO empirebot.member (guild_id, user_id, joined_at) VALUES ($1, $2, $3)';
+      await query(insert, [GUILD, user.id, joinedAt]);
+    }
 
     await start().sync(everyone(member(ANA, { pending: true }), ...known));
 
@@ -516,7 +515,8 @@ describe('the setup', () => {
     expect(view).toMatchObject({ warnings: [{ code: 'staffBelow', roleId: MODS }, { code: 'openServer' }] });
     await bot.setup.rolesChanged(GUILD);
     await bot.setup.rolesChanged(GUILD);
-    expect(told).toEqual([{ key: 'roles.alerts.staffBelow' }, { key: 'roles.alerts.staffBelowRole', params: { role: MODS } }]);
+    const listed = { key: 'roles.alerts.staffBelowRole', params: { role: MODS } };
+    expect(told).toEqual([{ key: 'roles.alerts.staffBelow' }, listed]);
   });
 
   it('names many staff roles below the bot in one alert, cut at 20', async () => {
@@ -548,8 +548,8 @@ describe('the setup', () => {
       windowMinutes: 10,
       sender: { send: async (_, __, sent) => void lines.push(...sent) },
     });
-    await alerts.deliver();
-    lines.length = 0;
+    // What the earlier changes left waiting would close the window.
+    await query('DELETE FROM empirebot.change_notice');
 
     await save(bot, { minAccountAgeDays: 0, raidPause: false });
     await alerts.deliver();
@@ -617,6 +617,8 @@ function part(on: Bot, userId = OWNER) {
 
 const revision = async () => String((await configuration.readSettings({ guildId: GUILD, moduleId: 'roles' })).revision);
 const keys = (said: readonly MessageSpec[]) => said.map(({ key }) => key);
+/** The screen, and the refusal it says as its last line. */
+const refusedWith = (said: readonly MessageSpec[]) => [...keys(said), said[0]?.lines?.at(-1)?.key];
 
 describe('the screens', () => {
   it('set the module up, post the button and verify through it', async () => {
@@ -654,17 +656,13 @@ describe('the screens', () => {
 
   it('say why they cannot post', async () => {
     const { press } = part(bot);
-    expect(keys(await press('post', await revision()))).toEqual([
-      'roles.settings.screen',
-      'roles.settings.errors.notConfigured',
-    ]);
+    const notConfigured = refusedWith(await press('post', await revision()));
+    expect(notConfigured).toEqual(['roles.settings.screen', 'roles.settings.errors.notConfigured']);
     await press('channel', await revision(), [CHANNEL]);
     discordDown = true;
 
-    expect(keys(await press('post', await revision()))).toEqual([
-      'roles.settings.screen',
-      'roles.settings.errors.postFailed',
-    ]);
+    const postFailed = refusedWith(await press('post', await revision()));
+    expect(postFailed).toEqual(['roles.settings.screen', 'roles.settings.errors.postFailed']);
   });
 
   it('ask before a role that members already hold is offered, and take only the yes of who asked', async () => {

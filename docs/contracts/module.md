@@ -97,17 +97,19 @@ Configuration inside Discord (F-120) covers what is in this table. Each module b
 
 ### Bot part
 
-`{ moduleId, commands, autocomplete, components, modals, members }`: handlers by command key and by action, matching
-the manifest exactly, and [member events](#member-events). A handler gets a narrow context and never a library object or the interaction token: `guildId`,
-`channelId`, `requestId` (the interaction id, not its token), `actor`, `interaction` (roles, [permissions.md](permissions.md#where-roles-and-permissions-come-from)),
-`locales: { member, guild }` and what was sent (of a component also `messageId`, the message it is on). It answers with i18n keys. Replies are **ephemeral unless asked
-otherwise**; a public one uses the server language, and its visibility must match a declared `defer`. Parameters are
-escaped by the context. Buttons are `{ action, shortId, labelKey, style }` and select menus `{ kind: 'string' | 'role' | 'channel', action,
-shortId, placeholderKey, min?, max?, disabled? }`, each menu on its own row, five rows in all: the context builds the
-`custom_id` with the id of the handler's own module. A `string` menu takes `options`, each `{ value, selected? }` with a
-`labelKey` (and `params?`) or a `label` shown as it is; a `role` or `channel` menu takes `selected`, the ids chosen
-when it opens, and a `channel` one `channelTypes`, the Discord types it offers. A reply uses the gender of the member who is answered, public ones included; a
-message about someone else sets `gender` (`null` for neutral).
+`{ moduleId, commands, autocomplete, components, modals, members }`: handlers by command key and by action, matching the
+manifest exactly, and [member events](#member-events). A handler gets a narrow context and never a library object or the
+interaction token: `guildId`, `channelId`, `requestId` (the interaction id, not its token), `actor`, `interaction`
+(roles, [permissions.md](permissions.md#where-roles-and-permissions-come-from)), `locales: { member, guild }` and what
+was sent (of a component also `messageId`, the message it is on). It answers with i18n keys. Replies are **ephemeral
+unless asked otherwise**; a public one uses the server language, and its visibility must match a declared `defer`.
+Parameters are escaped by the context. Buttons are `{ action, shortId, labelKey, style }` and select menus `{ kind:
+'string' | 'role' | 'channel', action, shortId, placeholderKey, min?, max?, disabled? }`, each menu on its own row, five
+rows in all: the context builds the `custom_id` with the id of the handler's own module. A `string` menu takes
+`options`, each `{ value, selected? }` with a `labelKey` (and `params?`) or a `label` shown as it is; a `role` or
+`channel` menu takes `selected`, the ids chosen when it opens, and a `channel` one `channelTypes`, the Discord types it
+offers. A reply uses the gender of the member who is answered, public ones included; a message about someone else sets
+`gender` (`null` for neutral).
 
 A message may also have `lines`: more keys with parameters in one message, where a parameter may have a maximum length
 the renderer applies after escaping.

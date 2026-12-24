@@ -285,7 +285,9 @@ export function createRoleSetup(options: RoleSetupOptions): RoleSetup {
       const more = roleIds.length - STAFF_ROLES_NAMED;
       const delivered = await alerts.tell(guildId, [
         { key: 'roles.alerts.staffBelow' },
-        ...roleIds.slice(0, STAFF_ROLES_NAMED).map((role) => ({ key: 'roles.alerts.staffBelowRole', params: { role } })),
+        ...roleIds
+          .slice(0, STAFF_ROLES_NAMED)
+          .map((role) => ({ key: 'roles.alerts.staffBelowRole', params: { role } })),
         ...(more > 0 ? [{ key: 'roles.alerts.staffBelowMore', params: { count: more } }] : []),
       ]);
       if (!delivered) for (const roleId of roleIds) told.delete(`${guildId}:${roleId}`);
