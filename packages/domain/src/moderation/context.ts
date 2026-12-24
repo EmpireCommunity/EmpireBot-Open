@@ -52,6 +52,8 @@ export type ModerationError =
         | 'limit_suspended'
         | 'not_in_server'
         | 'bot_cannot'
+        /** A temporary ban would give an end to a ban the bot did not make. */
+        | 'banned_outside'
         | 'no_open_case'
         | 'no_such_case'
         /** Discord could not be read: nothing was written or sent. */
@@ -73,7 +75,7 @@ export interface NoticeDetails {
   readonly kind: PunishmentKind;
   readonly number: number;
   readonly reason: string;
-  /** Of a mute. */
+  /** Of a mute or a temporary ban. */
   readonly endsAt: Date | null;
   /** False in the second message, after Discord refused what the first one announced. */
   readonly applied: boolean;
@@ -85,6 +87,8 @@ export type Punished = {
   readonly state: CaseState;
   /** Null when no direct message was tried, or nothing is known of one. */
   readonly messageSent: boolean | null;
+  /** Of a ban: null when it is permanent. */
+  readonly endsAt?: Date | null;
 };
 
 export const CAPABILITIES = {

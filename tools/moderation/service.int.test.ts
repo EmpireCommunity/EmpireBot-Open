@@ -249,7 +249,7 @@ describe('a punishment', () => {
   it('sends the message before a ban, and settles the case with its audit row', async () => {
     const outcome = await service().punish(request('ban'));
 
-    expect(outcome).toEqual({ ok: true, number: 1, state: 'applied', messageSent: true });
+    expect(outcome).toEqual({ ok: true, number: 1, state: 'applied', messageSent: true, endsAt: null });
     expect(calls).toEqual(['message', 'addBan']);
     expect(bans.get(MEMBER)).toBe(`#1 ${MOD} ${REASON}`);
     expect(await audit()).toEqual([{ actor_id: MOD, action: 'moderation.ban', outcome: 'success' }]);
@@ -448,6 +448,60 @@ describe('a punishment', () => {
       { number: 1, closed_as: 'lifted_by_hand' },
       { number: 2, closed_as: null },
     ]);
+  });
+});
+
+describe('a temporary ban', () => {
+  const day = 86_400_000;
+  const temporary = () => request('ban', MEMBER, { durationSeconds: 86_400 });
+
+  it('ends a duration after its reservation, and a ban without one has no end', async () => {
+    expect(await service().punish(temporary())).toMatchObject({ endsAt: new Date(now + day) });
+    expect(await service().punish(request('ban', '1000'))).toMatchObject({ endsAt: null });
+
+    const ends = await cases('ends_at');
+    expect(ends).toEqual([{ ends_at: new Date(now + day) }, { ends_at: null }]);
+    const own = await moderationData.export({ db: database.pool('empirebot_bot') } as never, { guildId: HERE, userId: '1000' });
+    expect(own[0]?.records[0]).toMatchObject({ endsAt: null });
+  });
+
+  it('is refused over a ban that no case accounts for, where a permanent one is not', async () => {
+    bans.set(MEMBER, 'by hand');
+
+    expect(await service().punish(temporary())).toEqual(refusedWith('banned_outside'));
+    expect([calls, await cases()]).toEqual([[], []]);
+    expect(await service().punish(request('ban'))).toMatchObject({ state: 'applied' });
+  });
+
+  it('is refused while the ban state cannot be read', async () => {
+    const down: ModerationPort = { ...port, ban: () => Promise.reject(new Error('unreadable')) };
+
+    expect(await service({ port: down }).punish(temporary())).toEqual(refusedWith('discord_unavailable'));
+    expect(await cases()).toEqual([]);
+  });
+
+  it.each([
+    ['', false],
+    [', also once the member erased their data', true],
+  ])('is lifted by the job after its end, and shows so in history and export%s', async (_, erased) => {
+    await service().punish(request('ban', MEMBER, { durationSeconds: 3600 }));
+    if (erased) await inTransaction((tx) => eraseFromCases(tx, { guildId: HERE, userId: MEMBER }, new Date(now)));
+    now += 3_600_000 - 1;
+    await service().expire(new AbortController().signal);
+    expect(bans.has(MEMBER)).toBe(true);
+    now += 1;
+
+    await service().expire(new AbortController().signal);
+
+    expect(bans.has(MEMBER)).toBe(false);
+    const history = await service().history(staff(PEER), MEMBER, 1);
+    expect(history.ok && history.cases).toMatchObject([{ closedAs: 'expired', endsAt: new Date(now) }]);
+    const own = await moderationData.export({ db: database.pool('empirebot_bot') } as never, { guildId: HERE, userId: MEMBER });
+    expect(own[0]?.records[0]).toMatchObject({ closedAs: 'expired', endsAt: new Date(now) });
+    const rows = await query(
+      `SELECT target_id FROM empirebot.audit_event WHERE actor_id = 'moderation.expiry' AND outcome = 'success'`,
+    );
+    expect(rows).toEqual([{ target_id: erased ? null : MEMBER }]);
   });
 });
 

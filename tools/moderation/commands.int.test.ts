@@ -342,17 +342,18 @@ describe('before it may be used', () => {
 // In order: each command is used once, as its cooldown is by the real clock.
 describe('each command', () => {
   const lines = (...texts: string[]) => texts.join('\n');
-  const done = (number: number) =>
-    lines(said('moderation.result.applied', { number }), said('moderation.message.sent'));
+  const done = (number: number, ...more: string[]) =>
+    lines(said('moderation.result.applied', { number }), ...more, said('moderation.message.sent'));
 
   it('ban tells the member first, and unban lifts it', async () => {
     const answer = await run('ban', MOD, { ...why, delete: '1d' });
 
-    expect([answer.content, answer.flags]).toEqual([done(1), EPHEMERAL]);
+    expect([answer.content, answer.flags]).toEqual([done(1, said('moderation.result.permanent')), EPHEMERAL]);
     expect(asked).toEqual([`message ${TARGET}`, `ban ${TARGET} 86400 #1 ${MOD} ${REASON}`]);
     expect(messages[0]?.body['content']).toBe(
       lines(
         said('moderation.notice.ban', { server: 'Synthetic server', number: 1 }),
+        said('moderation.notice.permanent'),
         said('moderation.notice.reason', { reason: REASON }),
       ),
     );
@@ -498,6 +499,24 @@ describe('text a member or a staff member wrote', () => {
     for (const sent of [reply, history]) expect(sent.allowed_mentions).toMatchObject({ parse: [] });
   });
 
+  it('says when a temporary ban ends, to the member, to staff and in the history', async () => {
+    members.set(TARGET, []);
+    messages.length = 0;
+
+    const answer = await run('ban', SENIOR, { user: TARGET, duration: '3d', reason: REASON });
+
+    const [made] = (await query(
+      'SELECT number, ends_at FROM empirebot.moderation_case ORDER BY number DESC LIMIT 1',
+    )) as { number: number; ends_at: Date }[];
+    const date = `${made?.ends_at.toISOString().slice(0, 16).replace('T', ' ')} UTC`;
+    expect(answer.content?.split('\n')).toContain(said('moderation.result.ends', { date }));
+    expect(String(messages[0]?.body['content']).split('\n')).toEqual(
+      expect.arrayContaining([said('moderation.notice.duration.3d'), said('moderation.notice.ends', { date })]),
+    );
+    const history = await run('history', SENIOR, { user: TARGET });
+    expect(history.content).toContain(`until ${date}`);
+  });
+
   it('still fits one page when 5 long reasons all need escaping', async () => {
     const staff = {
       guildId: GUILD,
@@ -524,13 +543,19 @@ describe('text a member or a staff member wrote', () => {
     expect(page).toContain(said('moderation.history.page', { page: 1, pages: 2 }));
   });
 
-  it.each(['en', 'pt-BR'])('fits a page in %s when every line is as long as it gets', (locale) => {
+  const longestShapes = ['warn', 'ban'].flatMap((kind) =>
+    ['en', 'pt-BR'].flatMap((locale) =>
+      (['not_found', 'lifted_by_hand', 'replaced'] as const).map((closedAs) => [locale, kind, closedAs] as const),
+    ),
+  );
+
+  it.each(longestShapes)('fits a page in %s of %s cases closed as %s, as long as they get', (locale, kind, closedAs) => {
     const at = new Date('2026-12-28T23:59:00Z');
     const id = '18446744073709551615';
     const longest = {
       guildId: GUILD,
       number: 2_147_483_647,
-      kind: 'warn',
+      kind: kind as 'warn' | 'ban',
       targetId: id,
       authorId: id,
       authorErased: false,
@@ -542,7 +567,7 @@ describe('text a member or a staff member wrote', () => {
       undoBy: null,
       undoReason: null,
       closedAt: at,
-      closedAs: 'not_found',
+      closedAs,
     } as const;
     const totals = { ban: 1_000_000, kick: 1_000_000, mute: 1_000_000, warn: 1_000_000 };
     const cases = Array.from({ length: 5 }, () => longest);
