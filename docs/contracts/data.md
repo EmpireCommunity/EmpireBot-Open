@@ -87,6 +87,7 @@ data: {
   export(ctx, { guildId, userId }): ExportSection[],
   erase(ctx, { guildId, userId }, at, tx): EraseReport,
   purge(ctx, now, tx): PurgeReport,
+  expire?(ctx, now, tx): PurgeReport,
   eraseGuild(ctx, guildId, tx): void,
 }
 ```
@@ -95,6 +96,11 @@ All hooks are **idempotent**, take the clock as an argument (`erase` the time th
 its tombstone is applied again) and run for every installed module, enabled or not. Erase
 hooks build their filter with **one shared helper** that never builds one without `user_id`, nor without `guild_id` for a
 table that has it.
+
+`purge` and `expire` are run again, each run in a transaction of its own, **until one reports `deleted: 0`**: a run does
+a bounded part of the work, and `deleted` counts only rows it removed. Work that only anonymizes gets no second run.
+`expire` is the part of `purge` that goes by the age of the row alone, with no departure or setting: it is what runs on
+a [restored database](#backups), and a module without it removes nothing there.
 
 - The core declares the core tables the same way; a missing `data` stops the boot.
 - The schema test covers every `bigint`, `text`, `varchar`, `json` and `jsonb` column of the application schema, arrays
@@ -151,9 +157,11 @@ first and skips an entry whose tombstone the database already holds, so that wha
 is not deleted again. Every other entry of the file is run, also one past `TOMBSTONE_RETENTION_DAYS`: only `export`
 drops those.
 
-**After a restore**, the tombstones are applied **and one purge runs** before the bot starts: a full image of a server
-holds the message tables, whose dumps leave their data out (`pg_dump --exclude-table-data`, as the backup instructions
-say). A host who keeps them counts its backup retention into what its privacy policy states.
+**After a restore**, the tombstones are applied and **what is past its age is removed** (the `expire` hooks and the
+core's retention by age) before the bot starts. Departed members and servers wait for the daily purge: the restored
+database may hold as gone who came back after the backup was made, until the bot has synchronized. A full image of a
+server holds the message tables, whose dumps leave their data out (`pg_dump --exclude-table-data`, as the backup
+instructions say). A host who keeps them counts its backup retention into what its privacy policy states.
 
 **Only an explicit erase writes a tombstone**; what the retention purge removed is not replayed. Restoring a backup can
 therefore bring such data back. The bot sees the departure again and purges it after at most one more grace period, which

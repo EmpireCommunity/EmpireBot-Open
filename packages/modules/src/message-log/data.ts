@@ -2,6 +2,7 @@ import type { DataField, ModuleData } from '@empirecommunity/bot-contracts';
 import {
   eraseFromMessageLog,
   eraseServerMessageLog,
+  expireMessageLog,
   exportMessageLog,
   purgeMessageLog,
 } from '@empirecommunity/bot-db';
@@ -28,5 +29,6 @@ export const messageLogData: ModuleData = {
   export: ({ db }, person) => exportMessageLog(db, person),
   erase: (_context, person, _at, tx) => eraseFromMessageLog(tx, person),
   purge: async (_context, now, tx) => ({ deleted: await purgeMessageLog(tx, now), anonymized: 0 }),
+  expire: async (_context, now, tx) => ({ deleted: await expireMessageLog(tx, now), anonymized: 0 }),
   eraseGuild: (_context, guildId, tx) => eraseServerMessageLog(tx, guildId),
 };

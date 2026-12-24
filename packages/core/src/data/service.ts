@@ -57,6 +57,11 @@ export interface DataService {
    * between two batches, and it then throws.
    */
   purge(signal?: AbortSignal): Promise<void>;
+  /**
+   * What is past its age and nothing else: no departed member or server, whom a restored database may wrongly hold as
+   * gone. Throws at the end when a part failed.
+   */
+  expire(): Promise<void>;
   tombstones(): Promise<Tombstone[]>;
   /** Runs the erase of each entry the database does not hold, on a restored database. */
   applyTombstones(tombstones: readonly Tombstone[]): Promise<void>;
@@ -137,13 +142,15 @@ async function exportPerson(runner: Runner, person: Person, maxFileBytes: number
   }
 }
 
+type Hook = ModuleData['purge'];
+
 // A hook removes what one transaction can, and is run again, each run committed, until one removes none: a backlog
 // keeps its progress whatever stops it.
-async function purgeInBatches(runner: Runner, data: ModuleData, at: Date, signal?: AbortSignal): Promise<void> {
+async function inBatches(runner: Runner, hook: Hook, at: Date, signal?: AbortSignal): Promise<void> {
   let deleted: number;
   do {
     signal?.throwIfAborted();
-    ({ deleted } = await transaction(runner.options.pool, (tx) => data.purge(runner.context, at, tx)));
+    ({ deleted } = await transaction(runner.options.pool, (tx) => hook(runner.context, at, tx)));
   } while (deleted > 0);
 }
 
@@ -151,7 +158,7 @@ async function purgeModules(runner: Runner, at: Date, failed: (part: string, err
   let complete = true;
   for (const { moduleId, data } of runner.modules) {
     try {
-      await purgeInBatches(runner, data, at, signal);
+      await inBatches(runner, data.purge, at, signal);
     } catch (error) {
       signal?.throwIfAborted();
       complete = false;
@@ -161,11 +168,46 @@ async function purgeModules(runner: Runner, at: Date, failed: (part: string, err
   // The core removes the members the others find their rows by: not before every module has run.
   if (!complete) return;
   try {
-    await purgeInBatches(runner, runner.core.data, at, signal);
+    await inBatches(runner, runner.core.data.purge, at, signal);
   } catch (error) {
     signal?.throwIfAborted();
     failed('core', error);
   }
+}
+
+// Every part runs; what failed is logged as it does, and the first failure is thrown at the end.
+function failures(logger: Logger) {
+  let failure: unknown;
+  return {
+    failed(part: string, error: unknown, guildId?: string) {
+      failure ??= error;
+      logger.error('data.purge_failed', { part, ...(guildId && { guildId }), ...errorSummary(error) });
+    },
+    throwFirst() {
+      if (failure !== undefined) throw failure;
+    },
+  };
+}
+
+async function expireAll(runner: Runner): Promise<void> {
+  const { pool, logger, tombstoneDays } = runner.options;
+  const at = runner.options.now ? runner.options.now() : await databaseNow(pool);
+  const { failed, throwFirst } = failures(logger);
+  for (const { moduleId, data } of [...runner.modules, runner.core]) {
+    const { expire } = data;
+    if (!expire) continue;
+    try {
+      await inBatches(runner, expire, at);
+    } catch (error) {
+      failed(moduleId, error);
+    }
+  }
+  try {
+    await transaction(pool, (tx) => purgeByAge(tx, at, tombstoneDays));
+  } catch (error) {
+    failed('retention', error);
+  }
+  throwFirst();
 }
 
 // One transaction for a whole server, with its row locked: everything of it goes, or nothing does.
@@ -181,11 +223,7 @@ async function purgeAll(runner: Runner, signal?: AbortSignal): Promise<void> {
   const { pool, logger, tombstoneDays } = runner.options;
   // The database's clock dates what is purged here, so it decides what is old, unless a test injects one.
   const at = runner.options.now ? runner.options.now() : await databaseNow(pool);
-  let failure: unknown;
-  const failed = (part: string, error: unknown, guildId?: string) => {
-    failure ??= error;
-    logger.error('data.purge_failed', { part, ...(guildId && { guildId }), ...errorSummary(error) });
-  };
+  const { failed, throwFirst } = failures(logger);
   await purgeModules(runner, at, failed, signal);
   try {
     await transaction(pool, (tx) => purgeByAge(tx, at, tombstoneDays));
@@ -200,7 +238,7 @@ async function purgeAll(runner: Runner, signal?: AbortSignal): Promise<void> {
       failed('server', error, guildId);
     }
   }
-  if (failure !== undefined) throw failure;
+  throwFirst();
 }
 
 export function createDataService(options: DataServiceOptions): DataService {
@@ -244,6 +282,7 @@ export function createDataService(options: DataServiceOptions): DataService {
       await resumeErases();
       await purgeAll(runner, signal);
     },
+    expire: () => expireAll(runner),
     tombstones: () => loadTombstones(pool),
     async applyTombstones(tombstones) {
       let applied = 0;

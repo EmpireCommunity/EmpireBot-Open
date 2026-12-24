@@ -1,9 +1,14 @@
 // The message log at rest, on a real PostgreSQL with the rights of bot: what is stored and what never is, erase, purge,
 // export, and that the text of a member reaches no other place. It lives here because it joins the core, a module and
 // the gateway.
+import { mkdtempSync, rmSync, writeFileSync } from 'node:fs';
+import { tmpdir } from 'node:os';
+import path from 'node:path';
+
 import { afterAll, beforeAll, beforeEach, describe, expect, it, vi } from 'vitest';
 
 import { installedManifests } from '../../apps/bot/src/modules.js';
+import { runTombstones } from '../../apps/bot/src/tombstone-file.js';
 import type { DataClient, ModuleManifest, RecordedEvent } from '../../packages/contracts/src/index.js';
 import { ConfigError } from '../../packages/core/src/config/error.js';
 import { createDataService, type DataServiceOptions } from '../../packages/core/src/data/service.js';
@@ -432,6 +437,48 @@ describe('the purge', () => {
     await purge().purge();
     expect(await count('message_log_message')).toBe(0);
     expect(await count('member')).toBe(0);
+  });
+});
+
+describe('a restored database', () => {
+  it('loses what is past its age on apply, and no member or server it wrongly holds as gone', async () => {
+    const past = created({ postedAt: Date.now() - 8 * DAY });
+    const kept = created({ authorId: ANOTHER });
+    await write(kept);
+    await query(
+      `INSERT INTO empirebot.message_log_message
+         (guild_id, message_id, channel_id, author_id, content, attachments, stickers, forwarded, posted_at)
+       VALUES ($1, $2, $3, $4, 'old', 0, 0, false, $5)`,
+      [HERE, past.messageId, CHANNEL, MEMBER, new Date(past.postedAt)],
+    );
+    // As a backup made before they came back holds them, longer than the grace ago by now.
+    await query(
+      `INSERT INTO empirebot.member (guild_id, user_id, left_at) VALUES ($1, $2, now() - interval '31 days')`,
+      [HERE, ANOTHER],
+    );
+    await query('ALTER TABLE empirebot.guild DISABLE TRIGGER set_departure_dates');
+    try {
+      await query(
+        `UPDATE empirebot.guild SET left_at = now() - interval '31 days', purge_after = now() - interval '1 day'
+          WHERE id = $1`,
+        [HERE],
+      );
+    } finally {
+      await query('ALTER TABLE empirebot.guild ENABLE TRIGGER set_departure_dates');
+    }
+    const folder = mkdtempSync(path.join(tmpdir(), 'restore-'));
+    const file = path.join(folder, 'tombstones.json');
+    writeFileSync(file, '{"version":1,"tombstones":[]}');
+
+    try {
+      await runTombstones(service(), { command: 'apply', file }, { retentionDays: 45, now: async () => new Date() });
+    } finally {
+      rmSync(folder, { recursive: true, force: true });
+    }
+
+    expect(await query('SELECT message_id AS id FROM empirebot.message_log_message')).toEqual([{ id: kept.messageId }]);
+    expect(await count('guild', `id = ${HERE}`)).toBe(1);
+    expect(await count('member')).toBe(1);
   });
 });
 

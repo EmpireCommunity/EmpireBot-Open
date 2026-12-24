@@ -177,10 +177,11 @@ const OF_IGNORED = `
   UNION ALL
   ${listed('parent_channel_id')}`;
 
-/** At most PURGE_MESSAGES messages, with their versions; the caller runs it again until it removes none. */
-export async function purgeMessageLog(tx: DataClient, now: Date): Promise<number> {
+// At most PURGE_MESSAGES messages, with their versions, of the reasons given; the caller runs it again until it removes
+// none.
+async function removeFound(tx: DataClient, now: Date, reasons: readonly string[]): Promise<number> {
   let removed = 0;
-  for (const found of [PAST_RETENTION, OF_DEPARTED, OF_IGNORED]) {
+  for (const found of reasons) {
     if (removed >= PURGE_MESSAGES) break;
     const { rowCount } = await tx.query(
       `DELETE FROM empirebot.message_log_message WHERE (guild_id, message_id) IN (${found} LIMIT $2)`,
@@ -190,6 +191,14 @@ export async function purgeMessageLog(tx: DataClient, now: Date): Promise<number
   }
   return removed;
 }
+
+/** Past retention, of members gone longer than the grace, and of channels now ignored. */
+export const purgeMessageLog = (tx: DataClient, now: Date): Promise<number> =>
+  removeFound(tx, now, [PAST_RETENTION, OF_DEPARTED, OF_IGNORED]);
+
+/** Past retention only. */
+export const expireMessageLog = (tx: DataClient, now: Date): Promise<number> =>
+  removeFound(tx, now, [PAST_RETENTION]);
 
 /** The member's own messages, in pages so that no one read passes the statement timeout. */
 export async function exportMessageLog(db: DataClient, person: Person): Promise<ExportSection[]> {

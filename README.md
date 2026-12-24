@@ -124,7 +124,7 @@ tombstones export    # regularly, for example after each backup
 
 # Restoring an older backup: pause the scheduled export until the last command below. Before the bot starts:
 docker compose up migrate    # starts postgres too
-tombstones apply             # erases what was deleted since, then runs one purge
+tombstones apply             # erases what was deleted since, then removes what is past its age
 docker compose up -d
 ```
 

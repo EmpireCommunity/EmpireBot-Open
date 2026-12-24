@@ -74,6 +74,7 @@ export { eraseFromAutomodState, eraseServerAutomodState, exportAutomodState } fr
 export {
   eraseFromMessageLog,
   eraseServerMessageLog,
+  expireMessageLog,
   exportMessageLog,
   MAX_VERSIONS,
   PURGE_MESSAGES,

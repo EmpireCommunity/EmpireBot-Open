@@ -37,8 +37,11 @@ All notable changes to this project are documented here. The format follows
   that `apply` would refuse, and both commands tell the age of an entry by the database clock, not the host's.
 - **The audit row of a refused permission change** names the roles and channels of every refused entry, not only those
   of the first.
-- **`tombstones apply` also runs one purge**, so that a restored database holds nothing past its retention before the
-  bot starts.
+- **`tombstones apply` also removes what is past its age**, so that a restored database holds nothing past its retention
+  before the bot starts. Departed members and servers wait for the daily purge. A module may declare `expire`, the part
+  of its purge that goes by age alone.
+- **A module's `purge` hook is run again until it reports `deleted: 0`**, each run committed: a run removes a bounded
+  part and counts only the rows it removed.
 - **The daily purge removes departed members 100 at a time**, each batch committed, instead of all of them in one
   transaction that a large backlog could keep open past the time of its job.
 - **A tombstone dated in the future** is refused with its own error code, `tombstone_in_future`, instead of the one for
