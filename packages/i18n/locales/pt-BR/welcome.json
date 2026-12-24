@@ -37,8 +37,10 @@
     },
     "noText": "-# Ainda sem texto: nada é publicado.",
     "text": "> {{text}}",
+    "longText": "-# Este texto tem {{length}} caracteres e não cabe aqui: o botão de escrever o abre inteiro.",
     "help": "-# Boas-vindas: {member}, {server}, {count}. Despedida: {username}, {server}, {count}. Só quem é recebido é notificado; links no formato [texto](endereço) são recusados.",
     "errors": {
+      "channelFirst": "Escolha o canal primeiro: o texto é escrito para o canal em que será publicado.",
       "unavailable": "Não deu para ler o servidor agora. Tente de novo em instantes.",
       "botChannel": "O bot não consegue ver e escrever nesse canal.",
       "actorChannel": "Você não consegue ver e escrever nesse canal, então não pode escolhê-lo nem escrever o texto dele.",

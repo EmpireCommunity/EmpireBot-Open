@@ -65,6 +65,8 @@ export interface MemberArrival {
   readonly kind: 'joined' | 'screened' | 'learned';
   readonly pending: boolean | null;
   readonly bot: boolean;
+  /** Found in the member list, not told as it happened: it may be long past. */
+  readonly listed?: boolean;
 }
 
 /** Someone the mirror had as a member who left. */

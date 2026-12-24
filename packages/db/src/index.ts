@@ -57,6 +57,7 @@ export {
 } from './member-data.js';
 export {
   isMemberBlocked,
+  loadBlockedMembers,
   loadLocaleFacts,
   removeMemberBlock,
   saveMemberBlock,

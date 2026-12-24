@@ -291,7 +291,8 @@ export function createBotApp(options: BotAppOptions): BotApp {
       ),
       // A plain address stays a link, without its preview.
       flags: MessageFlags.SuppressEmbeds,
-      allowed_mentions: { parse: [], users: pingedUserIds },
+      // Discord refuses a message that lists an id twice.
+      allowed_mentions: { parse: [], users: [...new Set(pingedUserIds)] },
     };
     await until(signal, rest.post(Routes.channelMessages(channelId), { body, signal }));
   };

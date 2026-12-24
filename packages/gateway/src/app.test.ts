@@ -446,7 +446,7 @@ describe('posted messages', () => {
     const signal = new AbortController().signal;
     const text = `@everyone @here <@&5> <@${USER}> https://example.com ${'\\['.repeat(1500)}`;
 
-    await app.postText(ALLOWED, CHANNEL, () => text, [USER], signal);
+    await app.postText(ALLOWED, CHANNEL, () => text, [USER, USER], signal);
 
     const [route, { body }] = present(post.mock.calls[0]) as unknown as [string, { body: Record<string, unknown> }];
     expect(route).toBe(Routes.channelMessages(CHANNEL));

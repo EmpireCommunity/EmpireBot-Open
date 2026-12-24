@@ -1,10 +1,10 @@
-import type { MemberArrival, MemberDeparture, Person } from '@empirecommunity/bot-contracts';
+import type { MemberArrival, MemberDeparture } from '@empirecommunity/bot-contracts';
 import { type AlertService, type ConfigurationService, errorSummary, type Logger } from '@empirecommunity/bot-core';
 
 /**
  * Posts the welcome and farewell texts (docs/contracts/joining-roles.md, "Welcome text" and "Bursts and rate limits"):
- * at most one message per channel in 10 s, naming up to 10 members and counting the rest. What waits is in memory, and
- * no name is stored.
+ * at most one message per channel in 10 s, naming up to 10 members and counting the rest, and no member twice in
+ * 10 minutes. What waits is in memory, and no name is stored.
  */
 
 export const GREETING_INTERVAL_MS = 10_000;
@@ -13,6 +13,11 @@ export const GREETINGS_NAMED = 10;
 export const GREETING_REFUSED_PAUSE_MS = 10 * 60_000;
 /** A join found later than this is not welcomed. */
 const LATE_JOIN_MS = 24 * 60 * 60_000;
+/** How many of one batch of arrivals are looked up: the message names ten and counts the rest. */
+export const GREETINGS_JUDGED = 100;
+/** Who waits or was greeted this recently is not greeted again; no more than this many are remembered. */
+export const GREETING_REPEAT_MS = 10 * 60_000;
+const REMEMBERED = 10_000;
 /** How long a post may take. */
 const CALL_MS = 10_000;
 
@@ -27,8 +32,8 @@ export interface WelcomeSettings {
 
 export interface GreeterOptions {
   readonly configuration: Pick<ConfigurationService, 'isModuleEnabled' | 'readSettings'>;
-  /** Blocked from the bot: neither welcomed nor named. */
-  readonly isBlocked: (person: Person) => Promise<boolean>;
+  /** Which of these are blocked from the bot: neither welcomed nor named. */
+  readonly blockedAmong: (guildId: string, userIds: readonly string[]) => Promise<ReadonlySet<string>>;
   readonly server: (guildId: string) => Promise<{ readonly name: string; readonly members: number } | null>;
   /** A text of data as it is shown, with no markdown, mention or link of its own. */
   readonly escape: (value: string) => string;
@@ -83,6 +88,17 @@ export function createGreeter(options: GreeterOptions): Greeter {
   const { configuration, logger, escape, now = Date.now } = options;
   const channels = new Map<string, Channel>();
   let stopped = false;
+  // Member ids by server and greeting, oldest first: leaving and coming back earns no second message.
+  const recent = new Map<string, number>();
+
+  function unseen(guildId: string, greeting: Greeting, userId: string): boolean {
+    const key = `${guildId}:${greeting}:${userId}`;
+    if ((recent.get(key) ?? 0) > now()) return false;
+    recent.delete(key);
+    recent.set(key, now() + GREETING_REPEAT_MS);
+    if (recent.size > REMEMBERED) recent.delete(recent.keys().next().value as string);
+    return true;
+  }
 
   // Null while the module is off.
   const settingsOf = async (guildId: string): Promise<WelcomeSettings | null> => {
@@ -121,10 +137,11 @@ export function createGreeter(options: GreeterOptions): Greeter {
       state.told = false;
     } catch (error) {
       logger.warn('welcome.post_failed', { guildId, ...errorSummary(error) });
-      // Missing access, or no such channel.
+      // Missing access, or no such channel: the only failures staff can do something about. Another passes by itself.
       const { status } = error as { status?: number };
-      if (status === 403 || status === 404) state.next = now() + GREETING_REFUSED_PAUSE_MS;
-      // Told again at the next failure when this one did not arrive.
+      if (status !== 403 && status !== 404) return true;
+      state.next = now() + GREETING_REFUSED_PAUSE_MS;
+      // Told again at the next refusal when this one did not arrive.
       const line = { key: 'welcome.alerts.postFailed', params: { channel: channelId } };
       state.told ||= await options.alerts.tell(guildId, line);
     }
@@ -160,7 +177,13 @@ export function createGreeter(options: GreeterOptions): Greeter {
     ).unref();
   }
 
-  function add(guildId: string, channelId: string, greeting: Greeting, names: readonly string[]): void {
+  function add(
+    guildId: string,
+    channelId: string,
+    greeting: Greeting,
+    names: readonly string[],
+    uncounted = 0,
+  ): void {
     if (stopped || names.length === 0) return;
     const state = channels.get(channelId) ?? {
       guildId,
@@ -174,7 +197,8 @@ export function createGreeter(options: GreeterOptions): Greeter {
     channels.set(channelId, state);
     const batch = state.waiting.get(greeting) ?? { named: [], more: 0 };
     state.waiting.set(greeting, batch);
-    // Once each: who leaves and comes back within one wait is named once, and Discord refuses a repeated id.
+    batch.more += uncounted;
+    // Once each, also when a long pause outlasts what is remembered: Discord refuses a repeated id.
     for (const name of names) {
       if (batch.named.includes(name)) continue;
       if (batch.named.length < GREETINGS_NAMED) batch.named.push(name);
@@ -186,28 +210,28 @@ export function createGreeter(options: GreeterOptions): Greeter {
   return {
     async arrived(guildId, arrivals) {
       // Welcome is sent after screening, and bots are neither welcomed nor named. A member who was there already, and
-      // whose screening was only now learned, is no newcomer.
-      const due = arrivals.filter(
-        ({ bot, pending, kind, joinedAt }) =>
-          !bot &&
-          pending === false &&
-          (kind === 'screened' || (kind === 'joined' && Date.parse(joinedAt ?? '') >= now() - LATE_JOIN_MS)),
-      );
+      // whose screening was only now learned, is no newcomer. Nor is an old member whose screening the member list shows
+      // to have ended while nobody was looking.
+      const due = arrivals.filter(({ bot, pending, kind, joinedAt, listed }) => {
+        if (bot || pending !== false || kind === 'learned') return false;
+        return (kind === 'screened' && !listed) || Date.parse(joinedAt ?? '') >= now() - LATE_JOIN_MS;
+      });
       if (due.length === 0) return;
       const settings = await settingsOf(guildId);
       if (!settings?.welcomeText || settings.welcomeChannelId === null) return;
-      const welcomed: string[] = [];
-      for (const { userId } of due) {
-        if (!(await options.isBlocked({ guildId, userId }))) welcomed.push(userId);
-      }
-      add(guildId, settings.welcomeChannelId, 'welcome', welcomed);
+      const fresh = due.map(({ userId }) => userId).filter((userId) => unseen(guildId, 'welcome', userId));
+      if (fresh.length === 0) return;
+      const judged = fresh.slice(0, GREETINGS_JUDGED);
+      const blocked = await options.blockedAmong(guildId, judged);
+      const welcomed = judged.filter((userId) => !blocked.has(userId));
+      add(guildId, settings.welcomeChannelId, 'welcome', welcomed, fresh.length - judged.length);
     },
     async left(guildId, { userId, username, bot, pending }) {
       // Who never got through the screening was never welcomed either.
       if (bot || pending === true || username === '') return;
       const settings = await settingsOf(guildId);
       if (!settings?.farewellText || settings.farewellChannelId === null) return;
-      if (await options.isBlocked({ guildId, userId })) return;
+      if ((await options.blockedAmong(guildId, [userId])).has(userId) || !unseen(guildId, 'farewell', userId)) return;
       add(guildId, settings.farewellChannelId, 'farewell', [username]);
     },
     async idle() {

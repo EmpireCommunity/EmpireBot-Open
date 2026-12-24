@@ -15,8 +15,8 @@ import { welcomeManifest } from './index.js';
 
 /** The settings screen and what happens when members come and go. */
 
-/** How much of each text the screen shows: the two must fit in one message. */
-const PREVIEW = 500;
+/** What the two texts may take of the screen, whose own words need the rest of the 2000 characters of a message. */
+const SCREEN_ROOM = 1500;
 /** Text and announcement channels. */
 const POSTABLE = [0, 5];
 const GREETINGS: readonly Greeting[] = ['welcome', 'farewell'];
@@ -33,17 +33,24 @@ const askingOf = ({ guildId, channelId, actor, interaction }: Staffed) => ({
   staff: { actor, interaction, ...(channelId !== null && { channelId }) },
 });
 
-function greetingLines({ settings }: WelcomeView, greeting: Greeting): MessageLine[] {
-  const channel = settings[`${greeting}ChannelId`];
-  const text = settings[`${greeting}Text`];
-  return [
-    channel === null
-      ? { key: `welcome.settings.${greeting}.off` }
-      : { key: `welcome.settings.${greeting}.channel`, params: { channel } },
-    text === null
-      ? { key: 'welcome.settings.noText' }
-      : { key: 'welcome.settings.text', params: { text }, max: { text: PREVIEW } },
-  ];
+// No less than what is shown of a text: each sign may get a backslash before it.
+const shownLength = (text: string) => text.length + (text.match(/[^\p{L}\p{N}\s]/gu)?.length ?? 0);
+
+// Each text whole or not at all, so that whoever picks a channel has seen what will be posted there.
+function greetingLines({ settings }: WelcomeView): MessageLine[] {
+  let room = SCREEN_ROOM;
+  return GREETINGS.flatMap((greeting): MessageLine[] => {
+    const channel = settings[`${greeting}ChannelId`];
+    const text = settings[`${greeting}Text`];
+    const where: MessageLine =
+      channel === null
+        ? { key: `welcome.settings.${greeting}.off` }
+        : { key: `welcome.settings.${greeting}.channel`, params: { channel } };
+    if (text === null) return [where, { key: 'welcome.settings.noText' }];
+    if (shownLength(text) > room) return [where, { key: 'welcome.settings.longText', params: { length: text.length } }];
+    room -= shownLength(text);
+    return [where, { key: 'welcome.settings.text', params: { text } }];
+  });
 }
 
 export function screenOf(view: WelcomeView): MessageSpec {
@@ -63,7 +70,7 @@ export function screenOf(view: WelcomeView): MessageSpec {
   };
   return {
     key: 'welcome.settings.screen',
-    lines: [...GREETINGS.flatMap((greeting) => greetingLines(view, greeting)), { key: 'welcome.settings.help' }],
+    lines: [...greetingLines(view), { key: 'welcome.settings.help' }],
     selects: GREETINGS.map(select),
     buttons: GREETINGS.map((greeting) => ({
       action: `${greeting}-write`,
@@ -88,13 +95,27 @@ export function welcomeBotPart({ greeter, setup }: WelcomeServices) {
       await context.update(screenOf(view));
       if (!outcome.ok) await context.reply({ key: outcome.reasonKey });
     };
-    components[`${greeting}-write`] = (context) =>
-      context.showModal({ action: `${greeting}-text`, shortId: context.shortId });
+    // The modal starts with the text of now, and carries the revision it was read at.
+    components[`${greeting}-write`] = async (context) => {
+      const current = await setup.read(askingOf(context));
+      if (!current.ok) return context.reply({ key: current.reasonKey });
+      const text = current.settings[`${greeting}Text`];
+      if (text === null && current.settings[`${greeting}ChannelId`] === null) {
+        return context.reply({ key: 'welcome.settings.errors.channelFirst' });
+      }
+      await context.showModal({
+        action: `${greeting}-text`,
+        shortId: String(current.revision),
+        ...(text !== null && { values: { text } }),
+      });
+    };
     // Submitted empty, the text is taken away.
     modals[`${greeting}-text`] = async (context) => {
       const asking = askingOf(context);
       const written = (context.fields['text'] ?? '').trim();
-      const outcome = await setup.save({ ...asking, greeting, text: written === '' ? null : written });
+      const revision = Number(context.shortId);
+      const text = written === '' ? null : written;
+      const outcome = await setup.save({ ...asking, greeting, text, revision });
       if (!outcome.ok) return context.reply({ key: outcome.reasonKey });
       const view = await setup.view(asking);
       await context.reply(view.ok ? screenOf(view) : { key: view.reasonKey });

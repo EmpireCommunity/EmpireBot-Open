@@ -85,6 +85,8 @@ export interface ModalSpec {
   /** An action of this module declared with type "modal". */
   readonly action: string;
   readonly shortId: string;
+  /** What each text input starts with, by field id. */
+  readonly values?: Readonly<Record<string, string>>;
 }
 
 export interface HandlerContext {

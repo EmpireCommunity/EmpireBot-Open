@@ -178,9 +178,7 @@ export function createRoleSetup(options: RoleSetupOptions): RoleSetup {
 
   async function mayPost({ guildId, staff }: Asking, channelId: string): Promise<Outcome> {
     const found = await serverOf(guildId);
-    if (!found) return refuse('unavailable');
-    const channels = await channelsOf(guildId);
-    const refused = refusedToPost(found.server, guildId, found.botId, staff, channels, channelId);
+    const refused = await refusedToPost(found, guildId, staff, () => channelsOf(guildId), channelId);
     return refused ? refuse(refused) : { ok: true };
   }
 

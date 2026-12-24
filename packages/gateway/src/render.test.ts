@@ -1,9 +1,15 @@
 import { createTranslator } from '@empirecommunity/bot-i18n';
 import { describe, expect, it } from 'vitest';
 
-import { createRenderer } from './render.js';
+import { createRenderer, escapeText } from './render.js';
 
-const texts = { items_one: '{{count}} item of {{who}}', items_other: '{{count}} items of {{who}}' };
+const texts = {
+  items_one: '{{count}} item of {{who}}',
+  items_other: '{{count}} items of {{who}}',
+  'components.edit.title': 'Edit',
+  'components.edit.fields.kept': 'Kept',
+  'components.edit.fields.blank': 'Blank',
+};
 const translator = createTranslator(new Map([['en', new Map([['lab', texts]])]]));
 
 describe('a rendered message', () => {
@@ -40,6 +46,32 @@ describe('the lines of a message', () => {
     const backslashes = /\\*(?=…$)/.exec(cut)?.[0].length ?? 0;
     expect(backslashes % 2).toBe(0);
     expect(cut).not.toMatch(/\p{Surrogate}/u);
+  });
+});
+
+describe('a text of data inside a staff text', () => {
+  it('closes no link that the text around it opens', () => {
+    expect(escapeText('[a](b)')).toBe('\\[a\\]\\(b\\)');
+  });
+});
+
+describe('a modal', () => {
+  const renderer = createRenderer(translator, 'lab', (action) => ({
+    action,
+    type: 'modal',
+    public: true,
+    fields: [
+      { id: 'kept', style: 'short', maxLength: 10 },
+      { id: 'blank', style: 'short', maxLength: 10 },
+    ],
+  }));
+
+  it('starts each text input with what it is given', () => {
+    const modal = renderer.modal('edit', 'x', { locale: 'en', gender: null }, { kept: 'before' }) as {
+      components: { component: { value?: string } }[];
+    };
+
+    expect(modal.components.map(({ component }) => component.value)).toEqual(['before', undefined]);
   });
 });
 

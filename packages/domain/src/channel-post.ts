@@ -32,18 +32,21 @@ export function inChannel(
 
 export const speaks = (bits: bigint) => (bits & ViewChannel) !== 0n && (bits & SendMessages) !== 0n;
 
-/** Who is refused: the bot, the staff member, or neither. `channels` are those the bot can view. */
-export function refusedToPost(
-  server: ServerRoles,
+/**
+ * Who is refused: the bot, the staff member, or neither. `found` is null when the server cannot be read, and `channels`
+ * reads those the bot can view.
+ */
+export async function refusedToPost(
+  found: { readonly server: ServerRoles; readonly botId: string } | null,
   guildId: string,
-  botId: string,
   staff: Staff,
-  channels: Channels,
+  channels: () => Promise<Channels>,
   channelId: string,
-): 'unavailable' | 'botChannel' | 'actorChannel' | null {
+): Promise<'unavailable' | 'botChannel' | 'actorChannel' | null> {
   const { actor, interaction } = staff;
-  if (actor.kind !== 'member' || !interaction) return 'unavailable';
-  const channel = channels.find((one) => one.channelId === channelId);
+  if (!found || actor.kind !== 'member' || !interaction) return 'unavailable';
+  const { server, botId } = found;
+  const channel = (await channels()).find((one) => one.channelId === channelId);
   if (!channel || !speaks(inChannel(server, guildId, botId, server.botRoleIds, channel))) return 'botChannel';
   if (actor.userId === server.ownerId) return null;
   return speaks(inChannel(server, guildId, actor.userId, interaction.actorRoleIds, channel)) ? null : 'actorChannel';

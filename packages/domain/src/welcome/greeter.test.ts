@@ -6,6 +6,7 @@ import {
   createGreeter,
   GREETING_INTERVAL_MS,
   GREETING_REFUSED_PAUSE_MS,
+  GREETING_REPEAT_MS,
   type GreeterOptions,
   type WelcomeSettings,
 } from './greeter.js';
@@ -42,11 +43,11 @@ const greeter = (options: Partial<GreeterOptions> = {}) =>
       isModuleEnabled: async () => enabled,
       readSettings: async () => ({ revision: 1, value: { ...settings } }),
     },
-    isBlocked: async ({ userId }) => userId === id(66),
+    blockedAmong: async (_, userIds) => new Set(userIds.filter((userId) => userId === id(66))),
     server: async () => ({ name: 'My *server* [x', members: 42 }),
     escape: (value) => value.replace(/[*_[\]()<]/g, '\\$&'),
     post: async (_, __, compose, users) => {
-      if (fail) throw new Error('no access');
+      if (fail) throw Object.assign(new Error('no access'), { status: 403 });
       posts.push({ text: compose((key, params) => `${key}:${String(params?.['count'])}`), users });
     },
     alerts: {
@@ -134,6 +135,8 @@ describe('greetings', () => {
       joined(66),
       joined(23, { joinedAt: late }),
       joined(24, { joinedAt: late, kind: 'screened' }),
+      // Found in the member list, as after a long absence.
+      joined(25, { joinedAt: late, kind: 'screened', listed: true }),
     ]);
     await one.left(GUILD, { userId: id(20), username: 'bot', bot: true, pending: false });
     await one.left(GUILD, { userId: id(21), username: 'waiting', bot: false, pending: true });
@@ -167,7 +170,7 @@ describe('greetings', () => {
     const one = greeter();
     const join = async (end: number) => {
       await one.arrived(GUILD, [joined(end)]);
-      await next();
+      await vi.advanceTimersByTimeAsync(GREETING_REFUSED_PAUSE_MS);
     };
 
     fail = true;
@@ -184,16 +187,59 @@ describe('greetings', () => {
     expect(posts).toHaveLength(1);
   });
 
-  it('name once who comes back within one wait', async () => {
+  it('greet a member once in 10 minutes, however often they leave and come back', async () => {
     const one = greeter();
+    const eleventh = id(30);
+    const loop = async () => {
+      await one.arrived(GUILD, [joined(30)]);
+      await one.left(GUILD, { userId: eleventh, username: 'x', bot: false, pending: false });
+    };
+
+    await one.arrived(
+      GUILD,
+      Array.from({ length: 10 }, (_, at) => joined(20 + at)),
+    );
+    for (let at = 0; at < 50; at += 1) await loop();
+    await next();
+    await loop();
+    await next();
+
+    expect(posts.map(({ users }) => users.length)).toEqual([10, 0]);
+    expect(posts[0]?.text).toContain('welcome.more:1,');
+    await vi.advanceTimersByTimeAsync(GREETING_REPEAT_MS);
+    await loop();
+    await next();
+    await next();
+    expect(posts).toHaveLength(4);
+    await one.stop();
+  });
+
+  it('look up one batch in one go, and count without looking past the first hundred', async () => {
+    const blockedAmong = vi.fn(async () => new Set<string>());
+    const one = greeter({ blockedAmong });
+
+    await one.arrived(
+      GUILD,
+      Array.from({ length: 500 }, (_, at) => joined(1000 + at)),
+    );
+    await settle();
+
+    expect(blockedAmong.mock.calls).toEqual([[GUILD, Array.from({ length: 100 }, (_, at) => id(1000 + at))]]);
+    expect(posts[0]?.text).toContain('welcome.more:490');
+    await one.stop();
+  });
+
+  it('say nothing to staff about a failure that passes by itself', async () => {
+    const one = greeter({
+      post: async () => {
+        throw Object.assign(new Error('unavailable'), { status: 503 });
+      },
+    });
 
     await one.arrived(GUILD, [joined(20)]);
     await settle();
-    await one.arrived(GUILD, [joined(21)]);
-    await one.arrived(GUILD, [joined(21)]);
-    await next();
 
-    expect(posts.map(({ users }) => users)).toEqual([[id(20)], [id(21)]]);
+    expect(told).toEqual([]);
     await one.stop();
   });
 

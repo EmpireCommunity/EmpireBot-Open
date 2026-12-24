@@ -13,7 +13,12 @@ All notable changes to this project are documented here. The format follows
   be pinged, no display name is ever sent, bots are skipped, masked links are refused and each channel gets at most one
   message in 10 s. Bot parts may declare `members.left`; a member whose rules screening was only now learned arrives as
   `learned`, not as a newcomer; `BotApp.postText` posts a staff text. A save that offers several roles reads the
-  channels from Discord once. See the [README](README.md#welcome-and-farewell).
+  channels from Discord once. A modal may start with values, and a member arrival says whether it was found in the
+  member list (`listed`). See the [README](README.md#welcome-and-farewell).
+
+  For a host that builds its own app: add `welcomeManifest` to the manifests of bot, web and migrate, compose
+  `welcomeBotPart` with its services in the bot, deploy the commands again, and give the bot View Channel and Send
+  Messages in the channels chosen. A `MirrorStore` of your own reports `bot` in member writes and arrivals.
 
 - **Join roles and verification** ([contract](docs/contracts/joining-roles.md)). The `roles` module is installed, off
   until a server turns it on: `/roles settings` (up to three join roles, a verification role, channel and minimum account

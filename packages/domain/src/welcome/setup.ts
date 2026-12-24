@@ -31,14 +31,16 @@ interface Asking {
 }
 
 export interface WelcomeSetup {
+  /** What is stored, without a call to Discord: quick enough to open a modal with. */
+  read(request: Asking): Promise<Outcome<Pick<WelcomeView, 'revision' | 'settings'>>>;
   view(request: Asking): Promise<Outcome<WelcomeView>>;
-  /** A channel or a text of one greeting. Without `revision`, over what is stored now: a modal carries none. */
+  /** A channel or a text of one greeting, over the settings of `revision`: refused when they changed since. */
   save(
     request: Asking & {
       readonly greeting: Greeting;
       readonly channelId?: string | null;
       readonly text?: string | null;
-      readonly revision?: number;
+      readonly revision: number;
     },
   ): Promise<Outcome>;
 }
@@ -61,23 +63,30 @@ export function createWelcomeSetup(options: WelcomeSetupOptions): WelcomeSetup {
   async function mayPost({ guildId, staff }: Asking, channelId: string): Promise<Outcome> {
     const botId = options.botUserId();
     const server = botId === undefined ? null : await loadServerRoles(pool, guildId, botId, []);
-    if (!server || botId === undefined) return refuse('unavailable');
-    const refused = refusedToPost(server, guildId, botId, staff, await channelsOf(guildId), channelId);
+    const found = server && botId !== undefined ? { server, botId } : null;
+    const refused = await refusedToPost(found, guildId, staff, () => channelsOf(guildId), channelId);
     return refused ? refuse(refused) : { ok: true };
   }
 
+  const read: WelcomeSetup['read'] = async (request) => {
+    const current = await stored(request);
+    return current.ok ? { ok: true, revision: current.revision, settings: current.value } : current;
+  };
+
   return {
+    read,
+
     async view(request) {
-      const current = await stored(request);
+      const current = await read(request);
       if (!current.ok) return current;
       const channelIds = (await channelsOf(request.guildId)).map(({ channelId }) => channelId);
-      return { ok: true, revision: current.revision, settings: current.value, channelIds };
+      return { ...current, channelIds };
     },
 
     async save({ greeting, channelId, text, revision, ...request }) {
       const current = await stored(request);
       if (!current.ok) return current;
-      if (revision !== undefined && current.revision !== revision) {
+      if (current.revision !== revision) {
         return { ok: false, reasonKey: 'errors.stale_revision' };
       }
       if (text && MASKED_LINK.test(text)) return refuse('maskedLink');
@@ -87,6 +96,8 @@ export function createWelcomeSetup(options: WelcomeSetupOptions): WelcomeSetup {
         ...(text !== undefined && { [`${greeting}Text`]: text }),
       };
       const posted = value[`${greeting}ChannelId`];
+      // A text is written for the channel it is posted in: without one, nobody's right to post it could be checked.
+      if (text && posted === null) return refuse('channelFirst');
       // Taking the channel or the text away posts nothing, so it asks for no right there.
       if (posted !== null && text !== null) {
         const allowed = await mayPost(request, posted);

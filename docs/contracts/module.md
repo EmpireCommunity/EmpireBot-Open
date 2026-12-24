@@ -50,7 +50,7 @@ arrive with their first producer ([jobs.md](jobs.md)).
 | `defaultMemberPermissions` | on the manifest for `/<module id>`, and on a command only for `user` and `message`; never per subcommand |
 | `defer` | commands: `ephemeral` or `public`; components: `ephemeral` or `update`; absent when the handler answers at once or opens a modal |
 | `cooldownSeconds` | commands only |
-| `components` | `{ action, type: 'button' \| 'select' \| 'modal', capability \| public, command?, defer?, fields? }`. A received interaction of another type is refused. `command` names the command whose channel rules and denies apply, and is **required with `public: true`** (without it, the boot fails). A modal declares its text inputs, and its texts are `<module>.components.<action>.title` and `.fields.<id>` |
+| `components` | `{ action, type: 'button' \| 'select' \| 'modal', capability \| public, command?, defer?, fields? }`. A received interaction of another type is refused. `command` names the command whose channel rules and denies apply, and is **required with `public: true`** (without it, the boot fails). A modal declares its text inputs, and its texts are `<module>.components.<action>.title` and `.fields.<id>`; `showModal` may give each input a starting value (`values`, by field id) |
 
 ### Settings and switches
 
@@ -226,7 +226,8 @@ A bot part may declare `members`; its handlers run where its module is on, with 
 | `stop()`                     | the process is ending                                                                      |
 
 `kind` is `joined` (a membership not seen before), `screened` (screening ended) or `learned` (a member who was there
-already, whose screening state the mirror did not know: **not a newcomer**). `username` is the account name from the
+already, whose screening state the mirror did not know: **not a newcomer**). `listed` says that the arrival was found in the member
+list rather than told as it happened, so it may be long past. `username` is the account name from the
 leave event, never a display name or nickname, and neither it nor `bot` is stored. A leave that happens while the bot is
 not connected tells no handler. Of `rolesChanged`, one runs and one waits per server.
 

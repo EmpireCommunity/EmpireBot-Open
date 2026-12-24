@@ -156,13 +156,26 @@ these texts, the verification message or a panel, must hold `ViewChannel` and `S
 | `{server}`, `{count}` | both | server name, escaped like `{username}`; member count |
 
 - **Only the welcomed members can be pinged:** `allowedMentions: { parse: [], users: [their ids] }`. `@everyone`,
-  `@here`, role and other user mentions in the text notify nobody.
+  `@here`, role and other user mentions in the text notify nobody. The bot posts these texts through `BotApp.postText`,
+  which pings only the ids it is given, each once, suppresses link previews and cuts at 2000.
+- **A text is written for a chosen channel**: without one it is refused. A channel taken away keeps its text, and the
+  settings screen shows each text whole, so that who chooses a channel sees what will be posted there; one that does not
+  fit is named with its length and opens whole in the modal. A modal is refused when the settings changed since it
+  opened. The welcome settings are written only through `WelcomeSetup`, which holds these checks.
 - **Never a display name or nickname**: free member text could publish an invite or a mention through the bot. **Bots are
   neither welcomed nor named**: their names are free text too.
 - The message is cut before 2000 characters, never inside an escape.
-- A masked link (`[text](address)`) is refused; a plain address stays a link, without previews. Writing it needs `welcome.configure`, recent two-factor, and is
-  announced to staff.
-- Welcome is sent after screening. A message stays in Discord: an erase does not remove it.
+- A masked link (`[text](address)`) is refused; a plain address stays a link, without previews, also one in the server
+  name, which `{server}` repeats and the server's administrators set. Writing it needs `welcome.configure`, recent
+  two-factor, and is announced to staff. Removing a text or a channel asks for no right in the channel.
+- Welcome is sent after screening, and only for who has just arrived: a join told more than 24 hours late is not
+  welcomed, nor is a screening that the member list shows to have ended on such a join, nor a member whose screening state
+  was only now learned (`learned`). Screening that ends while the bot watches has no age limit.
+- **The farewell names whoever leaves, kicked and banned members too**; not who is still on the screening or is blocked
+  from the bot.
+- A member is welcomed, and named in a farewell, once in 10 minutes.
+- What waits to be posted is lost on a restart, and a leave while the bot is not connected gets no farewell. A message
+  stays in Discord: an erase does not remove it.
 
 ## Bursts and rate limits
 
@@ -171,7 +184,7 @@ these texts, the verification message or a panel, must hold `ViewChannel` and `S
 | Role work on join | a queue per server of 1,000 (5,000 in all), one at a time per server; the library waits on rate limits |
 | A full queue | dropped and **counted**; staff are told how many got no join role, at most once in 10 minutes |
 | A role call Discord refuses | none in that server for 10 minutes; staff are told once; who waits for a join role keeps waiting |
-| Welcome and farewell | at most one message per channel every 10 s, naming up to 10 and counting the rest; after Discord refuses one (no access, no channel), that channel waits 10 minutes |
+| Welcome and farewell | at most one message per channel every 10 s, naming up to 10 and counting the rest; after Discord refuses one (no access, no channel), that channel waits 10 minutes and staff are told once; another failure is only logged. Of one batch of arrivals 100 are looked up, the rest only counted |
 | Clicks | one change at a time per member |
 
 Queues live in memory. A restart loses the joins that wait, those held for the member list and the raid pause, however

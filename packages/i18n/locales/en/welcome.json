@@ -37,8 +37,10 @@
     },
     "noText": "-# No text yet: nothing is posted.",
     "text": "> {{text}}",
+    "longText": "-# This text has {{length}} characters and does not fit here: the write button opens it whole.",
     "help": "-# Welcome: {member}, {server}, {count}. Farewell: {username}, {server}, {count}. Only who is welcomed is pinged; links written as [text](address) are refused.",
     "errors": {
+      "channelFirst": "Choose the channel first: a text is written for the channel it is posted in.",
       "unavailable": "The server cannot be read right now. Try again in a moment.",
       "botChannel": "The bot cannot view and write in that channel.",
       "actorChannel": "You cannot view and write in that channel, so you cannot choose it or write its text.",

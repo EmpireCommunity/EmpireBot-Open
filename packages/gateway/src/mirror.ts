@@ -332,7 +332,7 @@ function createSync(context: Context): MemberSync {
         if (server.dirty || server.broken || server.presence !== 'present') return;
         const written = await store.saveMemberList(guildId, members);
         // What waited for the list goes with what the list found.
-        const arrivals = [...(server.held ?? []), ...written];
+        const arrivals = [...(server.held ?? []), ...written.map((arrival) => ({ ...arrival, listed: true }))];
         server.held = null;
         if (arrivals.length > 0) deps.arrived?.(guildId, arrivals);
         context.sync.saved(guildId);

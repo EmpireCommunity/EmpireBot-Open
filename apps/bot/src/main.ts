@@ -87,7 +87,6 @@ await runProcess('bot', async () => {
     const welcome = composeWelcome({
       pool,
       configuration,
-      isBlocked: composed.ports.isBlocked,
       alerts: composed.alerts,
       logger,
       app: () => app,

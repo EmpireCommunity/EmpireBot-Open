@@ -116,8 +116,10 @@ Turn the `welcome` module on with `/bot modules`, grant `welcome.configure` with
 view and write in a channel to choose it. The welcome may use `{member}`, `{server}` and `{count}`; the farewell
 `{username}`, `{server}` and `{count}`. The bot needs View Channel and Send Messages in those channels.
 
-Only the members being welcomed can be pinged, whatever the text says; display names and nicknames are never posted, and
-bots are neither welcomed nor named. Joins close together share one message, at most one per channel every 10 seconds.
+Choose the channel before writing its text. Only the members being welcomed can be pinged, whatever the text says;
+display names and nicknames are never posted, and bots are neither welcomed nor named. The farewell also names who was
+kicked or banned. Joins close together share one message, at most one per channel every 10 seconds, and nobody is
+greeted twice within 10 minutes.
 What is waiting to be posted is lost on a restart, and a member who leaves while the bot is offline gets no farewell.
 
 ### Deleted data and backups

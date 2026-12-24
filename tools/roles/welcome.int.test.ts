@@ -12,6 +12,7 @@ import type {
   ModalSpec,
   ReplySpec,
 } from '../../packages/contracts/src/index.js';
+import { createAlertService } from '../../packages/core/src/alerts/service.js';
 import { createAuthorizer } from '../../packages/core/src/authorization/authorizer.js';
 import { coreManifest } from '../../packages/core/src/manifest.js';
 import { createConfigurationService } from '../../packages/core/src/services/configuration.js';
@@ -23,6 +24,7 @@ import {
   type TestDatabase,
 } from '../../packages/core/src/testkit/database.testkit.js';
 import { loadServerSummary } from '../../packages/db/src/joining.js';
+import { loadBlockedMembers } from '../../packages/db/src/member-state.js';
 import { createMirrorStore } from '../../packages/db/src/mirror.js';
 import { createGreeter, type Greeter, GREETING_INTERVAL_MS } from '../../packages/domain/src/welcome/greeter.js';
 import { createWelcomeSetup } from '../../packages/domain/src/welcome/setup.js';
@@ -92,7 +94,7 @@ function start(): Bot {
     configuration,
     logger,
     now: () => clock,
-    isBlocked: async () => false,
+    blockedAmong: (guildId, userIds) => loadBlockedMembers(pool, guildId, userIds),
     alerts: { tell: async () => true },
     escape: escapeText,
     server: (guildId) => loadServerSummary(pool, guildId),
@@ -217,10 +219,10 @@ function use(staffMember = owner) {
         values,
         messageId: id(998),
       } as unknown as ComponentContext),
-    submit: async (action: string, text: string) =>
+    submit: async (action: string, text: string, shortId?: string) =>
       part.modals?.[action]?.({
         ...base,
-        shortId: await revision(),
+        shortId: shortId ?? (await revision()),
         fields: { text },
       } as unknown as ModalContext),
   };
@@ -310,14 +312,72 @@ describe('welcome and farewell', () => {
   it('greets nobody who was already there when their screening is only now learned', async () => {
     await setUp();
     const members = [...present(), member(ANA)];
+    // Who joined long ago, and ended the screening while nobody was looking.
+    const long = member(CAIO, { ago: 25 * HOUR });
     await bot.send('GUILD_MEMBER_ADD', members.at(-1));
+    await bot.send('GUILD_MEMBER_ADD', { ...long, pending: true });
     posts.length = 0;
-    await query('UPDATE empirebot.member SET pending = NULL');
+    await query('UPDATE empirebot.member SET pending = NULL WHERE user_id <> $1', [CAIO]);
 
     // As after a restart: the list is read once per connection, with the join dates Discord keeps.
-    await start().sync([...members, member(BIA)]);
+    await start().sync([...members, long, member(BIA)]);
 
     expect(posts.map(({ users }) => users)).toEqual([[BIA]]);
+  });
+
+  it('writes a text only for a chosen channel, and over no text that changed since the modal opened', async () => {
+    const screen = use();
+    await screen.submit('welcome-text', 'Hi');
+    expect(screen.last()).toEqual(key('welcome.settings.errors.channelFirst'));
+    await screen.press('welcome-write');
+    expect(screen.last()).toEqual(key('welcome.settings.errors.channelFirst'));
+    expect([screen.modals, (await settings())['welcomeText']]).toEqual([[], null]);
+
+    await screen.press('welcome-channel', [CHANNEL]);
+    await screen.press('welcome-write');
+    const opened = screen.modals[0]?.shortId;
+    await use().submit('welcome-text', 'Theirs');
+    await screen.submit('welcome-text', 'Mine', opened);
+
+    expect(screen.last()).toEqual(key('errors.stale_revision'));
+    expect(await settings()).toMatchObject({ welcomeText: 'Theirs' });
+    // Without its channel the text stays, to be read and changed only once a channel is chosen again.
+    await screen.press('welcome-channel', []);
+    await screen.press('welcome-write');
+    expect(screen.modals.at(-1)?.values).toEqual({ text: 'Theirs' });
+  });
+
+  it('tells staff which channel and which text changed', async () => {
+    await setUp();
+    const lines: { key: string; params?: Readonly<Record<string, string | number>> }[] = [];
+    const alerts = createAlertService({
+      pool: database.pool('empirebot_bot'),
+      authorize: authorizer.authorize,
+      manifests,
+      logger,
+      threshold: 100,
+      windowMinutes: 10,
+      sender: { send: async (_, __, sent) => void lines.push(...sent) },
+    });
+    // What the earlier changes left waiting would close the window.
+    await query('DELETE FROM empirebot.change_notice');
+
+    const screen = use();
+    for (const greeting of ['welcome', 'farewell']) {
+      await screen.submit(`${greeting}-text`, '');
+      await screen.press(`${greeting}-channel`, []);
+    }
+    await alerts.deliver();
+
+    const announced = lines.flatMap(({ key: line, params }) =>
+      line === 'core.alerts.setting' ? String(params?.['keys']).split(', ') : [],
+    );
+    expect([...new Set(announced)].sort()).toEqual([
+      'farewellChannelId',
+      'farewellText',
+      'welcomeChannelId',
+      'welcomeText',
+    ]);
   });
 
   it('posts nothing while the module is off', async () => {
@@ -376,33 +436,38 @@ describe('welcome and farewell', () => {
     expect(await settings()).toMatchObject({ farewellChannelId: null });
   });
 
-  it('shows the screen and the modal, and fits long texts in one message in every language', async () => {
+  it('shows the screen and the modal, and each text whole or not at all, in every language', async () => {
     await setUp();
     const screen = use();
     await screen.submit('welcome-text', '[x'.repeat(500));
     await screen.submit('farewell-text', '  ');
     await screen.open();
-    await screen.press('welcome-write', [], '3');
+    await screen.press('welcome-write');
 
-    expect(screen.modals).toEqual([{ action: 'welcome-text', shortId: '3' }]);
+    expect(screen.modals).toMatchObject([{ action: 'welcome-text', values: { text: '[x'.repeat(500) } }]);
     expect(await settings()).toMatchObject({ farewellText: null });
-    const current = await settings();
+    const current = (await settings()) as unknown as Parameters<typeof screenOf>[0]['settings'];
     const components = new Map(welcomeManifest.components.map((one) => [one.action, one]));
     const renderer = createRenderer(translator, 'welcome', (action) => components.get(action as 'welcome-write'));
+    for (const locale of ['en', 'pt-BR'] as const) {
+      // Two that just fit, one that fits and one that does not, and two made of signs alone.
+      for (const [welcomeText, farewellText] of [
+        ['a'.repeat(750), 'b'.repeat(750)],
+        ['[x'.repeat(500), 'b'.repeat(1000)],
+        ['*'.repeat(1000), '['.repeat(1000)],
+      ] as const) {
+        const view = { revision: 9, channelIds: [CHANNEL], settings: { ...current, welcomeText, farewellText } };
+        const message = renderer.message(screenOf(view), { locale, gender: null }) as { content: string };
+        expect(message.content.length).toBeLessThanOrEqual(2000);
+      }
+    }
     const view = {
       revision: 9,
       channelIds: [CHANNEL],
-      settings: {
-        ...current,
-        farewellText: '[x'.repeat(500),
-      } as Parameters<typeof screenOf>[0]['settings'],
+      settings: { ...current, farewellText: 'b'.repeat(1000) },
     };
-    for (const locale of ['en', 'pt-BR'] as const) {
-      const message = renderer.message(screenOf(view), {
-        locale,
-        gender: null,
-      }) as { content: string };
-      expect(message.content.length).toBeLessThanOrEqual(2000);
-    }
+    const { content } = renderer.message(screenOf(view), { locale: 'en', gender: null }) as { content: string };
+    expect(content).toContain('\\[x'.repeat(500));
+    expect(content).toContain('1000 characters');
   });
 });
