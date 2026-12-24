@@ -222,12 +222,12 @@ also fetched again once they are 10 minutes old: while the team's address does n
 
 ## Login
 
-1. `GET /auth/login`: start a [flow](#flow), which stores nothing on the server: the **flow cookie** holds the flow
-   value, and `state` and the PKCE verifier (S256) are derived from it. Redirect to Discord with scope **`identify`
-   only**.
+1. `GET /auth/login`: start a flow built as in [Flow](#flow), with labels and a cookie name of its own; it stores nothing
+   on the server: the **flow cookie** holds the flow value, and `state` and the PKCE verifier (S256) are derived from it.
+   Redirect to Discord with scope **`identify` only**.
 2. `GET /auth/callback`: stop on `error`; require the flow cookie, not expired, and compare `state` with the one derived
-   from it (constant time); require `iss` = `https://discord.com`; use the flow once, its nonce remembered in memory
-   until it expires; exchange the code on the server with the verifier and client secret; read the current user (id,
+   from it (constant time); require `iss` = `https://discord.com`; use the flow once, its nonce remembered in the
+   memory of the one `web` instance until it expires (a second instance would need a shared store); exchange the code on the server with the verifier and client secret; read the current user (id,
    name, `mfa_enabled`); delete the flow cookie.
 3. Without `mfa_enabled`, delete any `staff_verification` of this user, whatever happens next.
 4. The mirror must be fresh (503 otherwise). Refuse without two-factor when required, or when the mirror shows no server
