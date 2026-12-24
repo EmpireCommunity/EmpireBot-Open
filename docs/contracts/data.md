@@ -117,9 +117,12 @@ them longer than that period, and the restore procedure reapplies them before th
 runs the erase hooks for each entry. The file holds ids of people and is protected like a backup.
 
 `export` keeps what the file it finds holds beside what the database holds, drops entries older than
-`TOMBSTONE_RETENTION_DAYS` and never writes over a file it cannot read: a restored database lacks the newer deletions
-until they are applied. `apply` checks the whole file first and skips an entry whose tombstone the database already
-holds, so that what the member created after that deletion is not deleted again.
+`TOMBSTONE_RETENTION_DAYS` by the database clock and never writes over a file it cannot read: a restored database lacks
+the newer deletions until they are applied. It writes aside, as `<file>.<random>.partial`, and moves that into place; an
+export that is killed can leave the partial file, which holds the same ids: delete it. `apply` checks the whole file
+first and skips an entry whose tombstone the database already holds, so that what the member created after that deletion
+is not deleted again. Every other entry of the file is run, also one past `TOMBSTONE_RETENTION_DAYS`: only `export`
+drops those.
 
 **Only an explicit erase writes a tombstone**; what the retention purge removed is not replayed. Restoring a backup can
 therefore bring such data back. The bot sees the departure again and purges it after at most one more grace period, which

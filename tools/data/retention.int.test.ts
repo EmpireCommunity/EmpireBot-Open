@@ -18,7 +18,7 @@ import {
   silentLogger,
   type TestDatabase,
 } from '../../packages/core/src/testkit/database.testkit.js';
-import { sharedMigrations } from '../../packages/db/src/index.js';
+import { databaseNow, sharedMigrations } from '../../packages/db/src/index.js';
 import { sampleMigrations } from '../../packages/db/src/sample.js';
 
 const HERE = '1';
@@ -509,7 +509,8 @@ describe('a confirmed deletion', () => {
     try {
       const data = service();
       await data.runErase(await confirmed(data));
-      expect(await runTombstones(data, { command: 'export', file }, { retentionDays: 45 })).toBe(1);
+      const options = { retentionDays: 45, now: () => databaseNow(database.pool('postgres')) };
+      expect(await runTombstones(data, { command: 'export', file }, options)).toBe(1);
       expect(statSync(file).mode & 0o777).toBe(0o600);
       const written = await data.tombstones();
 
@@ -528,10 +529,10 @@ describe('a confirmed deletion', () => {
         );
       };
 
-      await runTombstones(restored, { command: 'apply', file }, { retentionDays: 45 });
+      await runTombstones(restored, { command: 'apply', file }, options);
       // What the member does afterwards is not deleted again: the database now holds the tombstone.
       await query('UPDATE empirebot.member SET locale = $3 WHERE guild_id = $1 AND user_id = $2', [HERE, MEMBER, 'en'], backup);
-      await runTombstones(restored, { command: 'apply', file }, { retentionDays: 45 });
+      await runTombstones(restored, { command: 'apply', file }, options);
       expect(
         await query('SELECT locale FROM empirebot.member WHERE guild_id = $1 AND user_id = $2', [HERE, MEMBER], backup),
       ).toEqual([{ locale: 'en' }]);

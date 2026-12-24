@@ -6,6 +6,11 @@ All notable changes to this project are documented here. The format follows
 
 ## [Unreleased]
 
+### Fixed
+
+- **The tombstone export** puts its new file on disk before it takes the place of the previous one, never writes a file
+  that `apply` would refuse, and both commands tell the age of an entry by the database clock, not the host's.
+
 ### Changed
 
 - **The sample command is no longer installed.** Its data stays declared, so it is still exported, erased and purged.

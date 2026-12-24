@@ -1,4 +1,6 @@
-import { chmod, readFile, rename, writeFile } from 'node:fs/promises';
+import { randomUUID } from 'node:crypto';
+import { open, readFile, rename, rm } from 'node:fs/promises';
+import path from 'node:path';
 
 import {
   ConfigError,
@@ -34,24 +36,51 @@ async function earlier(file: string, now: Date) {
   return parseTombstones(text, now);
 }
 
+// Written aside under a name of its own, put on disk, then moved into place: an export that fails or is cut off leaves
+// the previous file whole.
+async function replace(file: string, content: string): Promise<void> {
+  const partial = `${file}.${randomUUID()}.partial`;
+  try {
+    const handle = await open(partial, 'wx', 0o600);
+    try {
+      // The mode above is cut by the umask.
+      await handle.chmod(0o600);
+      await handle.writeFile(content);
+      await handle.sync();
+    } finally {
+      await handle.close();
+    }
+    await rename(partial, file);
+  } catch (error) {
+    await rm(partial, { force: true }).catch(() => undefined);
+    throw error;
+  }
+  // The new name is on disk once its folder is.
+  const folder = await open(path.dirname(file), 'r');
+  try {
+    await folder.sync();
+  } finally {
+    await folder.close();
+  }
+}
+
+/** `now` is the database clock: it wrote the times, and it alone says what is past its retention or in the future. */
 export async function runTombstones(
   data: Pick<DataService, 'tombstones' | 'applyTombstones'>,
   { command, file }: TombstoneArguments,
-  { retentionDays, now = () => new Date() }: { readonly retentionDays: number; readonly now?: () => Date },
+  { retentionDays, now }: { readonly retentionDays: number; readonly now: () => Promise<Date> },
 ): Promise<number> {
   if (command === 'apply') {
-    const tombstones = parseTombstones(await readFile(file, 'utf8'));
+    const tombstones = parseTombstones(await readFile(file, 'utf8'), await now());
     await data.applyTombstones(tombstones);
     return tombstones.length;
   }
   const current = await data.tombstones();
-  const at = now();
+  const at = await now();
   const tombstones = mergeTombstones(await earlier(file, at), current, { retentionDays, now: at });
-  // Written aside and moved into place: an export that fails leaves the previous file whole.
-  const partial = `${file}.partial`;
-  await writeFile(partial, tombstoneFile(tombstones), { mode: 0o600 });
-  // The mode above applies to a new file only.
-  await chmod(partial, 0o600);
-  await rename(partial, file);
+  const content = tombstoneFile(tombstones);
+  // A file that "apply" would refuse never takes the place of one that it reads.
+  parseTombstones(content, at);
+  await replace(file, content);
   return tombstones.length;
 }
