@@ -1,0 +1,65 @@
+/**
+ * Punishments and what the bot asks of Discord for them (docs/contracts/moderation.md, "Code"). Types only: the rules
+ * are in bot-domain, the calls in bot-gateway.
+ */
+import type { MessageSpec } from './bot-part.js';
+import type { Person } from './data.js';
+
+export type PunishmentKind = 'ban' | 'kick' | 'mute' | 'warn';
+export type CaseState = 'pending' | 'applied' | 'failed' | 'unknown';
+export type CaseClosure = 'expired' | 'lifted' | 'lifted_by_hand' | 'voided' | 'not_found';
+
+export interface ModerationCase {
+  readonly guildId: string;
+  /** From 1, in each server. */
+  readonly number: number;
+  readonly kind: PunishmentKind;
+  readonly targetId: string;
+  /** Null once erased. */
+  readonly authorId: string | null;
+  readonly authorErased: boolean;
+  readonly reason: string;
+  readonly state: CaseState;
+  /** Null while the direct message has no outcome. */
+  readonly messageSent: boolean | null;
+  readonly createdAt: Date;
+  /** Of a mute. */
+  readonly endsAt: Date | null;
+  readonly undoBy: string | null;
+  readonly undoReason: string | null;
+  readonly closedAt: Date | null;
+  readonly closedAs: CaseClosure | null;
+}
+
+/**
+ * How Discord answered a call. `not_found`: a 404, for what the call named. `unknown`: a timeout, a 5xx or the abort,
+ * so that it may or may not have happened.
+ */
+export type CallResult = 'done' | 'refused' | 'not_found' | 'unknown';
+
+export interface CallOptions {
+  /** `#<case> <actor id> <reason>`, for the audit log: the port cuts it to what Discord takes. */
+  readonly reason: string;
+  /** Once aborted the call is never sent, also when a rate limit is holding it. */
+  readonly signal: AbortSignal;
+}
+
+/** The reads throw when Discord cannot be read: null is a definite answer. */
+export interface ModerationPort {
+  /** Null when the person is not in the server. */
+  member(person: Person): Promise<{ readonly timeoutUntil: Date | null } | null>;
+  /** Null when the person is not banned. */
+  ban(person: Person): Promise<{ readonly reason: string | null } | null>;
+  /** Whether the bot has the permission, and for a member may do it to them. */
+  mayAct(person: Person, action: 'ban' | 'kick' | 'mute'): Promise<boolean>;
+  addBan(person: Person, options: CallOptions & { readonly deleteMessageSeconds: number }): Promise<CallResult>;
+  removeBan(person: Person, options: CallOptions): Promise<CallResult>;
+  kick(person: Person, options: CallOptions): Promise<CallResult>;
+  /** A null end removes the timeout. */
+  setTimeout(person: Person, until: Date | null, options: CallOptions): Promise<CallResult>;
+  /**
+   * In the person's saved language, else the server's, with `server` added to the parameters as the server's name. True
+   * only when Discord took the message.
+   */
+  directMessage(person: Person, message: MessageSpec, signal: AbortSignal): Promise<boolean>;
+}

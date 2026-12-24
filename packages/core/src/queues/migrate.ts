@@ -5,6 +5,7 @@ import {
   type MigrationSeries,
   type Pool,
   runMigrations,
+  setCaseRetention,
   setMemberGraceDays,
   withOwnerSession,
 } from '@empirecommunity/bot-db';
@@ -94,12 +95,14 @@ export interface MigrateSettings {
   readonly series: readonly MigrationSeries[];
   readonly manifests: readonly ModuleManifest[];
   readonly memberGraceDays: number;
+  readonly caseRetentionDays: number;
+  readonly caseLinkDays: number;
   readonly logger: Logger;
 }
 
 /** The whole migrate step, in order: SQL migrations, settings, pg-boss, queues, rights of bot on the jobs schema. */
 export async function migrate(settings: MigrateSettings): Promise<void> {
-  const { connection, series, manifests, memberGraceDays, logger } = settings;
+  const { connection, series, manifests, memberGraceDays, caseRetentionDays, caseLinkDays, logger } = settings;
   // Before anything is changed: an invalid manifest stops the step.
   const queues = collectQueues(manifests);
   const onError = (error: Error) => logger.error('database.error', { error: errorSummary(error) });
@@ -107,6 +110,7 @@ export async function migrate(settings: MigrateSettings): Promise<void> {
     const applied = await runMigrations(client, series);
     for (const { series: name, number } of applied) logger.info('migration.applied', { series: name, number });
     await setMemberGraceDays(client, memberGraceDays);
+    await setCaseRetention(client, { retentionDays: caseRetentionDays, linkDays: caseLinkDays });
     await provisionQueues(pool, queues, logger);
     await grantJobsRights(client);
     logger.info('migrate.done', { applied: applied.length, queues: queues.length });

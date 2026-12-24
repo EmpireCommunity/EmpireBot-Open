@@ -36,6 +36,9 @@ const TABLES = [
   'privacy_request',
   'deletion_tombstone',
   'sample_greeting',
+  'staff_suspension',
+  'moderation_case',
+  'moderation_counter',
 ];
 
 // docs/contracts/runtime.md, "Database roles": S select, I insert, U update, D delete. Until the panel is built web
@@ -58,6 +61,9 @@ const RIGHTS: Record<string, { bot: string; web: string }> = {
   command_rule: CONFIGURATION,
   guild_alert_channel: CONFIGURATION,
   member_block: { bot: 'SIUD', web: '' },
+  staff_suspension: { bot: 'SIUD', web: '' },
+  moderation_case: { bot: 'SIUD', web: '' },
+  moderation_counter: { bot: 'SIUD', web: '' },
   // web inserts by column only, never the date: see COLUMN_RIGHTS.
   staff_verification: { bot: 'SD', web: 'SD' },
   schema_migration: { bot: '', web: '' },

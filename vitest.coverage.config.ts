@@ -41,6 +41,8 @@ const CRITICAL = [
   ['core/src/address.ts', 'core/src/queues/payload.ts', 'core/src/queues/declarations.ts', 'core/src/queues/jobs.ts'],
   // Member data: export, erase, purge and tombstones, and the filter every erase is built with.
   ['core/src/data/*.ts', 'db/src/member-data.ts', 'db/src/privacy.ts', 'db/src/person.ts', 'db/src/sample.ts'],
+  // Punishments, their limits and what is kept of them.
+  ['domain/src/moderation/*.ts', 'db/src/moderation.ts', 'db/src/moderation-data.ts', 'modules/src/moderation/*.ts'],
   // Migrations.
   ['db/src/migrate.ts', 'db/src/plan.ts', 'db/src/roles.ts', 'db/src/jobs-rights.ts', 'core/src/queues/migrate.ts'],
 ];
@@ -71,14 +73,17 @@ export default defineConfig({
   test: {
     include: [
       'packages/{contracts,core,db,gateway,i18n,web}/src/**/*.test.ts',
-      'tools/{authorization,configuration,data,mirror,web}/*.test.ts',
+      'tools/{authorization,configuration,data,mirror,moderation,web}/*.test.ts',
     ],
     fileParallelism: false,
     testTimeout: 60_000,
     hookTimeout: 60_000,
     coverage: {
       provider: 'v8',
-      include: ['packages/{contracts,core,db,gateway,i18n,web}/src/**/*.ts'],
+      include: [
+        'packages/{contracts,core,db,domain,gateway,i18n,web}/src/**/*.ts',
+        'packages/modules/src/moderation/*.ts',
+      ],
       exclude: ['**/*.test.ts', '**/*.testkit.ts'],
       reporter: ['text'],
       thresholds: { ...FLOOR, ...Object.fromEntries(CRITICAL.map((area) => [areaGlob(area), { lines: 80, branches: 80 }])) },

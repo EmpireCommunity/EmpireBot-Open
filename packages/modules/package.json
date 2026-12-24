@@ -17,6 +17,14 @@
     "!dist/tsconfig.tsbuildinfo"
   ],
   "exports": {
+    "./moderation": {
+      "types": "./dist/moderation/index.d.ts",
+      "default": "./dist/moderation/index.js"
+    },
+    "./moderation/bot": {
+      "types": "./dist/moderation/bot.d.ts",
+      "default": "./dist/moderation/bot.js"
+    },
     "./sample": {
       "types": "./dist/sample/index.d.ts",
       "default": "./dist/sample/index.js"
@@ -36,6 +44,7 @@
   },
   "dependencies": {
     "@empirecommunity/bot-contracts": "workspace:*",
-    "@empirecommunity/bot-db": "workspace:*"
+    "@empirecommunity/bot-db": "workspace:*",
+    "@empirecommunity/bot-domain": "workspace:*"
   }
 }

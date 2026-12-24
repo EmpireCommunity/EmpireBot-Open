@@ -19,6 +19,30 @@ describe('a rendered message', () => {
   });
 });
 
+describe('the lines of a message', () => {
+  const lined = createTranslator(new Map([['en', new Map([['lab', { head: 'head', line: '{{who}}!' }]])]]));
+  const renderer = createRenderer(lined, 'lab', () => undefined);
+  const rendered = (who: string) =>
+    renderer.message(
+      { key: 'lab.head', lines: [{ key: 'lab.line', params: { who }, max: { who: 200 } }] },
+      { locale: 'en', gender: null },
+    ).content;
+
+  it('go under the first, each with its parameters escaped', () => {
+    expect(rendered('<@1>')).toBe('head\n\\<@1>!');
+  });
+
+  it.each(['*', '[', '\\', '😀', 'a*'])('cut a long %j after escaping, inside no escape or character', (unit) => {
+    const cut = rendered(unit.repeat(512)).slice('head\n'.length, -1);
+
+    expect(cut.length).toBeLessThanOrEqual(200);
+    expect(cut.endsWith('…')).toBe(true);
+    const backslashes = /\\*(?=…$)/.exec(cut)?.[0].length ?? 0;
+    expect(backslashes % 2).toBe(0);
+    expect(cut).not.toMatch(/\p{Surrogate}/u);
+  });
+});
+
 describe('the gender of a text', () => {
   const gendered = createTranslator(
     new Map([['en', new Map([['lab', { done: 'done', done_female: 'done, her', done_male: 'done, him' }]])]]),

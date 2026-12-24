@@ -44,6 +44,9 @@ importers:
       '@empirecommunity/bot-db':
         specifier: workspace:*
         version: link:../../packages/db
+      '@empirecommunity/bot-domain':
+        specifier: workspace:*
+        version: link:../../packages/domain
       '@empirecommunity/bot-gateway':
         specifier: workspace:*
         version: link:../../packages/gateway
@@ -141,7 +144,17 @@ importers:
         specifier: 8.23.1
         version: 8.23.1
 
-  packages/domain: {}
+  packages/domain:
+    dependencies:
+      '@empirecommunity/bot-contracts':
+        specifier: workspace:*
+        version: link:../contracts
+      '@empirecommunity/bot-core':
+        specifier: workspace:*
+        version: link:../core
+      '@empirecommunity/bot-db':
+        specifier: workspace:*
+        version: link:../db
 
   packages/gateway:
     dependencies:
@@ -175,6 +188,9 @@ importers:
       '@empirecommunity/bot-db':
         specifier: workspace:*
         version: link:../db
+      '@empirecommunity/bot-domain':
+        specifier: workspace:*
+        version: link:../domain
 
   packages/panel: {}
 

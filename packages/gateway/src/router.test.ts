@@ -48,6 +48,7 @@ describe('interaction pipeline', () => {
       public: true,
       interaction: { actorRoleIds: [ROLE] },
     });
+    expect(command(test, 'lab.echo').mock.calls[0]?.[0]).toMatchObject({ requestId: '600000000000000001' });
     expect(test.ports.checkCooldown).toHaveBeenCalledWith({
       guildId: GUILD,
       userId: USER,

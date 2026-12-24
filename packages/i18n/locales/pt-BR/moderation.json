@@ -1,0 +1,210 @@
+{
+  "commands": {
+    "name": "moderação",
+    "description": "Punições e o histórico delas",
+    "ban": {
+      "name": "banir",
+      "description": "Banir um usuário do servidor",
+      "options": {
+        "user": {
+          "name": "usuário",
+          "description": "Sobre quem é"
+        },
+        "reason": {
+          "name": "motivo",
+          "description": "Por quê; o membro é avisado"
+        },
+        "delete": {
+          "name": "apagar",
+          "description": "Apagar também as mensagens recentes",
+          "choices": {
+            "none": "Nada",
+            "1h": "Última hora",
+            "1d": "Último dia",
+            "7d": "Últimos 7 dias"
+          }
+        }
+      }
+    },
+    "unban": {
+      "name": "desbanir",
+      "description": "Desfazer um banimento feito pelo bot",
+      "options": {
+        "user": {
+          "name": "usuário",
+          "description": "Sobre quem é"
+        },
+        "reason": {
+          "name": "motivo",
+          "description": "Motivo; fica guardado no caso"
+        }
+      }
+    },
+    "kick": {
+      "name": "expulsar",
+      "description": "Remover um membro do servidor",
+      "options": {
+        "user": {
+          "name": "usuário",
+          "description": "Sobre quem é"
+        },
+        "reason": {
+          "name": "motivo",
+          "description": "Por quê; o membro é avisado"
+        }
+      }
+    },
+    "mute": {
+      "name": "silenciar",
+      "description": "Deixar um membro de castigo",
+      "options": {
+        "user": {
+          "name": "usuário",
+          "description": "Sobre quem é"
+        },
+        "duration": {
+          "name": "duração",
+          "description": "Por quanto tempo",
+          "choices": {
+            "1m": "1 minuto",
+            "10m": "10 minutos",
+            "1h": "1 hora",
+            "1d": "1 dia",
+            "1w": "1 semana",
+            "28d": "28 dias"
+          }
+        },
+        "reason": {
+          "name": "motivo",
+          "description": "Por quê; o membro é avisado"
+        }
+      }
+    },
+    "unmute": {
+      "name": "dessilenciar",
+      "description": "Encerrar um castigo aplicado pelo bot",
+      "options": {
+        "user": {
+          "name": "usuário",
+          "description": "Sobre quem é"
+        },
+        "reason": {
+          "name": "motivo",
+          "description": "Motivo; fica guardado no caso"
+        }
+      }
+    },
+    "warn": {
+      "name": "advertir",
+      "description": "Advertir um membro",
+      "options": {
+        "user": {
+          "name": "usuário",
+          "description": "Sobre quem é"
+        },
+        "reason": {
+          "name": "motivo",
+          "description": "Por quê; o membro é avisado"
+        }
+      }
+    },
+    "unwarn": {
+      "name": "retirar-advertência",
+      "description": "Anular uma advertência",
+      "options": {
+        "case": {
+          "name": "caso",
+          "description": "Número do caso"
+        },
+        "reason": {
+          "name": "motivo",
+          "description": "Motivo; fica guardado no caso"
+        }
+      }
+    },
+    "history": {
+      "name": "histórico",
+      "description": "Os casos de um membro",
+      "options": {
+        "user": {
+          "name": "usuário",
+          "description": "Sobre quem é"
+        },
+        "page": {
+          "name": "página",
+          "description": "Página do histórico"
+        }
+      }
+    }
+  },
+  "result": {
+    "applied": "Caso #{{number}}: feito.",
+    "failed": "Caso #{{number}}: o Discord recusou, então nada foi aplicado.",
+    "unknown": "Caso #{{number}}: não se sabe se aconteceu. Confira o servidor.",
+    "pending": "Caso #{{number}}: o Discord ainda não respondeu. Vamos conferir de novo."
+  },
+  "message": {
+    "sent": "O membro recebeu uma mensagem direta.",
+    "not_sent": "A mensagem direta não chegou."
+  },
+  "lifted": "Caso #{{number}} desfeito.",
+  "already_gone": "O Discord já não mostrava: o caso #{{number}} foi encerrado.",
+  "voided": "Advertência #{{number}} anulada.",
+  "errors": {
+    "invalid_reason": "O motivo precisa ter de 1 a 512 caracteres, sem quebras de linha.",
+    "limit_reached": "Você atingiu o limite de punições por agora. Nada foi feito.",
+    "limit_suspended": "Você passou do limite de punições: nada foi feito e todas as suas ações sensíveis estão suspensas. Só quem é dono do servidor pode liberar, com /bot reativar.",
+    "not_in_server": "Esse usuário não está neste servidor.",
+    "bot_cannot": "O bot não pode fazer isso. Um administrador pode conferir as permissões e o cargo dele.",
+    "no_open_case": "Não há caso do bot para desfazer.",
+    "no_such_case": "Não há advertência com esse número.",
+    "discord_unavailable": "Não foi possível falar com o Discord. Nada foi feito.",
+    "discord_refused": "O Discord recusou. Nada mudou.",
+    "unconfirmed": "O Discord não confirmou. Confira o servidor e tente de novo.",
+    "in_progress": "O caso #{{number}} ainda está em andamento. Tente de novo em instantes.",
+    "already": "Esse membro já tem o caso #{{number}} em vigor."
+  },
+  "notice": {
+    "ban": "Seu acesso a {{server}} foi banido. Caso #{{number}}.",
+    "kick": "Você saiu de {{server}} por uma expulsão. Caso #{{number}}.",
+    "mute": "Você está de castigo em {{server}}. Caso #{{number}}.",
+    "warn": "Você recebeu uma advertência em {{server}}. Caso #{{number}}.",
+    "not_applied": "O caso #{{number}} em {{server}} não foi aplicado.",
+    "reason": "Motivo: {{reason}}",
+    "duration": {
+      "1m": "Duração: 1 minuto",
+      "10m": "Duração: 10 minutos",
+      "1h": "Duração: 1 hora",
+      "1d": "Duração: 1 dia",
+      "1w": "Duração: 1 semana",
+      "28d": "Duração: 28 dias"
+    }
+  },
+  "history": {
+    "title": "Histórico do ID {{user}}",
+    "empty": "O ID {{user}} não tem casos.",
+    "totals": "Banimentos: {{bans}} · Expulsões: {{kicks}} · Castigos: {{mutes}} · Advertências: {{warns}}",
+    "page": "Página {{page}} de {{pages}}",
+    "kind": {
+      "ban": "#{{number}} · Banimento · {{date}}",
+      "kick": "#{{number}} · Expulsão · {{date}}",
+      "mute": "#{{number}} · Castigo · {{date}}",
+      "warn": "#{{number}} · Advertência · {{date}}"
+    },
+    "state": {
+      "pending": "Em andamento",
+      "failed": "Não aplicado",
+      "unknown": "Resultado desconhecido"
+    },
+    "ends": "Termina em {{date}}",
+    "closed": {
+      "expired": "Terminou em {{date}}",
+      "lifted": "Desfeito em {{date}}",
+      "lifted_by_hand": "Desfeito à mão em {{date}}",
+      "voided": "Anulado",
+      "not_found": "Não encontrado em {{date}}"
+    },
+    "by": "Por ID {{author}}",
+    "reason": "Motivo: {{reason}}"
+  }
+}

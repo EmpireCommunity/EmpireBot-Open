@@ -81,6 +81,7 @@ The core declares its commands like a module, with keys `core.*`, but its slash 
 | `/bot modules`, `/bot language` | `core.modules.manage` |
 | `/bot permissions`, `/bot alerts` | `core.permissions.manage` |
 | `/bot block`, `/bot unblock` | `core.members.block` |
+| `/bot unsuspend` | `core.permissions.manage`, server owner only ([moderation.md](moderation.md#limit-and-suspension)) |
 
 Configuration inside Discord (F-120) covers what is in this table. Each module brings its own settings panel.
 `/bot` has no `defaultMemberPermissions`: members use it, and staff without `Manage Server` must see it.
@@ -89,7 +90,7 @@ Configuration inside Discord (F-120) covers what is in this table. Each module b
 
 `{ moduleId, commands, autocomplete, components, modals }`: handlers by command key and by action, matching the
 manifest exactly. A handler gets a narrow context and never a library object or the interaction token: `guildId`,
-`channelId`, `actor`, `interaction` (roles, [permissions.md](permissions.md#where-roles-and-permissions-come-from)),
+`channelId`, `requestId` (the interaction id, not its token), `actor`, `interaction` (roles, [permissions.md](permissions.md#where-roles-and-permissions-come-from)),
 `locales: { member, guild }` and what was sent. It answers with i18n keys. Replies are **ephemeral unless asked
 otherwise**; a public one uses the server language, and its visibility must match a declared `defer`. Parameters are
 escaped by the context. Buttons are `{ action, shortId, labelKey, style }` and select menus `{ kind: 'string' | 'role' | 'channel', action,
@@ -98,6 +99,9 @@ shortId, placeholderKey, min?, max?, disabled? }`, each menu on its own row, fiv
 `labelKey` (and `params?`) or a `label` shown as it is; a `role` or `channel` menu takes `selected`, the ids chosen
 when it opens, and a `channel` one `channelTypes`, the Discord types it offers. A reply uses the gender of the member who is answered, public ones included; a
 message about someone else sets `gender` (`null` for neutral).
+
+A message may also have `lines`: more keys with parameters in one message, where a parameter may have a maximum length
+the renderer applies after escaping.
 
 ## Folder layout (enforced by lint)
 
@@ -182,7 +186,8 @@ refusal is ephemeral. An interaction without a server is refused.
 ## Turning a module off
 
 Commands answer with the notice, events and jobs stop, data stays until deleted. "My data" hooks and retention purge
-**keep running** for every installed module, enabled or not.
+**keep running** for every installed module, enabled or not. The recovery and the purge of
+[moderation](moderation.md) also run where it is off.
 
 ## Sample module
 
@@ -190,6 +195,11 @@ It exists to exercise the module system: a public command, a command with a non-
 member data. Its migrations are a series of their own, `sample`, run by this repository's `migrate` app and never part
 of `shared`. It stays installed until the first real module: the change that installs that module removes it from the
 installed list. While it is installed, global command registration is refused.
+
+[Moderation](moderation.md) is that module. The sample module's member data (`sampleData`) **stays installed**, in a
+manifest that declares nothing else, so that what is in its table is still exported, erased and purged, and a server
+that used it can still be removed. No command of the sample module is installed, so global registration is accepted,
+and a manifest that only holds data about people is not listed as a module a server can turn on.
 
 ## Sensitive surfaces (T-23)
 

@@ -86,6 +86,9 @@ services:
       DATABASE_USER: empirebot_migrator
       # Days between a departure and the purge of its data.
       MEMBER_GRACE_DAYS: ${MEMBER_GRACE_DAYS:-30}
+      # Days a moderation case is kept after closing, and after its member erased their data or left.
+      CASE_RETENTION_DAYS: ${CASE_RETENTION_DAYS:-365}
+      CASE_LINK_DAYS: ${CASE_LINK_DAYS:-365}
     secrets:
       - source: db_migrator_password
         target: database_password
@@ -113,6 +116,9 @@ services:
       # Sensitive configuration changes in one server before the alerts become one summary, and in how long.
       ALERT_SUMMARY_THRESHOLD: ${ALERT_SUMMARY_THRESHOLD:-10}
       ALERT_WINDOW_MINUTES: ${ALERT_WINDOW_MINUTES:-10}
+      # Bans and kicks one staff member may make in a server in the window, before they are suspended.
+      PUNISHMENT_LIMIT: ${PUNISHMENT_LIMIT:-10}
+      PUNISHMENT_WINDOW_MINUTES: ${PUNISHMENT_WINDOW_MINUTES:-10}
       # Optional: the address of the web page below, said to staff who have to verify two-factor.
       PUBLIC_URL: ${PUBLIC_URL:-}
     secrets:

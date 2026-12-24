@@ -4,6 +4,7 @@ export type Refusal =
   | 'channel_not_allowed'
   | 'permissions_unavailable'
   | 'two_factor_required'
+  | 'actor_suspended'
   | 'target_self'
   | 'target_owner'
   | 'target_bot'

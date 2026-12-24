@@ -15,6 +15,7 @@
     "@empirecommunity/bot-contracts": "workspace:*",
     "@empirecommunity/bot-core": "workspace:*",
     "@empirecommunity/bot-db": "workspace:*",
+    "@empirecommunity/bot-domain": "workspace:*",
     "@empirecommunity/bot-gateway": "workspace:*",
     "@empirecommunity/bot-i18n": "workspace:*",
     "@empirecommunity/bot-modules": "workspace:*",

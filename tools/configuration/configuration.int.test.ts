@@ -332,6 +332,19 @@ describe('each command, allowed and refused', () => {
     expect(await query('SELECT user_id FROM empirebot.member_block')).toEqual([]);
   });
 
+  it('/bot unsuspend lifts a suspension, for the owner', async () => {
+    await query('INSERT INTO empirebot.staff_suspension (guild_id, user_id) VALUES ($1, $2)', [GUILD, OTHER]);
+    const unsuspend = () => command('unsuspend', [{ type: 6, name: 'user', value: OTHER }], on(OTHER));
+    try {
+      expect((await interact(unsuspend(), USER))[0]?.content).toBe(DENIED);
+      expect((await interact(unsuspend()))[0]?.content).toBe(said('core.unsuspend.done', { member: OTHER }));
+      expect((await interact(unsuspend()))[0]?.content).toBe(said('errors.not_suspended'));
+      expect(await query('SELECT lifted_by FROM empirebot.staff_suspension')).toEqual([{ lifted_by: OWNER }]);
+    } finally {
+      await query('DELETE FROM empirebot.staff_suspension');
+    }
+  });
+
   it('/bot block refuses to block oneself, and /bot unblock a member who is not blocked', async () => {
     expect((await interact(block(OWNER)))[0]?.content).toBe(said('errors.target_self'));
     expect((await interact(unblock()))[0]?.content).toBe(said('errors.not_blocked'));

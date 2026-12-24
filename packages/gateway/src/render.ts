@@ -3,6 +3,7 @@ import {
   type ButtonSpec,
   type ComponentDeclaration,
   type Gender,
+  type MessageLine,
   type MessageParams,
   type MessageSpec,
   type ModalFieldDeclaration,
@@ -45,6 +46,27 @@ const escape = (value: string | number) =>
 export function escapeParams(params: MessageParams = {}): Record<string, string | number> {
   return Object.fromEntries(
     Object.entries(params).map(([name, value]) => [name, typeof value === 'number' ? value : escape(value)]),
+  );
+}
+
+// Never inside an escape or a character: a backslash left at the end would escape what follows it.
+function cutEscaped(text: string, max: number): string {
+  if (text.length <= max) return text;
+  let kept = '';
+  for (const character of text) {
+    if (kept.length + character.length > max - 1) break;
+    kept += character;
+  }
+  const slashes = kept.length - kept.replace(/\\+$/, '').length;
+  return `${slashes % 2 === 1 ? kept.slice(0, -1) : kept}…`;
+}
+
+function lineParams({ params, max = {} }: MessageLine): Record<string, string | number> {
+  return Object.fromEntries(
+    Object.entries(escapeParams(params)).map(([name, value]) => {
+      const longest = max[name];
+      return [name, typeof value === 'string' && longest !== undefined ? cutEscaped(value, longest) : value];
+    }),
   );
 }
 
@@ -155,7 +177,8 @@ export function createRenderer(
   return {
     message(spec, answered) {
       const voice = spec.gender === undefined ? answered : { ...answered, gender: spec.gender };
-      const content = say(voice, spec.key, escapeParams(spec.params));
+      const lines = (spec.lines ?? []).map((line) => say(voice, line.key, lineParams(line)));
+      const content = [say(voice, spec.key, escapeParams(spec.params)), ...lines].join('\n');
       if (content.length > MAX_CONTENT) throw new Error(`message ${spec.key} is over ${MAX_CONTENT} characters`);
       return { content, components: layout(spec, voice) };
     },

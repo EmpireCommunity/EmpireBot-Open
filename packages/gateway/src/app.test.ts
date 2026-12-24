@@ -102,6 +102,16 @@ describe('gateway lifecycle', () => {
     expect(test.login).toHaveBeenCalledWith('synthetic-token');
   });
 
+  it('asks nothing of Discord about a server it is not in', async () => {
+    const test = start();
+    await test.app.start();
+    const person = { guildId: '1', userId: '2' };
+
+    await expect(test.app.moderation.member(person)).rejects.toThrow();
+    const signal = new AbortController().signal;
+    expect(await test.app.moderation.directMessage(person, { key: 'lab.x' }, signal)).toBe(false);
+  });
+
   it('is connected only while every shard is ready', async () => {
     const test = start();
     expect(test.app.isConnected()).toBe(false);

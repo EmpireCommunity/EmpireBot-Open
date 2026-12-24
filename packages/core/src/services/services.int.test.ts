@@ -457,6 +457,21 @@ describe('reading for a screen', () => {
     expect(await allowed.modules).toMatchObject({ ok: true, modules: [{ moduleId: 'lab' }] });
   });
 
+  it('neither lists nor turns on a module that only holds data about people', async () => {
+    const withData = createConfigurationService({
+      pool: database.pool('empirebot_bot'),
+      authorize: authorizer.authorize,
+      manifests: [...manifests, { id: 'quiet', data: NO_MEMBER_DATA }],
+      logger,
+    });
+
+    expect(await withData.listModules({ guildId: GUILD, staff: owner })).toMatchObject({ modules: [{ moduleId: 'lab' }] });
+    expect(await withData.setModuleEnabled({ guildId: GUILD, moduleId: 'quiet', enabled: true, staff: owner })).toEqual({
+      ok: false,
+      reasonKey: 'errors.unknown_module',
+    });
+  });
+
   it('does not write a menu choice for who may not', async () => {
     const edit = { list: 'role', effect: 'allow', ids: [MEMBERS] } as const;
     const subject = { kind: 'capability', key: 'lab.ban' } as const;

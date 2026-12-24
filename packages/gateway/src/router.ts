@@ -121,7 +121,7 @@ async function runGates(exchange: Exchange, deps: RouterDependencies, guildId: s
       if (!wait.allowed) return refused('cooldown', 'errors.cooldown', { seconds: Math.ceil(wait.retryAfterSeconds) });
     }
     const { member, guild } = exchange.locales;
-    const context = { guildId, channelId, actor, interaction: roles, locales: { member, guild } };
+    const context = { guildId, channelId, requestId: interaction.id, actor, interaction: roles, locales: { member, guild } };
     return { target, context };
   } finally {
     clear();

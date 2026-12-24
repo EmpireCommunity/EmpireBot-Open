@@ -43,11 +43,22 @@ export type SelectSpec = {
     }
 );
 
+/** One more line of a message, under the first. */
+export interface MessageLine {
+  /** Full i18n key: namespace, then path. */
+  readonly key: string;
+  /** Escaped before they are placed in the text. */
+  readonly params?: MessageParams;
+  /** Longest a text parameter may be once escaped: a longer one is cut, never inside an escape. */
+  readonly max?: Readonly<Record<string, number>>;
+}
+
 export interface MessageSpec {
   /** Full i18n key: namespace, then path. */
   readonly key: string;
   /** Escaped before they are placed in the text. */
   readonly params?: MessageParams;
+  readonly lines?: readonly MessageLine[];
   readonly buttons?: readonly ButtonSpec[];
   /** Each takes a row of its own, above the buttons; Discord allows 5 rows. */
   readonly selects?: readonly SelectSpec[];
@@ -77,6 +88,8 @@ export interface ModalSpec {
 export interface HandlerContext {
   readonly guildId: string;
   readonly channelId: string | null;
+  /** The id of the interaction, not its token: a redelivered one has the same. */
+  readonly requestId: string;
   readonly actor: MemberActor;
   /** For a service to call authorize with. */
   readonly interaction: InteractionContext;

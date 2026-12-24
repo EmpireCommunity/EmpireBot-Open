@@ -11,6 +11,7 @@ import {
   createDataService,
   createPermissionService,
   createPreferenceService,
+  createSuspensionService,
   type DataService,
   type DataServiceOptions,
   type Logger,
@@ -38,6 +39,7 @@ export function composeBot(options: {
   const { pool, manifests, logger } = options;
   const { authorize } = options.authorizer;
   const blocks = createBlockService({ pool, authorize });
+  const suspensions = createSuspensionService({ pool, authorizer: options.authorizer });
   const configuration = createConfigurationService({ pool, authorize, manifests, logger });
   const cooldowns = createCooldownService({ pool });
   const preferences = createPreferenceService({ pool, logger });
@@ -54,6 +56,6 @@ export function composeBot(options: {
       checkCooldown: cooldowns.check,
       resolveLocale: preferences.resolveLocale,
     },
-    services: { preferences, permissions, configuration, blocks, alerts, data },
+    services: { preferences, permissions, configuration, blocks, suspensions, alerts, data },
   };
 }

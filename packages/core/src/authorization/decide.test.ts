@@ -68,6 +68,7 @@ function facts(overrides: Partial<AuthorizationFacts> = {}): AuthorizationFacts 
     channel: { parentId: CATEGORY },
     roleOverwriteAllows: [],
     verifiedAt: ago(1000),
+    suspended: false,
     ...overrides,
   };
 }
@@ -113,6 +114,20 @@ function check(request: AuthorizationRequest, given = facts(), circumstances: Pa
 
 const sensitive = { capability: { sensitive: true, setup: false } };
 const setup = { capability: { sensitive: false, setup: true } };
+
+describe('a suspension of the actor', () => {
+  const held = { grants: [grant('mod')], suspended: true };
+
+  it.each<[string, AuthorizationRequest, Partial<Circumstances>, string | null]>([
+    ['refuses a sensitive capability', ask(), sensitive, 'actor_suspended'],
+    ['refuses it from the panel too', unattended('panel'), sensitive, 'actor_suspended'],
+    ['refuses it where two-factor is not asked', ask(), { ...sensitive, requireTwoFactor: false }, 'actor_suspended'],
+    ['leaves a capability that is not sensitive', ask(), {}, null],
+    ['does not reach the owner', ask({}, OWNER, []), sensitive, null],
+  ])('%s', (_, request, circumstances, expected) => {
+    expect(check(request, facts(held), circumstances)).toBe(expected);
+  });
+});
 
 describe('resolution', () => {
   it.each<[string, AuthorizationRequest, Partial<AuthorizationFacts>, string | null]>([

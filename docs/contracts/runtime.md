@@ -30,6 +30,11 @@ Sections changed for the module system are **proposed** until the maintainers ap
   [restore](data.md#my-data), which has to be longer than the oldest backup the host can restore.
 - `ALERT_SUMMARY_THRESHOLD` and `ALERT_WINDOW_MINUTES` (default 10 and 10, each from 1 to 1440) are read by `bot`: the
   volume above which [change alerts](jobs.md#change-alerts) become one summary.
+- `PUNISHMENT_LIMIT` (default 10, from 1 to 100) and `PUNISHMENT_WINDOW_MINUTES` (default 10, from 1 to 1440) are read
+  by `bot`: the [punishment limit](moderation.md#limit-and-suspension). Host configuration, never a server setting.
+- `CASE_RETENTION_DAYS` and `CASE_LINK_DAYS` (default 365, each from 1 to 3650) are read by `migrate`, which writes them
+  to two columns of `retention_setting`, `case_retention_days` and `case_link_days`, each with a range check
+  ([moderation.md](moderation.md#tables)).
 - The keys of the web listener and login are in [panel.md](panel.md#configuration).
 - Per-server settings live in the database, never in the environment.
 - Development and production use different Discord applications, databases and secrets.
@@ -119,6 +124,9 @@ the panel needs; its migration grants those rights again.
 | `retention_setting` | read | none |
 | Blocks, outbox, privacy requests, tombstones | read, write | none |
 | Module tables with member data | per module | none, unless a panel page declares it |
+| `staff_suspension`, `moderation_case`, `moderation_counter` ([moderation.md](moderation.md#tables)) | read, write | none |
+
+A future `web` that runs `authorize` needs `SELECT` on `staff_suspension`.
 
 A trigger on `permission_revision` accepts an insert only with revision 0, and an update only when it keeps the value or
 adds 1 and keeps the server: an update never takes a revision back. `bot` can still delete the row, to remove a

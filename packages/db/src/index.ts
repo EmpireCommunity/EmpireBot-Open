@@ -69,7 +69,7 @@ export type { OwnerSession } from './migrate.js';
 export { createMirrorStore, markMirrorStale } from './mirror.js';
 export { MigrationError, planMigrations, readSeries } from './plan.js';
 export type { AppliedMigration, Migration, MigrationSeries, SeriesFiles } from './plan.js';
-export { setMemberGraceDays } from './retention.js';
+export { setCaseRetention, setMemberGraceDays } from './retention.js';
 export { personFilter } from './person.js';
 export type { PersonFilter } from './person.js';
 export {
@@ -98,3 +98,29 @@ export { transaction } from './transaction.js';
 export { assertApplicationRole, BOT_ROLE, ElevatedRoleError, OWNER_ROLE } from './roles.js';
 export { loadStaffFacts, recordStaffVerification, removeStaffVerification } from './staff-verification.js';
 export type { StaffFacts, StaffServer } from './staff-verification.js';
+export {
+  liftSuspension,
+  loadServerOwner,
+  loadUnannouncedSuspensions,
+  markSuspensionAnnounced,
+} from './suspensions.js';
+export type { PendingSuspension } from './suspensions.js';
+export { eraseFromCases, eraseServerCases, exportCases, purgeCases } from './moderation-data.js';
+export {
+  clearUndo,
+  closeCase,
+  findCase,
+  findCaseByRequest,
+  findOpenCase,
+  findPendingCase,
+  loadCasesToReconcile,
+  loadPendingCases,
+  readHistory,
+  recordUndoFailure,
+  requestUndo,
+  reserveCase,
+  setMessageSent,
+  settleCase,
+  voidCase,
+} from './moderation.js';
+export type { CaseAudit, CaseHistory, CaseSubject, Reservation, Reserved, Settlement } from './moderation.js';

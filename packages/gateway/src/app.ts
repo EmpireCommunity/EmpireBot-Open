@@ -1,6 +1,6 @@
 import { setTimeout as sleep } from 'node:timers/promises';
 
-import type { MirrorStore } from '@empirecommunity/bot-contracts';
+import type { MirrorStore, ModerationPort } from '@empirecommunity/bot-contracts';
 import {
   type AlertSender,
   type AlertService,
@@ -17,6 +17,7 @@ import { alertMessages, sendAlert as postAlert } from './alert-sender.js';
 import { coreBotPart, type CoreServices } from './core-commands.js';
 import { intentsOf } from './intents.js';
 import { createMirror } from './mirror.js';
+import { createModerationPort, guildViewOf } from './moderation-port.js';
 import { pause } from './pause.js';
 import type { GatewayPorts } from './ports.js';
 import { createRegistry, type InstalledModule } from './registry.js';
@@ -51,6 +52,8 @@ export interface BotApp {
   isConnected(): boolean;
   /** The bot's own user id, undefined until Discord said it. */
   botUserId(): string | undefined;
+  /** What the moderation service asks of Discord; it fails while the bot is not connected. */
+  readonly moderation: ModerationPort;
   /** Posts one alert. Rejects for a server the bot is not in, or does not serve. */
   readonly sendAlert: AlertSender['send'];
   /**
@@ -173,6 +176,16 @@ export function createBotApp(options: BotAppOptions): BotApp {
     await postAlert(client.rest, to, alertMessages(translator, locale, about), directChannels, signal);
   };
 
+  const moderation = createModerationPort({
+    translator,
+    resolveLocale: (query) => options.ports.resolveLocale(query),
+    connection(guildId) {
+      const guild = client?.guilds.cache.get(guildId);
+      if (!client || !guild || !isAllowedGuild(guildId)) throw new Error('the bot is not in that server');
+      return { rest: client.rest, guild: guildViewOf(guild) };
+    },
+  });
+
   const enforceAllowList = async (guildIds: Iterable<string>) => {
     for (const guildId of guildIds) {
       if (!isAllowedGuild(guildId)) await leaveGuild(guildId);
@@ -246,6 +259,7 @@ export function createBotApp(options: BotAppOptions): BotApp {
 
   return {
     fatal,
+    moderation,
     sendAlert,
     async start() {
       logger.info('guild.allow_list', { mode: allowed.size === 0 ? 'open' : 'list', allowed: allowed.size });

@@ -22,6 +22,7 @@ import {
 import { errorSummary, type Logger } from '../logger.js';
 import { auditOf, type Outcome, refuse, requestFor, type Staff } from '../services/staff.js';
 import { type AlertLine, declaredNames, identifier, lineOf, listed } from './classify.js';
+import { createSuspensionAlerts, type Posted } from './suspensions.js';
 
 /** The staff alert channel and what is posted there (docs/contracts/jobs.md, "Change alerts"). */
 
@@ -35,6 +36,8 @@ const MAX_LOST = 100;
  * PostgreSQL ends after 60 s idle, and what is posted after that would be posted again: the two together stay under it.
  */
 const POST_LIMIT_MS = 15_000;
+/** Discord's answers to a direct message that no retry changes: not allowed, and no server in common. */
+const REFUSED: ReadonlySet<unknown> = new Set([50007, 50278]);
 
 export type AlertTarget = { readonly channelId: string } | { readonly ownerId: string };
 
@@ -112,28 +115,32 @@ function within(work: Promise<void>, signal: AbortSignal): Promise<void> {
   });
 }
 
-async function trySend(
+async function send(
   context: Context,
   guildId: string,
   to: AlertTarget,
   lines: readonly AlertLine[],
   signal?: AbortSignal,
-) {
+): Promise<Posted> {
   try {
     const sending = context.options.sender.send(guildId, to, lines, signal);
     await (signal ? within(sending, signal) : sending);
-    return true;
+    return 'sent';
   } catch (error) {
     const event = 'channelId' in to ? 'alerts.channel_failed' : 'alerts.owner_failed';
     context.options.logger.warn(event, { guildId, ...errorSummary(error) });
-    return false;
+    return REFUSED.has((error as { code?: unknown } | null)?.code) ? 'refused' : 'failed';
   }
 }
+
+const trySend = async (...post: Parameters<typeof send>) => (await send(...post)) === 'sent';
+
+const postLimit = (context: Context) => context.options.postLimit?.() ?? AbortSignal.timeout(POST_LIMIT_MS);
 
 // The channel, or the owner by direct message when there is none or posting there failed.
 async function post(context: Context, guildId: string, to: AlertDestination, window: Window, lines: AlertLine[]) {
   const { channelId, ownerId } = to;
-  const limit = () => context.options.postLimit?.() ?? AbortSignal.timeout(POST_LIMIT_MS);
+  const limit = () => postLimit(context);
   if (channelId !== null && !window.channelFailed) {
     if (await trySend(context, guildId, { channelId }, lines, limit())) return true;
     // Not tried again in this window: a refused request counts against the bot's address.
@@ -258,7 +265,16 @@ async function lostGuilds(context: Context): Promise<string[]> {
 function deliveryOf(context: Context): AlertService['deliver'] {
   const { pool, logger } = context.options;
   let running: Promise<void> | null = null;
+  const suspensions = createSuspensionAlerts({
+    ...context.options,
+    send: (guildId, to, line) => send(context, guildId, to, [line], postLimit(context)),
+  });
   const round = async () => {
+    try {
+      await suspensions();
+    } catch (error) {
+      logger.warn('alerts.failed', errorSummary(error));
+    }
     try {
       const guilds = new Set([...(await loadNoticeGuilds(pool)), ...(await lostGuilds(context))]);
       for (const guildId of guilds) {

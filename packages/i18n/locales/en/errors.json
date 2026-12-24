@@ -27,5 +27,8 @@
   "rule_not_allowed": "That command takes no rules.",
   "unknown_module": "There is no module with that name that can be switched.",
   "not_blocked": "That member is not blocked.",
-  "alerts_too_often": "The alert channel changed too many times just now. Try again later."
+  "alerts_too_often": "The alert channel changed too many times just now. Try again later.",
+  "actor_suspended": "You are suspended from sensitive actions in this server. Only the server owner can lift it.",
+  "owner_only": "Only the server owner can do this.",
+  "not_suspended": "That user is not suspended."
 }

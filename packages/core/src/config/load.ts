@@ -36,8 +36,15 @@ export interface AlertVolume {
   readonly windowMinutes: number;
 }
 
+/** Bans and kicks a staff member may make in a server in a window. The host's to set, never a server's. */
+export interface PunishmentLimit {
+  readonly punishments: number;
+  readonly windowMinutes: number;
+}
+
 export interface BotConfig extends CommonConfig, StaffSecurity {
   readonly alerts: AlertVolume;
+  readonly punishments: PunishmentLimit;
   readonly healthPort: number;
   readonly discordBotToken: Secret;
   readonly pseudonymKey: Secret;
@@ -60,6 +67,9 @@ export interface WebConfig extends CommonConfig, StaffSecurity, WebListener {
 export interface MigrateConfig extends CommonConfig {
   /** Days between a departure and the purge (docs/contracts/data.md). */
   readonly memberGraceDays: number;
+  /** Days a moderation case is kept after closing, and after its member erased their data or left. */
+  readonly caseRetentionDays: number;
+  readonly caseLinkDays: number;
 }
 
 // The table "Secrets per process" of docs/contracts/runtime.md. The database password is every process's own.
@@ -157,6 +167,25 @@ function readGraceDays(env: Environment) {
   return { days, problems };
 }
 
+const DEFAULT_CASE_DAYS = 365;
+
+function readDays(env: Environment, key: string, fallback: number) {
+  const value = isSet(env, key) ? (env[key] ?? '') : String(fallback);
+  const days = /^[0-9]{1,4}$/.test(value) ? Number(value) : 0;
+  const reason = `must be a number of days from 1 to ${MAX_GRACE_DAYS}`;
+  const problems: ConfigProblem[] = days >= 1 && days <= MAX_GRACE_DAYS ? [] : [{ key, reason }];
+  return { days, problems };
+}
+
+// Only migrate reads them: it writes them to the database, where bot can only read them.
+function readCaseDays(env: Environment, processName: ProcessName) {
+  const of = (key: string) =>
+    processName === 'migrate' ? readDays(env, key, DEFAULT_CASE_DAYS) : { days: DEFAULT_CASE_DAYS, problems: [] };
+  const retention = of('CASE_RETENTION_DAYS');
+  const link = of('CASE_LINK_DAYS');
+  return { retention: retention.days, link: link.days, problems: [...retention.problems, ...link.problems] };
+}
+
 const DEFAULT_TOMBSTONE_DAYS = 45;
 
 function readTombstoneDays(env: Environment) {
@@ -179,6 +208,19 @@ function readAlertVolume(env: Environment) {
   };
   const volume = { threshold: read('ALERT_SUMMARY_THRESHOLD'), windowMinutes: read('ALERT_WINDOW_MINUTES') };
   return { volume, problems };
+}
+
+// docs/contracts/moderation.md, "Limit and suspension".
+function readPunishmentLimit(env: Environment) {
+  const problems: ConfigProblem[] = [];
+  const read = (key: string, max: number) => {
+    const value = isSet(env, key) ? (env[key] ?? '') : '10';
+    const number = /^[0-9]{1,4}$/.test(value) ? Number(value) : 0;
+    if (number < 1 || number > max) problems.push({ key, reason: `must be a number from 1 to ${max}` });
+    return number;
+  };
+  const limit = { punishments: read('PUNISHMENT_LIMIT', 100), windowMinutes: read('PUNISHMENT_WINDOW_MINUTES', 1440) };
+  return { limit, problems };
 }
 
 // Absent means production and required: a development setting that reaches a server by mistake stops the start.
@@ -213,7 +255,10 @@ function load(processName: ProcessName, env: Environment) {
   const allowed = processName === 'bot' ? readAllowedGuilds(env) : { ids: [], problems: [] };
   const none = { volume: { threshold: 10, windowMinutes: 10 }, problems: [] };
   const alerts = processName === 'bot' ? readAlertVolume(env) : none;
+  const punishments =
+    processName === 'bot' ? readPunishmentLimit(env) : { limit: { punishments: 10, windowMinutes: 10 }, problems: [] };
   const grace = processName === 'migrate' ? readGraceDays(env) : { days: DEFAULT_GRACE_DAYS, problems: [] };
+  const cases = readCaseDays(env, processName);
   const tombstones =
     processName === 'bot' ? readTombstoneDays(env) : { days: DEFAULT_TOMBSTONE_DAYS, problems: [] };
   const staff =
@@ -230,7 +275,9 @@ function load(processName: ProcessName, env: Environment) {
     problems,
     allowed.problems,
     grace.problems,
+    cases.problems,
     alerts.problems,
+    punishments.problems,
     tombstones.problems,
     staff.problems,
     address.problems,
@@ -259,7 +306,10 @@ function load(processName: ProcessName, env: Environment) {
   const extras = {
     allowedGuildIds: allowed.ids,
     memberGraceDays: grace.days,
+    caseRetentionDays: cases.retention,
+    caseLinkDays: cases.link,
     alerts: alerts.volume,
+    punishments: punishments.limit,
     tombstoneDays: tombstones.days,
     publicUrl: address.url,
     listener: web?.listener,
@@ -270,12 +320,14 @@ function load(processName: ProcessName, env: Environment) {
 // The only place of the project that reads the environment (docs/contracts/runtime.md, "Configuration").
 
 export function loadBotConfig(env: Environment = process.env): BotConfig {
-  const { common, settings, secret, security, allowedGuildIds, alerts, tombstoneDays, publicUrl } = load('bot', env);
+  const loaded = load('bot', env);
+  const { common, settings, secret, security, allowedGuildIds, alerts, punishments, tombstoneDays, publicUrl } = loaded;
   return {
     ...(publicUrl !== undefined && { publicUrl }),
     ...common,
     ...security,
     alerts,
+    punishments,
     tombstoneDays,
     healthPort: settings.HEALTH_PORT,
     discordBotToken: secret('DISCORD_BOT_TOKEN'),
@@ -300,6 +352,6 @@ export function loadWebConfig(env: Environment = process.env): WebConfig {
 }
 
 export function loadMigrateConfig(env: Environment = process.env): MigrateConfig {
-  const { common, memberGraceDays } = load('migrate', env);
-  return { ...common, memberGraceDays };
+  const { common, memberGraceDays, caseRetentionDays, caseLinkDays } = load('migrate', env);
+  return { ...common, memberGraceDays, caseRetentionDays, caseLinkDays };
 }

@@ -8,6 +8,10 @@ All notable changes to this project are documented here. The format follows
 
 ### Changed
 
+- **The sample command is no longer installed.** Its data stays declared, so it is still exported, erased and purged.
+  `command deploy --global` is no longer refused by the shipped `bot`. Run `command deploy` again to replace the
+  registered commands.
+
 - **`web` requires `PUBLIC_URL` and `DISCORD_CLIENT_ID`**, and Compose publishes it on `127.0.0.1:8080`.
 - Migration 0006 takes from the `web` database role every right the verification page does not use, until the panel is
   built.
@@ -31,6 +35,15 @@ All notable changes to this project are documented here. The format follows
 
 ### Added
 
+- **Moderation**, a module that is off in a server until staff turn it on: `/moderation ban`, `unban`, `kick`, `mute`,
+  `unmute`, `warn`, `unwarn` and `history`. Cases are numbered per server, the punished member gets a direct message
+  with the reason and no staff name, and cases that lost their answer from Discord are checked every 5 minutes. The bot
+  needs Ban Members, Kick Members and Moderate Members.
+- A limit of bans and kicks per staff member, `PUNISHMENT_LIMIT` (default 10) in `PUNISHMENT_WINDOW_MINUTES` (default
+  10), and of 30 cases of any kind. Going over the first suspends the staff member from every sensitive action until the
+  server owner runs `/bot unsuspend`, and the owner is told.
+- `CASE_RETENTION_DAYS` and `CASE_LINK_DAYS` for `migrate`: how long a case is kept after it closed, and after its
+  member erased their data or left. Migrations 0007 and 0008.
 - **Two-factor verification page:** staff sign in with Discord, and `web` records for 30 days that the account has
   two-factor authentication on, or removes the record when it does not. The `two_factor_required` refusal says the
   page's address when `bot` has `PUBLIC_URL`.

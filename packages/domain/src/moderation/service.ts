@@ -1,0 +1,65 @@
+import type { ModerationCase, PunishmentKind } from '@empirecommunity/bot-contracts';
+import { readHistory } from '@empirecommunity/bot-db';
+
+import {
+  authorizeStaff,
+  contextOf,
+  HISTORY_CAPABILITY,
+  type ModerationOptions,
+  type Punished,
+  type Refused,
+  type Staff,
+} from './context.js';
+import { punish, type PunishRequest } from './punish.js';
+import { reconcile, recover } from './recovery.js';
+import { undo, type UndoRequest, type Undone, voidWarning, type VoidRequest } from './undo.js';
+
+/** Punishments, their undo and their history. Later modules punish through it too. */
+
+export const HISTORY_PAGE_SIZE = 5;
+
+export interface History {
+  readonly ok: true;
+  readonly totals: Readonly<Partial<Record<PunishmentKind, number>>>;
+  /** Newest first; `authorId` is null when it is not to be shown. */
+  readonly cases: readonly ModerationCase[];
+}
+
+export interface ModerationService {
+  punish(request: PunishRequest): Promise<Punished | Refused>;
+  undo(request: UndoRequest): Promise<Undone | Refused>;
+  voidWarning(request: VoidRequest): Promise<Undone | Refused>;
+  /** Capability only, no hierarchy; each read is audited. */
+  history(staff: Staff, targetId: string, page: number): Promise<History | Refused>;
+  /** Settles pending cases older than `olderThanMs`: 0 at start, when no request of this process is running. */
+  recover(olderThanMs: number): Promise<void>;
+  reconcile(): Promise<void>;
+}
+
+export function createModerationService(options: ModerationOptions): ModerationService {
+  const context = contextOf(options);
+  const running = new Set<string>();
+
+  return {
+    punish: (request) => punish(context, request),
+    undo: (request) => undo(context, request, running),
+    voidWarning: (request) => voidWarning(context, request),
+    async history(staff, targetId, page) {
+      const refused = await authorizeStaff(context, staff, HISTORY_CAPABILITY);
+      if (refused) return refused;
+      const { guildId, actor } = staff;
+      const read = await readHistory(
+        context.pool,
+        { guildId, targetId, page: Math.max(1, Math.trunc(page)), pageSize: HISTORY_PAGE_SIZE },
+        { actorId: actor.userId, capability: HISTORY_CAPABILITY },
+      );
+      // Staff reading their own cases are not told who made them.
+      const cases = read.cases.map((one) =>
+        one.authorErased || targetId === actor.userId ? { ...one, authorId: null } : one,
+      );
+      return { ok: true, totals: read.totals, cases };
+    },
+    recover: (olderThanMs) => recover(context, olderThanMs),
+    reconcile: () => reconcile(context),
+  };
+}

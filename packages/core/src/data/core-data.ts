@@ -33,6 +33,8 @@ const fields: readonly DataField[] = [
   field('member_block', 'user_id', 'keep', 'protects the server', 'while active', 'a block is not escaped by erasing'),
   field('member_block', 'reason', 'keep', 'protects the server', 'while active', 'a block is not escaped by erasing'),
   field('member_block', 'author_id', 'anonymize', AUDIT, 'while the block is kept'),
+  field('staff_suspension', 'user_id', 'keep', 'stops a misused account', 'while it stands, then 1 day', 'a suspension is not escaped by erasing'),
+  field('staff_suspension', 'lifted_by', 'anonymize', AUDIT, 'with the suspension'),
   field('guild_module', 'updated_by', 'anonymize', AUDIT, 'deleted with the server'),
   field('guild_setting', 'updated_by', 'anonymize', AUDIT, 'deleted with the server'),
   field('audit_event', 'actor_id', 'anonymize', AUDIT, YEAR),

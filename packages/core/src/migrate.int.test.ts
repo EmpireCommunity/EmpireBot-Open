@@ -6,8 +6,10 @@ import {
   assertApplicationRole,
   createPool,
   ElevatedRoleError,
+  runMigrations,
   sampleMigrations,
   sharedMigrations,
+  withOwnerSession,
 } from '@empirecommunity/bot-db';
 import { afterAll, afterEach, beforeEach, describe, expect, it } from 'vitest';
 
@@ -32,6 +34,8 @@ const SHIPPED = [
   { series: 'shared', number: 4 },
   { series: 'shared', number: 5 },
   { series: 'shared', number: 6 },
+  { series: 'shared', number: 7 },
+  { series: 'shared', number: 8 },
 ];
 
 function copyOfShared() {
@@ -66,8 +70,17 @@ describe('migrate against PostgreSQL', () => {
 
   it('adds member data to a database at 0004 that holds data, and keeps it', async () => {
     const { directory, series } = copyOfShared();
-    for (const later of ['0005_member_data.sql', '0006_web_rights_until_panel.sql']) rmSync(path.join(directory, later));
-    await runMigrate(database, { series });
+    const later = [
+      '0005_member_data.sql',
+      '0006_web_rights_until_panel.sql',
+      '0007_staff_suspension.sql',
+      '0008_moderation.sql',
+    ];
+    for (const file of later) rmSync(path.join(directory, file));
+    // The SQL alone: the step as it is now writes settings the older schema does not hold.
+    const connection = database.settings('empirebot_migrator');
+    const onError = () => undefined;
+    await withOwnerSession(connection, onError, ({ client }) => runMigrations(client, series));
     const owner = database.pool('postgres');
     await owner.query(
       `INSERT INTO empirebot.guild (id, name, owner_id) VALUES (1, 'g', 9);
@@ -95,9 +108,39 @@ describe('migrate against PostgreSQL', () => {
     expect(notices.rows).toEqual([{ changed: true }]);
   });
 
+  it('adds suspension and moderation to a database at 0006 that holds data, and keeps it', async () => {
+    const { directory, series } = copyOfShared();
+    for (const file of ['0007_staff_suspension.sql', '0008_moderation.sql']) rmSync(path.join(directory, file));
+    const connection = database.settings('empirebot_migrator');
+    await withOwnerSession(connection, () => undefined, ({ client }) => runMigrations(client, series));
+    const owner = database.pool('postgres');
+    await owner.query(
+      `INSERT INTO empirebot.guild (id, name, owner_id) VALUES (1, 'g', 9);
+       INSERT INTO empirebot.member (guild_id, user_id, locale) VALUES (1, 10, 'en');
+       INSERT INTO empirebot.staff_verification (user_id) VALUES (10);
+       UPDATE empirebot.retention_setting SET member_grace_days = 12`,
+    );
+
+    // The SQL alone, so that what the new columns start with is what the migration gives the row that is there.
+    await withOwnerSession(connection, () => undefined, ({ client }) => runMigrations(client, [sharedMigrations]));
+
+    const { rows } = await owner.query(
+      `SELECT (SELECT locale FROM empirebot.member) AS locale,
+              (SELECT count(*)::int FROM empirebot.staff_verification) AS verified,
+              r.member_grace_days AS grace, r.case_retention_days AS retention, r.case_link_days AS link,
+              has_table_privilege('empirebot_bot', 'empirebot.moderation_case', 'INSERT') AS "botWrites",
+              has_table_privilege('empirebot_web', 'empirebot.staff_suspension', 'SELECT') AS "webReads"
+         FROM empirebot.retention_setting r`,
+    );
+    expect(rows).toEqual([
+      { locale: 'en', verified: 1, grace: 12, retention: 365, link: 365, botWrites: true, webReads: false },
+    ]);
+    expect(await history()).toEqual(SHIPPED);
+  });
+
   it('applies each file once when two runs start together', async () => {
     const { directory, series } = copyOfShared();
-    writeFileSync(path.join(directory, '0007_slow.sql'), 'SELECT pg_sleep(1); CREATE TABLE empirebot.once (id int);');
+    writeFileSync(path.join(directory, '0009_slow.sql'), 'SELECT pg_sleep(1); CREATE TABLE empirebot.once (id int);');
 
     await Promise.all([runMigrate(database, { series }), runMigrate(database, { series })]);
 
@@ -109,6 +152,8 @@ describe('migrate against PostgreSQL', () => {
       { series: 'shared', number: 5 },
       { series: 'shared', number: 6 },
       { series: 'shared', number: 7 },
+      { series: 'shared', number: 8 },
+      { series: 'shared', number: 9 },
     ]);
   });
 
@@ -116,7 +161,7 @@ describe('migrate against PostgreSQL', () => {
     const { directory, series } = copyOfShared();
     await runMigrate(database, { series });
     writeFileSync(path.join(directory, '0001_base.sql'), '-- edited\n', { flag: 'a' });
-    writeFileSync(path.join(directory, '0007_next.sql'), 'CREATE TABLE empirebot.next (id int);');
+    writeFileSync(path.join(directory, '0009_next.sql'), 'CREATE TABLE empirebot.next (id int);');
 
     await expect(runMigrate(database, { series })).rejects.toMatchObject({ code: 'checksum_mismatch' });
 
@@ -125,11 +170,11 @@ describe('migrate against PostgreSQL', () => {
 
   it('leaves nothing of a file that fails, and keeps the files before it', async () => {
     const { directory, series } = copyOfShared();
-    writeFileSync(path.join(directory, '0007_broken.sql'), 'CREATE TABLE empirebot.half (id int); SELECT 1 / 0;');
+    writeFileSync(path.join(directory, '0009_broken.sql'), 'CREATE TABLE empirebot.half (id int); SELECT 1 / 0;');
 
     await expect(runMigrate(database, { series })).rejects.toMatchObject({
       code: 'sql_failed',
-      context: { series: 'shared', number: 7, sqlState: '22012' },
+      context: { series: 'shared', number: 9, sqlState: '22012' },
     });
 
     expect(await tableExists('empirebot.half')).toBe(false);

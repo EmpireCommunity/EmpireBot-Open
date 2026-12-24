@@ -16,7 +16,7 @@ import { createRouter } from '../router.js';
 
 // For the tests under tools/, which cannot import a package by its name.
 export { Secret } from '@empirecommunity/bot-core';
-export { Events, Status } from 'discord.js';
+export { DiscordAPIError, Events, Status } from 'discord.js';
 
 export const GUILD = '100000000000000001';
 export const CHANNEL = '100000000000000002';
@@ -168,6 +168,7 @@ export function openServices(): CoreServices {
     permissions: { catalog: () => ({ capabilities: [], commands: [] }), view: refused, edit: refused },
     configuration: { listModules: refused, setModuleEnabled: refused, setServerLocale: refused },
     blocks: { block: refused, unblock: refused },
+    suspensions: { lift: refused },
     alerts: { channel: refused, setChannel: refused },
     data: {
       export: vi.fn<CoreServices['data']['export']>(async () => ({ ok: false, retryAfterSeconds: 60 })),

@@ -4,7 +4,12 @@ import {
   type MemberPreferences,
   SUPPORTED_LOCALES,
 } from '@empirecommunity/bot-contracts';
-import { BLOCK_DURATIONS, type BlockService, type PreferenceService } from '@empirecommunity/bot-core';
+import {
+  BLOCK_DURATIONS,
+  type BlockService,
+  type PreferenceService,
+  type SuspensionService,
+} from '@empirecommunity/bot-core';
 
 import { dataHandlers, type DataScreenServices } from './core-data.js';
 import { permissionHandlers, type PermissionScreenServices } from './core-permissions.js';
@@ -19,6 +24,7 @@ import { settingsHandlers, type SettingsServices } from './core-settings.js';
 export interface CoreServices extends SettingsServices, PermissionScreenServices, DataScreenServices {
   readonly preferences: Pick<PreferenceService, 'save'>;
   readonly blocks: Pick<BlockService, 'block' | 'unblock'>;
+  readonly suspensions: Pick<SuspensionService, 'lift'>;
 }
 
 /** What the router gives the core's handlers and no module's. */
@@ -67,6 +73,18 @@ function blockHandlers(blocks: CoreServices['blocks']): NonNullable<BotPart['com
   };
 }
 
+function suspensionHandlers(suspensions: CoreServices['suspensions']): NonNullable<BotPart['commands']> {
+  return {
+    'core.unsuspend': async (context) => {
+      const userId = String(context.options['user']);
+      const outcome = await suspensions.lift({ guildId: context.guildId, userId, staff: staffOf(context) });
+      await context.reply(
+        outcome.ok ? { key: 'core.unsuspend.done', params: { member: userId } } : { key: outcome.reasonKey },
+      );
+    },
+  };
+}
+
 export function coreBotPart(services: CoreServices): BotPart {
   const { preferences } = services;
   const settings = settingsHandlers(services);
@@ -80,6 +98,7 @@ export function coreBotPart(services: CoreServices): BotPart {
       ...settings.commands,
       ...permissions.commands,
       ...blockHandlers(services.blocks),
+      ...suspensionHandlers(services.suspensions),
       'core.preferences': async (context) => {
         const changes = chosen(context);
         if (Object.keys(changes).length === 0) return context.reply({ key: 'core.preferences.nothing' });
