@@ -11,7 +11,7 @@ Licensed under GPL-3.0.
 **Early development: there are no features yet.** `migrate` prepares the database, and `bot` and `web` start, connect to
 it and answer a health check. `bot` connects to Discord and has `/bot` (the member's preferences and the server's
 modules, language, permissions, alerts and blocks) and a sample command, whose module is off in a server until staff
-switch it on. The commands that change permissions or block members ask for a recent two-factor confirmation, which
+switch it on. Members export and delete their own data with `/bot data`. The commands that change permissions or block members ask for a recent two-factor confirmation, which
 nothing records yet: they refuse everyone outside a development setup that turns that requirement off. It needs the Server Members Intent turned on, and its commands are registered by a
 separate step ([gateway](packages/gateway/README.md)). The web process serves no panel. The phase 0 contracts were
 approved by the maintainers on 2026-12-08. The development plan and roadmap are in [docs/plan.md](docs/plan.md).
@@ -68,6 +68,30 @@ The intent is that anyone can host it:
 - The shared code is also published as packages, for projects that build their own modules on it
 
 You will create your own Discord application and bot token. Setup instructions arrive with the first release.
+
+### Deleted data and backups
+
+A backup older than a deletion brings the data back. The bot remembers each deletion a member asked for (a tombstone:
+server id, member id and time) for `TOMBSTONE_RETENTION_DAYS`, which must be longer than the oldest backup you can
+restore. Export the tombstones regularly and keep the file apart from the backups. It holds ids of people: protect it
+like a backup, and keep it outside the clone, so that it never enters an image. An export adds to the file it finds,
+drops the entries past `TOMBSTONE_RETENTION_DAYS` and never writes over one it cannot read.
+
+```sh
+# A folder the container user (uid 1000) can write to.
+sudo install -d -o 1000 -m 700 /var/lib/empirebot-tombstones
+tombstones() {
+  docker compose run --rm --no-deps -v /var/lib/empirebot-tombstones:/tombstones bot \
+    node apps/bot/dist/tombstones.js "$1" /tombstones/tombstones.json
+}
+
+tombstones export    # regularly, for example after each backup
+
+# Restoring an older backup: pause the scheduled export until the last command below. Before the bot starts:
+docker compose up migrate    # starts postgres too
+tombstones apply
+docker compose up -d
+```
 
 ## Languages
 

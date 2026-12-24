@@ -6,7 +6,7 @@ import {
   runProcess,
 } from '@empirecommunity/bot-core';
 import { migrate } from '@empirecommunity/bot-core/queues';
-import { sharedMigrations } from '@empirecommunity/bot-db';
+import { sampleMigrations, sharedMigrations } from '@empirecommunity/bot-db';
 import { sampleManifest } from '@empirecommunity/bot-modules/sample';
 
 // Installed modules: an explicit list, the same as in apps/bot. Manifests only (docs/contracts/packages.md).
@@ -17,7 +17,8 @@ await runProcess('migrate', async () => {
   const logger = createLogger('migrate', config.logLevel);
   await migrate({
     connection: connectionSettings('migrate', config.database),
-    series: [sharedMigrations],
+    // The series of each installed module that has tables of its own.
+    series: [sharedMigrations, sampleMigrations],
     manifests,
     memberGraceDays: config.memberGraceDays,
     logger,

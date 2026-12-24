@@ -31,10 +31,10 @@ export const ALERT_CHANNEL_TYPES: readonly number[] = [0, 5];
 /** Lost commands kept while a server cannot be told: best effort. */
 const MAX_LOST = 100;
 /**
- * What the channel and then the owner get to take a post. A summary is posted inside a transaction, which PostgreSQL
- * ends after 60 s idle, and what is posted after that would be posted again.
+ * What the channel, and then the owner, each get to take a post. A summary is posted inside a transaction, which
+ * PostgreSQL ends after 60 s idle, and what is posted after that would be posted again: the two together stay under it.
  */
-const POST_LIMIT_MS = 30_000;
+const POST_LIMIT_MS = 15_000;
 
 export type AlertTarget = { readonly channelId: string } | { readonly ownerId: string };
 
@@ -73,7 +73,7 @@ export interface AlertOptions {
   readonly threshold: number;
   readonly windowMinutes: number;
   readonly now?: () => number;
-  /** Ends a post that takes too long; after 30 s when absent. */
+  /** Ends a post that takes too long, asked once for each place tried; after 15 s when absent. */
   readonly postLimit?: () => AbortSignal;
 }
 
@@ -133,13 +133,14 @@ async function trySend(
 // The channel, or the owner by direct message when there is none or posting there failed.
 async function post(context: Context, guildId: string, to: AlertDestination, window: Window, lines: AlertLine[]) {
   const { channelId, ownerId } = to;
-  const signal = context.options.postLimit?.() ?? AbortSignal.timeout(POST_LIMIT_MS);
+  const limit = () => context.options.postLimit?.() ?? AbortSignal.timeout(POST_LIMIT_MS);
   if (channelId !== null && !window.channelFailed) {
-    if (await trySend(context, guildId, { channelId }, lines, signal)) return true;
+    if (await trySend(context, guildId, { channelId }, lines, limit())) return true;
     // Not tried again in this window: a refused request counts against the bot's address.
     window.channelFailed = true;
   }
-  return trySend(context, guildId, { ownerId }, lines, signal);
+  // A fresh one: a channel that used up its time still leaves the owner all of theirs.
+  return trySend(context, guildId, { ownerId }, lines, limit());
 }
 
 function logExpired(context: Context, guildId: string, count: number): void {

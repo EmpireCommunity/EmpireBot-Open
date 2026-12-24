@@ -4,15 +4,15 @@ import { deployCommands, parseDeployArguments } from '@empirecommunity/bot-gatew
 import { createTranslator, readCatalogs } from '@empirecommunity/bot-i18n';
 
 import { checkDeployTarget } from './deploy-guard.js';
-import { catalogTrees, installed } from './modules.js';
+import { catalogTrees, installedManifests } from './modules.js';
 
 guardProcess('bot');
 await runProcess('bot', async () => {
   const target = parseDeployArguments(process.argv.slice(2));
-  checkDeployTarget(target, installed);
+  checkDeployTarget(target, installedManifests);
   const config = loadBotConfig();
   await deployCommands({
-    manifests: [coreManifest, ...installed.map(({ manifest }) => manifest)],
+    manifests: [coreManifest, ...installedManifests],
     translator: createTranslator(readCatalogs(catalogTrees)),
     token: config.discordBotToken,
     allowedGuildIds: config.allowedGuildIds,

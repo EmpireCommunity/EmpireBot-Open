@@ -1,6 +1,9 @@
 // Change alerts against a real PostgreSQL: the triggers write the notices, whatever role made the change, and the
 // service reads them with the rights of bot.
-import type { ModuleManifest } from '@empirecommunity/bot-contracts';
+import {
+  NO_MEMBER_DATA,
+  type ModuleManifest,
+} from '@empirecommunity/bot-contracts';
 import type { Client } from '@empirecommunity/bot-db';
 import { afterAll, beforeAll, beforeEach, describe, expect, it } from 'vitest';
 import { z } from 'zod';
@@ -23,6 +26,7 @@ const MINUTE = 60_000;
 
 const lab: ModuleManifest = {
   id: 'lab',
+  data: NO_MEMBER_DATA,
   capabilities: [
     { key: 'lab.manage', sensitive: true },
     { key: 'lab.view', sensitive: false },
@@ -51,7 +55,7 @@ const unreachable = new Set<string>();
 /** Every target asked, whether it took the message or not. */
 const tried: string[] = [];
 const logged: string[] = [];
-/** The time limit of the posts of a test, ended by hand. */
+/** The time limit of the last post of a test, ended by hand. */
 let limit = new AbortController();
 const limits: (AbortSignal | undefined)[] = [];
 let whileSending: () => Promise<unknown> = async () => undefined;
@@ -107,7 +111,7 @@ beforeAll(async () => {
     threshold: 3,
     windowMinutes: 10,
     now: () => time,
-    postLimit: () => limit.signal,
+    postLimit: () => (limit = new AbortController()).signal,
     sender: {
       async send(_, to, lines, signal) {
         limits.push(signal);
@@ -163,17 +167,51 @@ describe('a change of settings', () => {
     ]);
   });
 
-  it.each([
-    ['empirebot_web', ['core.alerts.settingVersion']],
-    ['empirebot_bot', []],
-  ] as const)('of the schema version alone, written by %s', async (role, expected) => {
+  it.each(['empirebot_web', 'empirebot_bot'] as const)('of the schema version alone, written by %s', async (role) => {
     await stored();
     await query('UPDATE empirebot.guild_setting SET schema_version = 9', [], role);
 
     await alerts.deliver();
 
+    expect(keys()).toEqual(['core.alerts.settingSchema.changed']);
+    expect(await notices()).toBe(0);
+  });
+
+  it.each([
+    ['empirebot_web', ['core.alerts.settingVersion']],
+    ['empirebot_bot', []],
+  ] as const)('that rewrote it with no other key or version, written by %s', async (role, expected) => {
+    await stored();
+    await query('UPDATE empirebot.guild_setting SET revision = revision + 1', [], role);
+
+    await alerts.deliver();
+
     expect(keys()).toEqual(expected);
     expect(await notices()).toBe(0);
+  });
+
+  it.each(['empirebot_web', 'empirebot_bot'] as const)(
+    'of the schema version with a key nobody announces, written by %s',
+    async (role) => {
+      await stored();
+      await query(`UPDATE empirebot.guild_setting SET schema_version = 9, data = '{"color": "red"}'`, [], role);
+
+      await alerts.deliver();
+
+      expect(sent.flatMap(({ lines }) => lines)).toMatchObject([
+        { key: 'core.alerts.settingSchema.changed', params: { module: 'lab', keys: 'color' } },
+      ]);
+    },
+  );
+
+  it('of a row removed and written again by web, whatever it holds', async () => {
+    await stored();
+    await web('DELETE FROM empirebot.guild_setting');
+    await web(`INSERT INTO empirebot.guild_setting (guild_id, module_id, schema_version, data) VALUES (1, 'lab', 9, '{}')`);
+
+    await alerts.deliver();
+
+    expect(keys()).toEqual(['core.alerts.settingSchema.removed', 'core.alerts.settingSchema.added']);
   });
 });
 
@@ -242,7 +280,7 @@ describe('a summary that is slow to post', () => {
     expect(logged.join()).toContain('alerts.failed');
   });
 
-  it('is given up at one time limit for channel and owner together, and keeps the notices', async () => {
+  it('is given up at a time limit of the channel and a fresh one of the owner, and keeps the notices', async () => {
     await alertChannel(FIRST);
     await grants('lab.manage', 1, 4);
     // Neither post ever ends.
@@ -253,7 +291,8 @@ describe('a summary that is slow to post', () => {
 
     await alerts.deliver();
 
-    expect(limits).toEqual([limit.signal, limit.signal]);
+    expect(limits.map((signal) => signal?.aborted)).toEqual([true, true]);
+    expect(limits[1]).not.toBe(limits[0]);
     expect(await notices()).toBe(4);
     expect(logged.join()).toContain('alerts.owner_failed');
   });

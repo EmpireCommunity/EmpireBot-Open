@@ -1,4 +1,9 @@
-import type { BotPart, CommandDeclaration, ModuleManifest } from '@empirecommunity/bot-contracts';
+import {
+  NO_MEMBER_DATA,
+  type BotPart,
+  type CommandDeclaration,
+  type ModuleManifest,
+} from '@empirecommunity/bot-contracts';
 import { createTranslator } from '@empirecommunity/bot-i18n';
 import { describe, expect, it } from 'vitest';
 import { z } from 'zod';
@@ -47,6 +52,15 @@ describe('boot checks', () => {
     expect(registry.component('other', 'note')).toBeUndefined();
   });
 
+  const kept = { table: 'lab_note', column: 'user_id', purpose: 'p', retention: 'r', onErase: 'keep' } as const;
+
+  it.each<[string, unknown]>([
+    ['without data', undefined],
+    ['that keeps a field and does not say why', { ...NO_MEMBER_DATA, fields: [kept] }],
+  ])('stop a manifest %s', (_, data) => {
+    expect(() => boot({ ...labManifest, data } as ModuleManifest)).toThrow('data');
+  });
+
   const bot = labBot();
 
   it.each<[string, () => unknown, RegExp]>([
@@ -68,7 +82,7 @@ describe('boot checks', () => {
       () => createRegistry([{ manifest: labManifest, bot }, { manifest: labManifest, bot }], translator),
       /installed twice/,
     ],
-    ['the id of the slash command of the core', () => boot({ id: 'bot' }, { moduleId: 'bot' }), /reserved/],
+    ['the id of the slash command of the core', () => boot({ id: 'bot', data: NO_MEMBER_DATA }, { moduleId: 'bot' }), /reserved/],
     [
       'a bot permission Discord does not have',
       () => boot({ ...labManifest, botPermissions: ['FlyAway'] }),
@@ -175,7 +189,11 @@ describe('boot checks', () => {
       'more than 15 user commands',
       () => {
         const keys = Array.from({ length: 16 }, (_, index) => `many.u${index}`);
-        const many: ModuleManifest = { id: 'many', commands: keys.map((key) => ({ key, type: 'user', public: true })) };
+        const many: ModuleManifest = {
+          id: 'many',
+          data: NO_MEMBER_DATA,
+          commands: keys.map((key) => ({ key, type: 'user', public: true })),
+        };
         const named = Object.fromEntries(keys.map((key, index) => [`u${index}`, { name: `n${index}` }]));
         const catalogs = new Map(
           ['en', 'pt-BR'].map((locale) => [locale, new Map([['many', { commands: named }]])] as const),
@@ -191,6 +209,7 @@ describe('boot checks', () => {
         const values = Array.from({ length: 4 }, (_, index) => `${index}`.padEnd(90, 'x'));
         const big: ModuleManifest = {
           id: 'big',
+          data: NO_MEMBER_DATA,
           commands: [
             {
               key: 'big',

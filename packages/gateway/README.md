@@ -6,7 +6,8 @@ Discord gateway, interaction router and command deploy.
   servers, health, and the conditions that end the process.
 - The interaction router: one pipeline for commands, context menus, components, modals and autocomplete. The host gives
   every check as a **port** (`GatewayPorts`); none has a default.
-- The handlers of `/bot`, the core's command (preferences, modules, language, permissions, alerts, block and unblock),
+- The handlers of `/bot`, the core's command (data, preferences, modules, language, permissions, alerts, block and
+  unblock),
   which hold no rule and no SQL: they call the `services` given to `createBotApp`.
 - Change alerts: the host's `alerts` service is asked to deliver while connected and told what a removal left without an
   allowed role or channel; `sendAlert` posts one message that mentions nobody.

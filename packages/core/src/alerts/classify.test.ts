@@ -1,3 +1,4 @@
+import { NO_MEMBER_DATA } from '@empirecommunity/bot-contracts';
 import type { WaitingNotice } from '@empirecommunity/bot-db';
 import { describe, expect, it } from 'vitest';
 
@@ -15,6 +16,7 @@ describe('what each identifier is counted under', () => {
     const declared = declaredNames([
       {
         id: 'lab',
+        data: NO_MEMBER_DATA,
         capabilities: [
           { key: 'lab.manage', sensitive: true },
           { key: 'lab.view', sensitive: false },
@@ -53,7 +55,17 @@ describe('the line of a change', () => {
     expect(lineOf(many).params?.['keys']).toMatch(/k9, \+15$/);
 
     const none = notice('guild_setting', { moduleId: 'lab', changedKeys: [] }, ['lab']);
-    expect(lineOf(none).key).toBe('core.alerts.settingVersion');
+    expect(lineOf({ ...none, operation: 'update' }).key).toBe('core.alerts.settingVersion');
+  });
+
+  it('says when a setting was created, removed or given another schema version', () => {
+    const whole = notice('guild_setting', { moduleId: 'lab', changedKeys: ['color'] }, ['lab']);
+    expect(lineOf(whole).key).toBe('core.alerts.settingSchema.added');
+    expect(lineOf({ ...whole, operation: 'delete' }).key).toBe('core.alerts.settingSchema.removed');
+
+    const key = { moduleId: 'lab', changedKeys: ['color'], versionChanged: true };
+    const upgraded = { ...notice('guild_setting', key, ['lab']), operation: 'update' };
+    expect(lineOf(upgraded)).toMatchObject({ key: 'core.alerts.settingSchema.changed', params: { keys: 'color' } });
   });
 
   it('repeats identifiers only, whatever the writer put in the row', () => {

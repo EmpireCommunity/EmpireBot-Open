@@ -6,6 +6,7 @@ import {
 } from '@empirecommunity/bot-contracts';
 import { BLOCK_DURATIONS, type BlockService, type PreferenceService } from '@empirecommunity/bot-core';
 
+import { dataHandlers, type DataScreenServices } from './core-data.js';
 import { permissionHandlers, type PermissionScreenServices } from './core-permissions.js';
 import { staffOf } from './core-screen.js';
 import { settingsHandlers, type SettingsServices } from './core-settings.js';
@@ -15,7 +16,7 @@ import { settingsHandlers, type SettingsServices } from './core-settings.js';
  * they are given; the app builds those.
  */
 
-export interface CoreServices extends SettingsServices, PermissionScreenServices {
+export interface CoreServices extends SettingsServices, PermissionScreenServices, DataScreenServices {
   readonly preferences: Pick<PreferenceService, 'save'>;
   readonly blocks: Pick<BlockService, 'block' | 'unblock'>;
 }
@@ -24,6 +25,8 @@ export interface CoreServices extends SettingsServices, PermissionScreenServices
 export interface CoreContext {
   /** Reads the language and gender again, so that the reply that confirms a change already uses it. */
   refreshLocales(): Promise<void>;
+  /** The largest file this member's upload may hold, in bytes. */
+  readonly uploadLimit: number;
 }
 
 // The options only take the declared choices: "auto" and "none" remove the stored one.
@@ -68,10 +71,12 @@ export function coreBotPart(services: CoreServices): BotPart {
   const { preferences } = services;
   const settings = settingsHandlers(services);
   const permissions = permissionHandlers(services);
+  const data = dataHandlers(services);
   return {
     moduleId: 'core',
-    components: { ...settings.components, ...permissions.components },
+    components: { ...data.components, ...settings.components, ...permissions.components },
     commands: {
+      ...data.commands,
       ...settings.commands,
       ...permissions.commands,
       ...blockHandlers(services.blocks),

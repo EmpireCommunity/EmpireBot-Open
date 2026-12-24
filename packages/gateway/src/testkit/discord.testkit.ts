@@ -1,4 +1,4 @@
-import type { BotPart, ModuleManifest } from '@empirecommunity/bot-contracts';
+import { type BotPart, type ModuleManifest, NO_MEMBER_DATA } from '@empirecommunity/bot-contracts';
 import type { Logger } from '@empirecommunity/bot-core';
 import { type Catalogs, createTranslator, readCatalogs, sharedCatalogDirectory } from '@empirecommunity/bot-i18n';
 import { Client, type Interaction } from 'discord.js';
@@ -33,6 +33,7 @@ export function present<T>(value: T | null | undefined): T {
 
 export const labManifest: ModuleManifest = {
   id: 'lab',
+  data: NO_MEMBER_DATA,
   capabilities: [{ key: 'lab.manage', sensitive: true }],
   commands: [
     {
@@ -168,6 +169,12 @@ export function openServices(): CoreServices {
     configuration: { listModules: refused, setModuleEnabled: refused, setServerLocale: refused },
     blocks: { block: refused, unblock: refused },
     alerts: { channel: refused, setChannel: refused },
+    data: {
+      export: vi.fn<CoreServices['data']['export']>(async () => ({ ok: false, retryAfterSeconds: 60 })),
+      exportDelivered: vi.fn<CoreServices['data']['exportDelivered']>(async () => undefined),
+      requestErase: vi.fn<CoreServices['data']['requestErase']>(async () => 'a'.repeat(22)),
+      confirmErase: vi.fn<CoreServices['data']['confirmErase']>(async () => ({ status: 'expired' })),
+    },
   };
 }
 
@@ -205,6 +212,8 @@ export interface Call {
   readonly method: 'post' | 'patch' | 'delete';
   readonly route: string;
   readonly body: Record<string, unknown> | undefined;
+  /** What was attached: the library sends it beside the body. */
+  readonly files?: readonly { readonly name: string; readonly data: Buffer }[];
 }
 
 /** As a bot holds it after the server arrived. The server itself stays out of the cache. */
@@ -230,8 +239,8 @@ export function fakeDiscord() {
   const calls: Call[] = [];
   const record =
     (method: Call['method']) =>
-    async (route: string, options?: { body?: Record<string, unknown> }) => {
-      calls.push({ method, route, body: options?.body });
+    async (route: string, options?: { body?: Record<string, unknown>; files?: Call['files'] }) => {
+      calls.push({ method, route, body: options?.body, ...(options?.files && { files: options.files }) });
       return MESSAGE;
     };
   Object.assign(client.rest, { post: record('post'), patch: record('patch'), delete: record('delete') });

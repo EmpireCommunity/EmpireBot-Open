@@ -1,6 +1,18 @@
 {
   "commands": {
     "description": "This bot and your settings in it",
+    "data": {
+      "name": "data",
+      "description": "Your own data in this server",
+      "export": {
+        "name": "export",
+        "description": "Get a file with what the bot holds about you here"
+      },
+      "delete": {
+        "name": "delete",
+        "description": "Delete what the bot holds about you here"
+      }
+    },
     "preferences": {
       "name": "preferences",
       "description": "Choose the language and form of address of the replies you get",
@@ -75,6 +87,20 @@
           "description": "Who to unblock"
         }
       }
+    }
+  },
+  "data": {
+    "export": {
+      "ready": "Here is your data from this server. Only you can see this message. Download the file and keep it safe.",
+      "tooSoon": "You can export your data once per hour. Try again in {{minutes}} min."
+    },
+    "delete": {
+      "confirm": "This deletes what the bot holds about you in this server, such as your preferences. Kept: your ID and roles while you are in the server, an active block, a record of this request, and the audit log with your ID replaced. It cannot be undone. The button works for 5 minutes.",
+      "button": "Delete my data",
+      "started": "Confirmed. Your data is being deleted.",
+      "expired": "That confirmation is no longer valid. Use /bot data delete again.",
+      "pending": "A deletion you confirmed is still running. There is nothing else you need to do.",
+      "tooSoon": "You can confirm one deletion per hour. Use /bot data delete again in {{minutes}} min."
     }
   },
   "preferences": {
@@ -167,7 +193,12 @@
     "summaryUnknown": "Names that nothing declares: {{times}} (by {{by}})",
     "ownerUnreachable": "Removed, but I could not send the server owner a direct message: alerts have nowhere to go.",
     "server": "About the server with ID {{server}}:",
-    "settingVersion": "Settings rewritten without a change of keys: module {{module}}, by {{by}}."
+    "settingVersion": "Settings rewritten without a change of keys: module {{module}}, by {{by}}.",
+    "settingSchema": {
+      "added": "Settings created: module {{module}}, keys {{keys}}, by {{by}}.",
+      "changed": "Settings format version changed: module {{module}}, keys {{keys}}, by {{by}}.",
+      "removed": "Settings removed: module {{module}}, keys {{keys}}, by {{by}}."
+    }
   },
   "block": {
     "done": "Blocked the member with ID {{member}}."

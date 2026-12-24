@@ -1,6 +1,8 @@
 import { type CommandDeclaration, type ModuleManifest, SUPPORTED_LOCALES } from '@empirecommunity/bot-contracts';
 import { z } from 'zod';
 
+import { coreData } from './data/core-data.js';
+
 /** What a server stores for the core: its language, when staff chose one. */
 export const coreSettingsSchema = z.object({ locale: z.enum(SUPPORTED_LOCALES).optional() });
 
@@ -30,6 +32,12 @@ export const coreManifest = {
   intents: ['Guilds', 'GuildMembers'],
   // To post the change alerts in the channel staff chose.
   botPermissions: ['ViewChannel', 'SendMessages'],
+  // A confirmed deletion, and the daily retention purge.
+  queues: [
+    { name: 'core.erase', options: { retryLimit: 10, retryDelay: 30, retryBackoff: true } },
+    { name: 'core.purge', options: { retryLimit: 3, retryDelay: 300, retryBackoff: true } },
+  ],
+  data: coreData,
   capabilities: [
     { key: 'core.setup', sensitive: false },
     { key: 'core.modules.manage', sensitive: false },
@@ -39,6 +47,9 @@ export const coreManifest = {
     { key: 'core.members.block', sensitive: true },
   ],
   commands: [
+    // Public: a member reaches their own data whatever the server set (authorization/exemptions.ts).
+    { key: 'core.data.export', public: true, defer: 'ephemeral', cooldownSeconds: 3 },
+    { key: 'core.data.delete', public: true, defer: 'ephemeral', cooldownSeconds: 3 },
     {
       key: 'core.preferences',
       public: true,
@@ -64,6 +75,7 @@ export const coreManifest = {
     { ...staffCommand('core.unblock', 'core.members.block'), options: [member] },
   ],
   components: [
+    { action: 'data-confirm', type: 'button', public: true, command: 'core.data.delete', defer: 'update' },
     ...screen(...modules, 'select', ['module-pick']),
     ...screen(...modules, 'button', ['module-page']),
     ...screen(...language, 'button', ['language-set']),

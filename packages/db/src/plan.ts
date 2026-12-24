@@ -54,7 +54,8 @@ export class MigrationError extends Error {
 }
 
 export const SHARED_SERIES = 'shared';
-const SERIES_NAME = /^(shared|x-[a-z0-9]+(-[a-z0-9]+)*)$/;
+// "sample" is the series of the sample module this repository ships.
+const SERIES_NAME = /^(shared|sample|x-[a-z0-9]+(-[a-z0-9]+)*)$/;
 const FILE_NAME = /^(\d{4})_[a-z0-9_]+\.sql$/;
 const REQUIRES_LINE = /^--[ \t]*requires:.*$/gm;
 const REQUIREMENT = /^--[ \t]*requires:[ \t]*(shared|x-[a-z0-9-]+)\/(\d{4})[ \t]*$/;

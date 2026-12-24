@@ -22,7 +22,7 @@ defineModule({
   actions: [...],                 // action types it handles (jobs.md)
   queues: [{ name: 'moderation.expire', options }],   // pg-boss queues, created by migrate (jobs.md)
   events: { emits: [...], handles: [...] },
-  data: { fields: [...], export, erase, purge, eraseGuild },   // mandatory (data.md)
+  data: { fields: [...], export, erase, purge, eraseGuild },   // mandatory; erase also gets the deletion time (data.md)
 })
 ```
 

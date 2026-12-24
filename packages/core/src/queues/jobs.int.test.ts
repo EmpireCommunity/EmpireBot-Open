@@ -1,4 +1,7 @@
-import type { ModuleManifest } from '@empirecommunity/bot-contracts';
+import {
+  NO_MEMBER_DATA,
+  type ModuleManifest,
+} from '@empirecommunity/bot-contracts';
 import { PgBoss } from 'pg-boss';
 import { afterAll, beforeAll, describe, expect, it, onTestFinished } from 'vitest';
 
@@ -7,6 +10,7 @@ import { botBossOptions, createJobs, JobFailure } from './jobs.js';
 
 const manifest: ModuleManifest = {
   id: 'sample',
+  data: NO_MEMBER_DATA,
   queues: [
     { name: 'sample.work', options: { deadLetter: 'sample.dead', retryLimit: 0 } },
     { name: 'sample.dead' },
@@ -51,7 +55,7 @@ describe('queues against PostgreSQL', () => {
   });
 
   it('are updated by a later run, back to the defaults when an option is removed', async () => {
-    const changed = { id: 'sample', queues: [{ name: 'sample.work', options: { retentionSeconds: 3600 } }] };
+    const changed = { id: 'sample', data: NO_MEMBER_DATA, queues: [{ name: 'sample.work', options: { retentionSeconds: 3600 } }] };
 
     await runMigrate(database, { manifests: [changed] });
     expect((await queueRows())[2]).toMatchObject({ retention_seconds: 3600, dead_letter: null, retry_limit: 2 });
@@ -61,7 +65,7 @@ describe('queues against PostgreSQL', () => {
   });
 
   it('keep their policy: a change takes a new name', async () => {
-    const changed = { id: 'sample', queues: [{ name: 'sample.cron', options: { policy: 'singleton' as const } }] };
+    const changed = { id: 'sample', data: NO_MEMBER_DATA, queues: [{ name: 'sample.cron', options: { policy: 'singleton' as const } }] };
 
     await expect(runMigrate(database, { manifests: [changed] })).rejects.toMatchObject({
       code: 'queue_policy_changed',
@@ -120,7 +124,7 @@ describe('queues against PostgreSQL', () => {
   it('stop the boot of bot when one declared was not created', async () => {
     const jobs = createJobs({
       pool: database.pool('empirebot_bot'),
-      manifests: [{ id: 'later', queues: [{ name: 'later.work' }] }],
+      manifests: [{ id: 'later', data: NO_MEMBER_DATA, queues: [{ name: 'later.work' }] }],
       logger: silentLogger(),
     });
 

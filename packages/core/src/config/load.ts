@@ -2,7 +2,7 @@ import { z } from 'zod';
 
 import type { Secret } from '../secret.js';
 import { ConfigError, type ConfigProblem } from './error.js';
-import { type Environment, isSet, readSecret, refuseSecrets } from './secrets.js';
+import { type Environment, isSet, readSecret, refuseSecrets, type SecretResult } from './secrets.js';
 
 export const LOG_LEVELS = ['fatal', 'error', 'warn', 'info', 'debug'] as const;
 export type LogLevel = (typeof LOG_LEVELS)[number];
@@ -40,6 +40,8 @@ export interface BotConfig extends CommonConfig, StaffSecurity {
   readonly healthPort: number;
   readonly discordBotToken: Secret;
   readonly pseudonymKey: Secret;
+  /** How long a deletion tombstone is kept: longer than the oldest backup that can be restored. */
+  readonly tombstoneDays: number;
   /** Servers the bot serves; empty means every server (docs/contracts/module.md, "Interaction pipeline"). */
   readonly allowedGuildIds: readonly string[];
 }
@@ -61,6 +63,10 @@ const OWN_SECRETS = {
   web: ['DISCORD_CLIENT_SECRET', 'SESSION_KEY'],
   migrate: [],
 } as const satisfies Record<ProcessName, readonly string[]>;
+
+// Long enough that a key is not guessed (docs/contracts/runtime.md, "Configuration").
+const LONG_KEYS: ReadonlySet<string> = new Set(['PSEUDONYM_KEY', 'SESSION_KEY']);
+const MIN_KEY_LENGTH = 32;
 
 const DEFAULT_HEALTH_PORT = { bot: 8081, web: 8082 } as const;
 
@@ -100,8 +106,14 @@ function readSettings(env: Environment, healthPort: number) {
   return { settings: Object.fromEntries(entries) as Settings, problems };
 }
 
+function readLongEnough(env: Environment, name: string, filesOnly: boolean): SecretResult {
+  const result = readSecret(env, name, filesOnly);
+  if (!('secret' in result) || !LONG_KEYS.has(name) || result.secret.reveal().length >= MIN_KEY_LENGTH) return result;
+  return { problem: { key: name, reason: `must have at least ${MIN_KEY_LENGTH} characters` } };
+}
+
 function readSecrets(env: Environment, names: readonly string[], filesOnly: boolean) {
-  const results = names.map((secretName) => [secretName, readSecret(env, secretName, filesOnly)] as const);
+  const results = names.map((secretName) => [secretName, readLongEnough(env, secretName, filesOnly)] as const);
   return {
     secrets: new Map(results.flatMap(([key, result]) => ('secret' in result ? [[key, result.secret]] : []))),
     problems: results.flatMap(([, result]) => ('problem' in result ? [result.problem] : [])),
@@ -134,6 +146,17 @@ const MAX_GRACE_DAYS = 3650;
 function readGraceDays(env: Environment) {
   const key = 'MEMBER_GRACE_DAYS';
   const value = isSet(env, key) ? (env[key] ?? '') : String(DEFAULT_GRACE_DAYS);
+  const days = /^[0-9]{1,4}$/.test(value) ? Number(value) : 0;
+  const reason = `must be a number of days from 1 to ${MAX_GRACE_DAYS}`;
+  const problems: ConfigProblem[] = days >= 1 && days <= MAX_GRACE_DAYS ? [] : [{ key, reason }];
+  return { days, problems };
+}
+
+const DEFAULT_TOMBSTONE_DAYS = 45;
+
+function readTombstoneDays(env: Environment) {
+  const key = 'TOMBSTONE_RETENTION_DAYS';
+  const value = isSet(env, key) ? (env[key] ?? '') : String(DEFAULT_TOMBSTONE_DAYS);
   const days = /^[0-9]{1,4}$/.test(value) ? Number(value) : 0;
   const reason = `must be a number of days from 1 to ${MAX_GRACE_DAYS}`;
   const problems: ConfigProblem[] = days >= 1 && days <= MAX_GRACE_DAYS ? [] : [{ key, reason }];
@@ -186,12 +209,22 @@ function load(processName: ProcessName, env: Environment) {
   const none = { volume: { threshold: 10, windowMinutes: 10 }, problems: [] };
   const alerts = processName === 'bot' ? readAlertVolume(env) : none;
   const grace = processName === 'migrate' ? readGraceDays(env) : { days: DEFAULT_GRACE_DAYS, problems: [] };
+  const tombstones =
+    processName === 'bot' ? readTombstoneDays(env) : { days: DEFAULT_TOMBSTONE_DAYS, problems: [] };
   const staff =
     processName === 'migrate'
       ? { security: { appProfile: 'production', requireStaffTwoFactor: true } as const, problems: [] }
       : readStaffSecurity(env, settings.SECRETS_FILES_ONLY === 'true');
-  const allProblems = [problems, allowed.problems, grace.problems, alerts.problems, staff.problems, refused, read.problems]
-    .flat();
+  const allProblems = [
+    problems,
+    allowed.problems,
+    grace.problems,
+    alerts.problems,
+    tombstones.problems,
+    staff.problems,
+    refused,
+    read.problems,
+  ].flat();
   if (allProblems.length > 0) throw new ConfigError(processName, allProblems);
   forgetPlainSecrets(env, own);
   const secret = (key: string): Secret => {
@@ -210,18 +243,24 @@ function load(processName: ProcessName, env: Environment) {
     },
   };
   const { security } = staff;
-  const extras = { allowedGuildIds: allowed.ids, memberGraceDays: grace.days, alerts: alerts.volume };
+  const extras = {
+    allowedGuildIds: allowed.ids,
+    memberGraceDays: grace.days,
+    alerts: alerts.volume,
+    tombstoneDays: tombstones.days,
+  };
   return { common, settings, secret, security, ...extras };
 }
 
 // The only place of the project that reads the environment (docs/contracts/runtime.md, "Configuration").
 
 export function loadBotConfig(env: Environment = process.env): BotConfig {
-  const { common, settings, secret, security, allowedGuildIds, alerts } = load('bot', env);
+  const { common, settings, secret, security, allowedGuildIds, alerts, tombstoneDays } = load('bot', env);
   return {
     ...common,
     ...security,
     alerts,
+    tombstoneDays,
     healthPort: settings.HEALTH_PORT,
     discordBotToken: secret('DISCORD_BOT_TOKEN'),
     pseudonymKey: secret('PSEUDONYM_KEY'),

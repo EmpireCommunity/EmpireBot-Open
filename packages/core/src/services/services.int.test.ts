@@ -1,5 +1,8 @@
 // The write services against a real PostgreSQL, with the rights of bot and the real permission check.
-import type { ModuleManifest } from '@empirecommunity/bot-contracts';
+import {
+  NO_MEMBER_DATA,
+  type ModuleManifest,
+} from '@empirecommunity/bot-contracts';
 import { afterAll, beforeAll, beforeEach, describe, expect, it, vi } from 'vitest';
 import { z } from 'zod';
 
@@ -24,6 +27,7 @@ const CHANNEL = '200';
 
 const lab: ModuleManifest = {
   id: 'lab',
+  data: NO_MEMBER_DATA,
   capabilities: [
     { key: 'lab.ban', sensitive: false },
     { key: 'lab.configure', sensitive: false },

@@ -35,6 +35,7 @@
     "access": "public"
   },
   "dependencies": {
-    "@empirecommunity/bot-contracts": "workspace:*"
+    "@empirecommunity/bot-contracts": "workspace:*",
+    "@empirecommunity/bot-db": "workspace:*"
   }
 }

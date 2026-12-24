@@ -1,4 +1,10 @@
-import type { CommandRuleEntry, GrantEntry, ModuleManifest, PermissionSet } from '@empirecommunity/bot-contracts';
+import {
+  NO_MEMBER_DATA,
+  type CommandRuleEntry,
+  type GrantEntry,
+  type ModuleManifest,
+  type PermissionSet,
+} from '@empirecommunity/bot-contracts';
 import { describe, expect, it } from 'vitest';
 
 import { catalogOf, planPermissionChange } from './permission-changes.js';
@@ -15,6 +21,7 @@ const CHANNEL = '200';
 
 const manifest: ModuleManifest = {
   id: 'lab',
+  data: NO_MEMBER_DATA,
   capabilities: [{ key: 'lab.ban', sensitive: true }],
   commands: [
     { key: 'lab.ban', capability: 'lab.ban' },
@@ -23,6 +30,7 @@ const manifest: ModuleManifest = {
 };
 const core: ModuleManifest = {
   id: 'core',
+  data: NO_MEMBER_DATA,
   capabilities: [{ key: 'core.permissions.manage', sensitive: true }],
   commands: [{ key: 'core.preferences', public: true }],
 };

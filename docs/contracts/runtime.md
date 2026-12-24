@@ -26,6 +26,8 @@ Sections changed for the module system are **proposed** until the maintainers ap
 - `REQUIRE_STAFF_TWO_FACTOR` is `true` by default. `false` is accepted **only** with `APP_PROFILE=development` and
   without `SECRETS_FILES_ONLY=true`; anywhere else it stops the start (exit 78). When accepted, every start logs a warning.
 - `MEMBER_GRACE_DAYS` (default 30, from 1 to 3650) is read by `migrate`.
+- `TOMBSTONE_RETENTION_DAYS` (default 45, from 1 to 3650) is read by `bot`: how long a deletion is remembered for a
+  [restore](data.md#my-data), which has to be longer than the oldest backup the host can restore.
 - `ALERT_SUMMARY_THRESHOLD` and `ALERT_WINDOW_MINUTES` (default 10 and 10, each from 1 to 1440) are read by `bot`: the
   volume above which [change alerts](jobs.md#change-alerts) become one summary.
 - Per-server settings live in the database, never in the environment.
@@ -93,7 +95,7 @@ Created by whoever operates the database (a Compose init script when self-hostin
 
 | Table group ([data.md](data.md)) | `bot` | `web` |
 |---|---|---|
-| Discord mirror (`guild`, roles, channels, members, staff names, sync state) | read, write | read |
+| Discord mirror (`guild`, roles, channels, members, staff names, sync state) | read, write; **no delete on `guild`** ([`purge_audit`](#audit-functions) removes it) | read |
 | Settings (language included), module switches, grants, command rules | read, write | read, write |
 | `staff_verification` | read, delete | read, write |
 | Panel sessions and OAuth flows | delete, read of user and expiry (erase, purge) | read, write |
@@ -115,9 +117,15 @@ server's data; `web` cannot.
 | Function | Does | Refuses |
 |---|---|---|
 | `pseudonymize_audit(guild, user, pseudonym)` | replaces the user's id in `actor_id` (actor kind `member` or `panel`) and in `target_id` (target kind `member`) of that server; returns the count | a null argument; a pseudonym that is not `p:` and 64 hex digits |
-| `purge_audit(guild)` | with `null`, removes rows older than 1 year by the database clock (no cutoff is passed in); with a server, removes every row of it | a server with no `guild` row, with `left_at` null, or with `purge_after` still ahead of the database clock |
+| `purge_audit(guild)` | with `null`, removes audit rows older than 1 year by the database clock (no cutoff is passed in); with a server, removes its audit rows, its change notices and its `guild` row | a server with no `guild` row, with `left_at` null, or with `purge_after` still ahead of the database clock; a server that any other table of the application schema still names, tombstones aside |
 
-The application computes the pseudonym and passes the result: **the pseudonym key never reaches the database**.
+`pseudonymize_audit` also clears `reason` on every row it rewrites: reasons of blocks and refusals are text about the
+person or written by them. The application computes the pseudonym and passes the result: **the pseudonym key never
+reaches the database**.
+
+`purge_audit(guild)` runs in the caller's transaction, after the caller has removed every other row of the server: a row
+left behind, such as one of a module whose erase hook did not run, fails the whole purge instead of being lost by a
+cascade. `bot` has no `DELETE` on `guild`, so a server row goes only this way, and never before its grace has passed.
 
 ### Server departure dates
 
@@ -134,7 +142,9 @@ The guard above is worth nothing if its caller sets the dates, so **the database
 
 A trigger on `permission_grant`, `command_rule`, `guild_setting` and `guild_module` runs on every insert, update and
 delete. It writes an `audit_event` row (table, operation, server, key, old and new values; for settings, the module,
-revision and names of the changed keys) and a `change_notice`. An update that changes nothing, or only the author column
+revision, schema version and names of the changed keys) and a `change_notice`. The notice of a setting says when its
+schema version changed: in an update, or in an insert whose version differs from the one of the last removal of that
+setting. An update that changes nothing, or only the author column
 (an erase), writes neither. The record names the database role, not a person; the person is in the audit row the service
 writes in the same transaction.
 
@@ -151,8 +161,8 @@ writes in the same transaction.
   refuses a direct insert of one, so that no application role forges a record.
 - The key of a recorded row never changes: an update that moves it is refused. A service writes an upsert, or a delete
   and an insert.
-- When a whole server is deleted, its audit rows and notices are removed last, just before the server's own row, which
-  `purge_audit` reads.
+- When a whole server is deleted, its audit rows and notices are removed last, together with the server's own row, by
+  [`purge_audit`](#audit-functions): deleting the recorded rows before it writes records of their own.
 
 ## Gateway connection
 

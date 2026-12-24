@@ -20,6 +20,8 @@ import { findTarget, type HandledInteraction, isHandled, type Target, unknownFie
 
 /** For all the checks together: Discord waits 3 s for the first response. */
 export const GATE_TIMEOUT_MS = 2000;
+// When a payload says no limit: Discord's smallest.
+const DEFAULT_UPLOAD_BYTES = 8 * 1024 * 1024;
 const MAX_CHOICES = 25;
 const MAX_CHOICE = 100;
 
@@ -169,6 +171,7 @@ async function runHandler(exchange: Exchange, deps: RouterDependencies, { target
   const responder = openResponder(exchange, deps, target.moduleId);
   exchange.responder = responder;
   const core: CoreContext = {
+    uploadLimit: exchange.interaction.attachmentSizeLimit ?? DEFAULT_UPLOAD_BYTES,
     async refreshLocales() {
       exchange.locales = await deps.ports.resolveLocale(localeQuery(exchange, context.guildId));
     },

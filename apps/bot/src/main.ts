@@ -15,7 +15,8 @@ import { type BotApp, createBotApp } from '@empirecommunity/bot-gateway';
 import { createTranslator, readCatalogs } from '@empirecommunity/bot-i18n';
 
 import { composeBot } from './compose.js';
-import { catalogTrees, installed } from './modules.js';
+import { startDataJobs } from './data-jobs.js';
+import { catalogTrees, installedManifests, installedModules } from './modules.js';
 
 guardProcess('bot');
 await runProcess('bot', async () => {
@@ -23,7 +24,7 @@ await runProcess('bot', async () => {
   const logger = createLogger('bot', config.logLevel);
   if (!config.requireStaffTwoFactor) logger.warn('security.two_factor_off', { appProfile: config.appProfile });
   const pool = await openApplicationDatabase('bot', config.database, logger);
-  const manifests = [coreManifest, ...installed.map(({ manifest }) => manifest)];
+  const manifests = [coreManifest, ...installedManifests];
   const jobs = createJobs({ pool, manifests, logger });
   // Read only while an interaction is handled, after the application exists.
   let app: BotApp | undefined;
@@ -35,21 +36,29 @@ await runProcess('bot', async () => {
     logger,
   });
   try {
-    app = createBotApp({
-      modules: installed,
-      translator: createTranslator(readCatalogs(catalogTrees), (key) => logger.warn('i18n.missing', { key })),
-      ...composeBot({
-        pool,
-        authorizer,
-        manifests,
-        logger,
-        alerts: {
-          ...config.alerts,
-          sender: {
-            send: (...alert) => app?.sendAlert(...alert) ?? Promise.reject(new Error('the bot has not started')),
-          },
+    const { data, ...composed } = composeBot({
+      pool,
+      authorizer,
+      manifests,
+      logger,
+      alerts: {
+        ...config.alerts,
+        sender: {
+          send: (...alert) => app?.sendAlert(...alert) ?? Promise.reject(new Error('the bot has not started')),
         },
-      }),
+      },
+      memberData: {
+        pseudonymKey: config.pseudonymKey,
+        tombstoneDays: config.tombstoneDays,
+        enqueueErase: async (requestId) => {
+          await jobs.send('core.erase', { requestId });
+        },
+      },
+    });
+    app = createBotApp({
+      modules: installedModules(pool),
+      translator: createTranslator(readCatalogs(catalogTrees), (key) => logger.warn('i18n.missing', { key })),
+      ...composed,
       logger,
       token: config.discordBotToken,
       allowedGuildIds: config.allowedGuildIds,
@@ -57,6 +66,7 @@ await runProcess('bot', async () => {
     });
     const connected = app;
     await jobs.start();
+    await startDataJobs(jobs, data);
     const stopRequested = shutdownSignal();
     const health = await startHealthServer(config.healthPort, {
       database: () => pingDatabase(pool),

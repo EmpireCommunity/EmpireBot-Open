@@ -163,6 +163,9 @@ importers:
       '@empirecommunity/bot-contracts':
         specifier: workspace:*
         version: link:../contracts
+      '@empirecommunity/bot-db':
+        specifier: workspace:*
+        version: link:../db
 
   packages/panel: {}
 
