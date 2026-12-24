@@ -18,9 +18,11 @@ export interface ModerationCase {
   readonly number: number;
   readonly kind: PunishmentKind;
   readonly targetId: string;
-  /** Null once erased. */
+  /** Null once erased, and of a case a rule of the bot made. */
   readonly authorId: string | null;
   readonly authorErased: boolean;
+  /** The origin of the rule that made it, such as `automod.flood`; null when a person did. */
+  readonly rule: string | null;
   readonly reason: string;
   readonly state: CaseState;
   /** Null while the direct message has no outcome. */
@@ -71,14 +73,25 @@ export interface ModerationPort {
   directMessage(person: Person, message: MessageSpec, signal: AbortSignal): Promise<boolean>;
 }
 
-/** A temporary ban staff must be told about: one line each, with no name and no reason. */
-export interface StaffNotice {
-  /** `not_lifted`: still open an hour after its end. `replaced`: the ban in force is not the case's, so it stays. */
-  readonly problem: 'not_lifted' | 'replaced';
-  readonly number: number;
-  /** Null once the member erased their data: the line has the case number only. */
-  readonly memberId: string | null;
-}
+/** What staff must be told about: one line each, with no name and no reason. */
+export type StaffNotice =
+  | {
+      /** `not_lifted`: still open an hour after its end. `replaced`: the ban in force is not the case's, so it stays. */
+      readonly problem: 'not_lifted' | 'replaced';
+      readonly number: number;
+      /** Null once the member erased their data: the line has the case number only. */
+      readonly memberId: string | null;
+    }
+  | {
+      /** `unconfirmed`: Discord did not say whether the punishment happened. */
+      readonly problem: 'punished_ban' | 'punished_mute' | 'unconfirmed';
+      readonly rule: string;
+      readonly number: number;
+      readonly memberId: string;
+    }
+  | { readonly problem: 'over_limit'; readonly rule: string; readonly memberId: string }
+  /** Automatic bans reached their limit: the owner is told by direct message too. */
+  | { readonly problem: 'bans_stopped'; readonly rule: string };
 
 export interface ModerationStaffPort {
   /**

@@ -170,7 +170,13 @@
     "not_lifted_erased": "#{{number}}: temporary ban ended, not lifted yet.",
     "replaced": "#{{number}}, ID {{member}}: another ban is in force; it stays until staff lift it.",
     "replaced_erased": "#{{number}}: another ban is in force; it stays until staff lift it.",
-    "more": "And {{count}} more temporary bans to check."
+    "more": "And {{count}} more temporary bans to check.",
+    "punished_ban": "{{rule}}: ID {{member}} was banned for a time, case #{{number}}.",
+    "punished_mute": "{{rule}}: ID {{member}} was timed out, case #{{number}}.",
+    "over_limit": "{{rule}}: the limit of automatic punishments is reached, so ID {{member}} was not punished.",
+    "bans_stopped": "{{rule}}: automatic bans reached their limit and are stopped. Members are timed out instead.",
+    "more_actions": "And {{count}} more automatic actions.",
+    "unconfirmed": "{{rule}}: Discord did not confirm the punishment of ID {{member}}, case #{{number}}."
   },
   "errors": {
     "banned_outside": "That user is already banned outside the bot's cases, so a temporary ban would give that ban an end. Nothing was done.",
@@ -237,6 +243,7 @@
       "not_found": "Not found {{date}}"
     },
     "by": "By ID {{author}}",
+    "by_rule": "By a rule",
     "reason": "Reason: {{reason}}"
   }
 }

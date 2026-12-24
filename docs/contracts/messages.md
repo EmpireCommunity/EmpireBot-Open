@@ -127,11 +127,12 @@ an author, and the origins `automod.flood`, `automod.repeated` and `automod.bait
 - **Saving a ban action** needs `moderation.ban` as well and the recent two-factor, is a sensitive change in the change
   alerts, and records who saved it: every alert of that rule names that member.
 
-**Alerts** go on the route of the [change alerts](jobs.md#change-alerts), ids and codes only, no mention, gathered into
-one message per server every 10 seconds: each automatic punishment, the first refusal over a limit in an alert window,
-the bans being stopped, a bait that stopped qualifying, and a missing permission, **once per rule and alert window**. At
-most 20 lines per message, then a count. These messages neither count for the change alerts' volume nor close their
-window. A deletion without punishment writes one `audit_event` per member, rule and window (actor `system`), and no
+**Alerts** go on the route of the [change alerts](jobs.md#change-alerts), ids and codes only, no mention: each automatic
+punishment, gathered into one message per server every 10 seconds; and, at once, the first refusal over a limit in an
+alert window, the bans being stopped, a bait that stopped qualifying, and a missing permission, **once per rule and
+alert window**. At most 20 lines of punishments per server and alert window, then one count; what comes after waits for
+the next window. What waits is kept in memory. These messages neither count for the change alerts' volume nor close
+their window. A deletion without punishment writes one `audit_event` per member, rule and window (actor `system`), and no
 alert.
 
 ### What Discord's AutoMod does instead

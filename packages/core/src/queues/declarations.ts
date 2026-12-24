@@ -99,7 +99,7 @@ function deadLettersFirst(queues: readonly EffectiveQueue[]): EffectiveQueue[] {
  */
 export function collectQueues(manifests: readonly ModuleManifest[]): EffectiveQueue[] {
   const ids = new Set<string>();
-  return manifests.flatMap((manifest) => {
+  const queues = manifests.flatMap((manifest) => {
     const parsed = moduleManifestSchema.safeParse(manifest);
     if (!parsed.success) {
       const { issues } = parsed.error;
@@ -111,4 +111,15 @@ export function collectQueues(manifests: readonly ModuleManifest[]): EffectiveQu
     ids.add(parsed.data.id);
     return deadLettersFirst((parsed.data.queues ?? []).map((queue) => effective(queue.name, queue.options)));
   });
+  checkOrigins(manifests);
+  return queues;
+}
+
+// A rule may use a capability of another module, which has to be installed.
+function checkOrigins(manifests: readonly ModuleManifest[]): void {
+  const declared = new Set(manifests.flatMap(({ capabilities = [] }) => capabilities.map(({ key }) => key)));
+  for (const { id, systemOrigins = {} } of manifests) {
+    const missing = Object.values(systemOrigins).flat().find((key) => !declared.has(key));
+    if (missing !== undefined) throw new ManifestError(id, `${missing} is used by a rule but no module declares it`);
+  }
 }

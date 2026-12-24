@@ -20,6 +20,11 @@ const tried: string[] = [];
 const sent: { to: string; lines: readonly AlertLine[] }[] = [];
 /** What each target fails with. */
 const failing = new Map<string, { code?: number; status?: number }>();
+/** What waits for its time, run by hand. */
+const waiting: { run: () => Promise<unknown>; ms: number }[] = [];
+const elapse = async () => {
+  for (const { run } of waiting.splice(0)) await run();
+};
 
 const query = async (sql: string, values: unknown[] = []) =>
   (await database.pool('postgres').query(sql, values)).rows as Record<string, unknown>[];
@@ -35,6 +40,7 @@ const service = () =>
     threshold: 3,
     windowMinutes: 10,
     now: () => time,
+    schedule: (run, ms) => void waiting.push({ run, ms }),
     sender: {
       async send(_, to: AlertTarget, lines) {
         const target = 'channelId' in to ? to.channelId : 'owner';
@@ -66,6 +72,7 @@ beforeEach(async () => {
   tried.length = 0;
   sent.length = 0;
   failing.clear();
+  waiting.length = 0;
   time = 0;
 });
 
@@ -164,5 +171,78 @@ describe('what staff are told about temporary bans', () => {
     expect(sent).toHaveLength(1);
     expect(sent[0]?.lines).toHaveLength(1);
     expect(sent[0]?.lines[0]?.key).not.toContain('summary');
+  });
+});
+
+describe('what staff are told about rules', () => {
+  const punished: StaffNotice[] = [{ problem: 'punished_mute', rule: 'lab.flood', number: 1, memberId: '40' }];
+  const punish = async (staffNotices: { tell: (guild: string, told: StaffNotice[]) => Promise<boolean> }, count: number) => {
+    for (let index = 0; index < count; index += 1) await staffNotices.tell(GUILD, punished);
+  };
+
+  it('gathers punishments into one message, and past the lines of a window says once how many more', async () => {
+    await channel();
+    const { staffNotices } = service();
+
+    await punish(staffNotices, 25);
+    expect([sent, waiting.map(({ ms }) => ms)]).toEqual([[], [10_000]]);
+    await elapse();
+    expect(sent.map(({ lines }) => lines.length)).toEqual([21]);
+    expect(sent[0]?.lines.at(-1)).toEqual({ key: 'moderation.alerts.more_actions', params: { count: 5 } });
+
+    // Nothing more in this window: what comes waits for the next.
+    await punish(staffNotices, 3);
+    await elapse();
+    expect([sent.length, waiting.map(({ ms }) => ms)]).toEqual([1, [10 * MINUTE]]);
+    time = 10 * MINUTE;
+    await elapse();
+    expect(sent.map(({ lines }) => lines.length)).toEqual([21, 3]);
+  });
+
+  it('tells apart, and at once, that bans stopped and that a limit was reached, however many lines rules used', async () => {
+    await channel();
+    const { staffNotices } = service();
+    await punish(staffNotices, 25);
+    await elapse();
+    tried.length = 0;
+
+    await staffNotices.tell(GUILD, [{ problem: 'over_limit', rule: 'lab.flood', memberId: '40' }]);
+    await staffNotices.tell(GUILD, [{ problem: 'bans_stopped', rule: 'lab.bait' }]);
+
+    expect(sent.slice(1).map(({ lines }) => lines.map(({ key }) => key))).toEqual([
+      ['moderation.alerts.over_limit'],
+      ['moderation.alerts.bans_stopped'],
+      ['moderation.alerts.bans_stopped'],
+    ]);
+    // Only that bans stopped goes to the owner too.
+    expect(tried).toEqual([CHANNEL, CHANNEL, 'owner']);
+  });
+
+  it('keeps what did not arrive for the next window, without a line for each', async () => {
+    await channel();
+    failing.set(CHANNEL, { status: 500 });
+    failing.set('owner', { status: 500 });
+    const { staffNotices } = service();
+    await punish(staffNotices, 45);
+    await elapse();
+    expect(sent).toEqual([]);
+
+    failing.clear();
+    time = 10 * MINUTE;
+    await elapse();
+
+    expect(sent.map(({ lines }) => lines.length)).toEqual([21]);
+    expect(sent[0]?.lines.at(-1)).toEqual({ key: 'moderation.alerts.more_actions', params: { count: 25 } });
+  });
+
+  it('keeps the lines of rules apart from those of bans that were not lifted', async () => {
+    await channel();
+    const { staffNotices } = service();
+    await punish(staffNotices, 25);
+    await elapse();
+
+    await staffNotices.tell(GUILD, notices(1));
+
+    expect(sent.at(-1)?.lines).toEqual([{ key: 'moderation.alerts.not_lifted', params: { number: 1, member: '40' } }]);
   });
 });

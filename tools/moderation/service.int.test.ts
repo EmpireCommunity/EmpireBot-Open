@@ -1,6 +1,6 @@
 // The moderation service against a real PostgreSQL with the rights of bot, the real authorize and a fake Discord: the
 // order of the steps, the limits, pending and repeated requests, undo, recovery and reconciliation.
-import { afterAll, afterEach, beforeAll, beforeEach, describe, expect, it } from 'vitest';
+import { afterAll, afterEach, beforeAll, beforeEach, describe, expect, it, vi } from 'vitest';
 
 import type {
   CallResult,
@@ -10,7 +10,9 @@ import type {
   ModerationPort,
   ModuleManifest,
   PunishmentKind,
+  StaffNotice,
 } from '../../packages/contracts/src/index.js';
+import { NO_MEMBER_DATA } from '../../packages/contracts/src/index.js';
 import { createAuthorizer } from '../../packages/core/src/authorization/authorizer.js';
 import { createLogger } from '../../packages/core/src/logger.js';
 import { coreManifest } from '../../packages/core/src/manifest.js';
@@ -19,7 +21,9 @@ import {
   createModerationService,
   type ModerationService,
   type PunishRequest,
+  type RulePunishment,
   type Staff,
+  STOPPED_BAN_MUTE_SECONDS,
 } from '../../packages/domain/src/index.js';
 import { eraseFromCases, purgeCases } from '../../packages/db/src/index.js';
 import { moderationData } from '../../packages/modules/src/moderation/data.js';
@@ -54,6 +58,13 @@ const manifest: ModuleManifest = {
     sensitive: name !== 'history',
   })),
   systemOrigins: { 'moderation.expiry': ['moderation.ban'] },
+};
+
+// A module with rules, as automod will be.
+const rulesManifest: ModuleManifest = {
+  id: 'lab',
+  data: NO_MEMBER_DATA,
+  systemOrigins: { 'lab.flood': ['moderation.mute'], 'lab.bait': ['moderation.ban', 'moderation.mute'] },
 };
 
 const lines: string[] = [];
@@ -222,7 +233,7 @@ beforeAll(async () => {
   }
   authorizer = createAuthorizer({
     pool: database.pool('empirebot_bot'),
-    manifests: [coreManifest, manifest],
+    manifests: [coreManifest, manifest, rulesManifest],
     requireTwoFactor: true,
     botUserId: () => BOT,
     logger,
@@ -234,7 +245,14 @@ afterAll(async () => {
 });
 
 beforeEach(async () => {
-  for (const table of ['moderation_case', 'moderation_counter', 'staff_suspension', 'guild_module', 'audit_event']) {
+  for (const table of [
+    'moderation_case',
+    'moderation_counter',
+    'staff_suspension',
+    'guild_module',
+    'audit_event',
+    'automod_state',
+  ]) {
     await query(`DELETE FROM empirebot.${table}`);
   }
   now = Date.now();
@@ -1096,5 +1114,398 @@ describe('the history', () => {
 
     expect(own.ok && own.cases.map(({ authorId }) => authorId)).toEqual([null]);
     expect(await service().history(staff(PLAIN), PEER, 1)).toMatchObject({ reasonKey: 'errors.denied' });
+  });
+});
+
+describe('a punishment by a rule', () => {
+  let told: StaffNotice[];
+  // Without the row of the switch these tests write.
+  const punishmentsAudited = async () => (await audit()).filter(({ action }) => String(action).startsWith('moderation.'));
+  const rules = (options: Partial<Parameters<typeof createModerationService>[0]> = {}) =>
+    service({
+      staff: { tell: async (_, notices) => (told.push(...notices), true) },
+      limit: { punishments: 10, windowMinutes: 10, rules: 2 },
+      ...options,
+    });
+
+  let messages = 0;
+  const found = (kind: 'mute' | 'ban' = 'mute', targetId = MEMBER, extra: Partial<RulePunishment> = {}): RulePunishment => ({
+    guildId: HERE,
+    channelId: null,
+    rule: kind === 'ban' ? 'lab.bait' : 'lab.flood',
+    targetId,
+    message: { id: String(1_300_000_000_000_000_000n + BigInt((messages += 1))), postedAt: new Date(now) },
+    kind,
+    durationSeconds: 600,
+    reason: REASON,
+    notice: ({ number }) => ({ key: 'told', params: { number } }),
+    ...extra,
+  });
+
+  beforeEach(async () => {
+    told = [];
+    await moduleOn(true);
+  });
+
+  it('makes a case with its rule and no author, named to Discord and audited as the rule', async () => {
+    const outcome = await rules().punishByRule(found('ban'));
+
+    expect(outcome).toMatchObject({ ok: true, number: 1, state: 'applied' });
+    expect(bans.get(MEMBER)).toBe(`#1 lab.bait ${REASON}`);
+    expect(await cases('rule, author_id, ends_at IS NOT NULL AS ends')).toEqual([
+      { rule: 'lab.bait', author_id: null, ends: true },
+    ]);
+    expect(await punishmentsAudited()).toEqual([{ actor_id: 'lab.bait', action: 'moderation.ban', outcome: 'success' }]);
+    expect(told).toEqual([{ problem: 'punished_ban', rule: 'lab.bait', number: 1, memberId: MEMBER }]);
+  });
+
+  it.each<[string, Partial<RulePunishment>]>([
+    ['the server owner', { targetId: OWNER }],
+    ['the bot', { targetId: BOT }],
+    ['someone above the bot', { targetId: TOP }],
+    ['a rule that did not declare the capability', { kind: 'ban', rule: 'lab.flood' }],
+    ['a rule nobody declared', { rule: 'lab.other' }],
+  ])('is refused against %s, with nothing asked of Discord', async (_, extra) => {
+    const outcome = await rules().punishByRule(found(extra.kind ?? 'mute', MEMBER, extra));
+
+    expect(outcome).toMatchObject({ ok: false, error: 'not_allowed' });
+    expect([calls, await cases()]).toEqual([[], []]);
+  });
+
+  it('is refused against staff, by permission or by grant, and against a role nobody can resolve', async () => {
+    const [byPermission, byGrant, byUnknown, plain] = MANY.slice(30, 34) as [string, string, string, string];
+    await query(
+      `INSERT INTO empirebot.guild_role (guild_id, role_id, name, position, permissions) VALUES
+         (1, 201, 'kicks', 1, 2), (1, 202, 'warns', 1, 0), (1, 203, 'colour', 1, 0)`,
+    );
+    await query(`INSERT INTO empirebot.permission_grant (guild_id, role_id, capability, effect)
+                 VALUES (1, 202, 'moderation.warn', 'allow')`);
+    for (const [userId, roleId] of [[byPermission, 201], [byGrant, 202], [byUnknown, 299], [plain, 203]]) {
+      await query('INSERT INTO empirebot.member_role (guild_id, user_id, role_id) VALUES ($1, $2, $3)', [
+        HERE,
+        userId,
+        roleId,
+      ]);
+    }
+    try {
+      for (const userId of [byPermission, byGrant, MOD]) {
+        expect(await rules().punishByRule(found('mute', userId))).toEqual({ ok: false, error: 'target_staff' });
+      }
+      // Refused already by the hierarchy, which cannot place the member.
+      expect(await rules().punishByRule(found('mute', byUnknown))).toMatchObject({ error: 'not_allowed' });
+      expect(await authorizer.isStaff(HERE, byUnknown)).toBe(true);
+      expect([calls, await cases()]).toEqual([[], []]);
+      expect(await rules().punishByRule(found('mute', plain))).toMatchObject({ ok: true });
+    } finally {
+      await query('DELETE FROM empirebot.member_role WHERE role_id > 200');
+      await query('DELETE FROM empirebot.permission_grant WHERE role_id > 200');
+      await query('DELETE FROM empirebot.guild_role WHERE role_id > 200');
+    }
+  });
+
+  it.each([
+    ['is made staff', 'INSERT INTO empirebot.member_role (guild_id, user_id, role_id) VALUES (1, 40, 101)', 'target_staff'],
+    ['is lost to a stale mirror', `UPDATE empirebot.guild_sync SET state = 'stale'`, 'not_allowed'],
+  ])('asks again after reading Discord: the member who %s meanwhile is left alone', async (_, change, error) => {
+    const slow: ModerationPort = {
+      ...port,
+      member: async (person) => {
+        await query(change);
+        return port.member(person);
+      },
+    };
+    try {
+      expect(await rules({ port: slow }).punishByRule(found())).toMatchObject({ ok: false, error });
+      expect([calls, await cases()]).toEqual([[], []]);
+    } finally {
+      await query('DELETE FROM empirebot.member_role WHERE user_id = 40');
+      await query(`UPDATE empirebot.guild_sync SET state = 'fresh'`);
+    }
+  });
+
+  it('takes no origin of the moderation module for a rule, such as that of the expiry', async () => {
+    const outcome = await rules().punishByRule(found('ban', MEMBER, { rule: 'moderation.expiry' }));
+
+    expect(outcome).toEqual({ ok: false, error: 'not_allowed', reasonKey: 'errors.denied' });
+    expect([calls, await cases()]).toEqual([[], []]);
+  });
+
+  it('tells again of a refusal over the limit that staff did not hear', async () => {
+    let heard = false;
+    const punishments = rules({ staff: { tell: async (_, more) => (told.push(...more), heard) } });
+    const refusals = () => told.filter(({ problem }) => problem === 'over_limit').length;
+    await punishments.punishByRule(found('mute', MANY[0]));
+    await punishments.punishByRule(found('mute', MANY[1]));
+
+    await punishments.punishByRule(found('mute', MANY[2]));
+    await vi.waitFor(() => expect(refusals()).toBe(1));
+    heard = true;
+    await punishments.punishByRule(found('mute', MANY[3]));
+    await vi.waitFor(() => expect(refusals()).toBe(2));
+    await punishments.punishByRule(found('mute', MANY[4]));
+
+    expect(refusals()).toBe(2);
+  });
+
+  it('is refused with the module off, with no end, and with a mirror that is not fresh', async () => {
+    for (const durationSeconds of [0, 91 * 86_400, 1.5]) {
+      expect(await rules().punishByRule(found('ban', MEMBER, { durationSeconds }))).toMatchObject({
+        error: 'invalid_duration',
+      });
+    }
+    await query('UPDATE empirebot.guild_module SET enabled = false');
+    expect(await rules().punishByRule(found())).toEqual({ ok: false, error: 'module_off' });
+    await query('UPDATE empirebot.guild_module SET enabled = true');
+    await query(`UPDATE empirebot.guild_sync SET state = 'stale'`);
+    expect(await rules().punishByRule(found())).toMatchObject({ error: 'not_allowed' });
+    await query(`UPDATE empirebot.guild_sync SET state = 'fresh'`);
+
+    expect([calls.filter((call) => call !== 'message'), await cases()]).toEqual([[], []]);
+  });
+
+  it('leaves a timeout that somebody gave in Discord itself, which a mute of its own would replace', async () => {
+    members.set(MEMBER, new Date(now + 28 * 86_400_000));
+
+    expect(await rules().punishByRule(found())).toEqual({ ok: false, error: 'already_muted' });
+    expect([calls, await cases()]).toEqual([[], []]);
+
+    // One that ended is in nobody's way.
+    members.set(MEMBER, new Date(now - 1000));
+    expect(await rules().punishByRule(found())).toMatchObject({ ok: true });
+  });
+
+  it('punishes once for a message delivered again, or found by two rules at once', async () => {
+    const punishments = rules();
+    const one = found();
+
+    const both = await Promise.all([punishments.punishByRule(one), punishments.punishByRule(one)]);
+    const again = await punishments.punishByRule({ ...one, rule: 'lab.bait' });
+    const other = await punishments.punishByRule(found());
+
+    expect(both.filter(({ ok }) => ok)).toHaveLength(1);
+    expect(again).toMatchObject({ ok: true, number: 1 });
+    expect(other).toMatchObject({ ok: false, error: 'already' });
+    expect(calls.filter((call) => call === 'timeout')).toHaveLength(1);
+  });
+
+  it('never passes its limit with parallel events, or after a restart, and tells the refusal once', async () => {
+    const punishments = rules();
+    const outcomes = await Promise.all(MANY.slice(0, 5).map((userId) => punishments.punishByRule(found('mute', userId))));
+    // A new process.
+    const after = rules();
+    await after.punishByRule(found('mute', MANY[5]));
+    await after.punishByRule(found('mute', MANY[6]));
+
+    expect(outcomes.filter(({ ok }) => ok)).toHaveLength(2);
+    expect(await cases()).toHaveLength(2);
+    expect(told.filter(({ problem }) => problem === 'over_limit')).toHaveLength(2);
+    // Those of staff are apart.
+    expect(await service().punish(request('mute', MANY[7]))).toMatchObject({ ok: true });
+  });
+
+  it('mutes instead once automatic bans reach the limit, past the window and a restart, until saved again', async () => {
+    const before = rules();
+    await before.punishByRule(found('ban', MANY[0]));
+    await before.punishByRule(found('ban', MANY[1]));
+    now += 24 * 3_600_000;
+    await query(`UPDATE empirebot.guild_sync SET synced_at = now(), heartbeat_at = now() + interval '1 hour'`);
+
+    const third = await rules().punishByRule(found('ban', MANY[2]));
+
+    expect(third).toMatchObject({ ok: true, number: 3, kind: 'mute' });
+    expect(await cases('kind, extract(epoch FROM ends_at - created_at)::int AS seconds')).toEqual([
+      { kind: 'ban', seconds: 600 },
+      { kind: 'ban', seconds: 600 },
+      { kind: 'mute', seconds: STOPPED_BAN_MUTE_SECONDS },
+    ]);
+    // Told by the process that stopped them, and by the next one when a ban is first asked of it.
+    expect(told.filter(({ problem }) => problem === 'bans_stopped')).toHaveLength(2);
+  });
+
+  it('counts automatic bans anew once somebody saves the ban again, also within the same window', async () => {
+    const punishments = rules();
+    await punishments.punishByRule(found('ban', MANY[0]));
+    await punishments.punishByRule(found('ban', MANY[1]));
+
+    // Only somebody who may ban says so.
+    expect(await punishments.resumeRuleBans(staff(PLAIN))).toMatchObject({ ok: false, error: 'not_allowed' });
+    expect(await punishments.punishByRule(found('ban', MANY[5]))).toMatchObject({ kind: 'mute' });
+    expect(await punishments.resumeRuleBans(staff(MOD))).toEqual({ ok: true });
+    expect(await punishmentsAudited()).toContainEqual({ actor_id: MOD, action: 'moderation.ban', outcome: 'success' });
+    now += 60_000;
+
+    for (const userId of [MANY[2], MANY[3]]) {
+      expect(await punishments.punishByRule(found('ban', userId))).toMatchObject({ ok: true, kind: 'ban' });
+    }
+    expect(await punishments.punishByRule(found('ban', MANY[4]))).toMatchObject({ kind: 'mute' });
+  });
+
+  it('counts a ban whose reservation was waiting while the ban was saved', async () => {
+    const punishments = rules();
+    expect(await punishments.resumeRuleBans(staff(MOD))).toEqual({ ok: true });
+
+    // `now` is from before that save, as of a ban that was queued on the lock.
+    await punishments.punishByRule(found('ban', MANY[0]));
+    await punishments.punishByRule(found('ban', MANY[1]));
+
+    expect(await punishments.punishByRule(found('ban', MANY[2]))).toMatchObject({ ok: true, kind: 'mute' });
+  });
+
+  it('holds up neither a ban of its own nor that of a moderator while its mute is under way', async () => {
+    const punishments = rules({ port: { ...port, setTimeout: hang } });
+    void punishments.punishByRule(found('mute', MANY[0]));
+    void punishments.punishByRule(found('mute', MANY[1]));
+    await expect.poll(() => calls.filter((call) => call === 'hang')).toHaveLength(2);
+
+    expect(await punishments.punishByRule(found('ban', MANY[0]))).toMatchObject({ ok: true, kind: 'ban' });
+    expect(await punishments.punish(request('ban', MANY[1]))).toMatchObject({ ok: true, state: 'applied' });
+  });
+
+  it('saves the ban again only after a reservation under way, which cannot write the stop back', async () => {
+    await rules().punishByRule(found('ban', MANY[0]));
+    const reserving = await database.pool('empirebot_bot').connect();
+    try {
+      await reserving.query('BEGIN');
+      await reserving.query('SELECT 1 FROM empirebot.moderation_counter WHERE guild_id = $1 FOR UPDATE', [HERE]);
+      const resumed = rules().resumeRuleBans(staff(MOD));
+      await expect
+        .poll(async () => query(`SELECT 1 FROM pg_stat_activity WHERE wait_event_type = 'Lock'`))
+        .toHaveLength(1);
+      await reserving.query(
+        `INSERT INTO empirebot.automod_state (guild_id, bans_stopped_at) VALUES ($1, now())`,
+        [HERE],
+      );
+      await reserving.query('COMMIT');
+      await resumed;
+    } finally {
+      reserving.release();
+    }
+
+    expect(await query('SELECT bans_stopped_at, ban_saved_by::text AS by FROM empirebot.automod_state')).toEqual([
+      { bans_stopped_at: null, by: MOD },
+    ]);
+  });
+
+  it('still mutes when bans are stopped and the bot may no longer ban', async () => {
+    await rules().punishByRule(found('ban', MANY[0]));
+    await rules().punishByRule(found('ban', MANY[1]));
+    const noBans = rules({ port: { ...port, mayAct: async (_, action) => action !== 'ban' } });
+
+    expect(await noBans.punishByRule(found('ban', MANY[2]))).toMatchObject({ ok: true });
+    expect((await cases('kind')).at(-1)).toEqual({ kind: 'mute' });
+  });
+
+  it('tells again that bans stopped when staff did not hear it', async () => {
+    let heard = false;
+    const punishments = rules({
+      staff: { tell: async (_, notices) => (told.push(...notices), notices[0]?.problem !== 'bans_stopped' || heard) },
+    });
+    const stops = () => told.filter(({ problem }) => problem === 'bans_stopped').length;
+    await punishments.punishByRule(found('ban', MANY[0]));
+    await punishments.punishByRule(found('ban', MANY[1]));
+    await vi.waitFor(() => expect(stops()).toBe(1));
+
+    heard = true;
+    await punishments.punishByRule(found('ban', MANY[2]));
+    await vi.waitFor(() => expect(stops()).toBe(2));
+    await punishments.punishByRule(found('ban', MANY[3]));
+
+    expect(stops()).toBe(2);
+  });
+
+  it('does not ban for a queued message once staff lifted the mute, by hand or with the unmute under way', async () => {
+    const punishments = rules({ limit: { punishments: 10, windowMinutes: 10, rules: 10 } });
+    await punishments.punishByRule(found('mute', MANY[0]));
+    await punishments.punishByRule(found('mute', MANY[1]));
+    const queued = [found('ban', MANY[0]), found('ban', MANY[1])] as const;
+    now += 1000;
+    members.set(MANY[0] as string, null);
+    let answer: () => void = () => undefined;
+    say.beforeAnswer = () => new Promise<void>((resolve) => (answer = resolve));
+    const unmuting = punishments.undo({ staff: staff(), kind: 'mute', targetId: String(MANY[1]), reason: REASON });
+    await expect.poll(() => calls).toContain('untimeout');
+
+    expect(await punishments.punishByRule(queued[0])).toEqual({ ok: false, error: 'lifted_since' });
+    expect(await punishments.punishByRule(queued[1])).toMatchObject({ ok: false, error: 'in_progress' });
+    answer();
+    await unmuting;
+    expect(await punishments.punishByRule(queued[1])).toEqual({ ok: false, error: 'lifted_since' });
+    expect(bans.size).toBe(0);
+  });
+
+  it('counts as a lift neither a mute never confirmed nor an unmute that did not happen', async () => {
+    const punishments = rules({ limit: { punishments: 10, windowMinutes: 10, rules: 10 } });
+    const queued = found();
+    say = { ...say, result: 'unknown', happens: false };
+    await punishments.punishByRule(found());
+    expect(await cases('closed_as')).toEqual([{ closed_as: 'not_found' }]);
+
+    say = { ...say, result: 'done', happens: true };
+    expect(await punishments.punishByRule(queued)).toMatchObject({ ok: true });
+    say = { ...say, result: 'unknown', happens: false };
+    await punishments.undo({ staff: staff(), kind: 'mute', targetId: MEMBER, reason: REASON });
+    say = { ...say, result: 'done', happens: true };
+
+    // Discord still shows the timeout: staff lifted nothing.
+    expect(await punishments.punishByRule(found('ban'))).toMatchObject({ ok: true, kind: 'ban' });
+  });
+
+  it('does not say that somebody was punished when Discord did not confirm it', async () => {
+    say.result = 'unknown';
+
+    await rules().punishByRule(found('ban'));
+
+    expect(told).toEqual([{ problem: 'unconfirmed', rule: 'lab.bait', number: 1, memberId: MEMBER }]);
+  });
+
+  it('does not punish again for a message from before staff lifted it, here or in Discord', async () => {
+    const punishments = rules({ limit: { punishments: 10, windowMinutes: 10, rules: 10 } });
+    const queued = found();
+    await punishments.punishByRule(found());
+    now += 1000;
+    await punishments.undo({ staff: staff(), kind: 'mute', targetId: MEMBER, reason: REASON });
+
+    expect(await punishments.punishByRule(queued)).toEqual({ ok: false, error: 'lifted_since' });
+    // The clock of the lift is not Discord's: a few seconds after it still count as before.
+    now += 3000;
+    expect(await punishments.punishByRule(found())).toEqual({ ok: false, error: 'lifted_since' });
+    now += 3000;
+    expect(await punishments.punishByRule(found())).toMatchObject({ ok: true, number: 2 });
+
+    // Lifted by hand, and not noticed yet: found now, so the queued one is refused all the same.
+    const late = found();
+    now += 6000;
+    members.set(MEMBER, null);
+    expect(await punishments.punishByRule(late)).toEqual({ ok: false, error: 'lifted_since' });
+  });
+
+  it('is recovered only by its own reason, and ended by the expiry, as the rule', async () => {
+    const stopped = rules({ port: { ...port, addBan: hang } });
+    void stopped.punishByRule(found('ban', MEMBER));
+    void stopped.punishByRule(found('ban', MANY[0]));
+    await expect.poll(() => calls.filter((call) => call === 'hang')).toHaveLength(2);
+    bans.set(MEMBER, `#1 lab.bait ${REASON}`);
+    bans.set(MANY[0] as string, 'banned by someone else');
+    const numbers = await cases('number, target_id::text AS target');
+    bans.set(MEMBER, `#${numbers.find(({ target }) => target === MEMBER)?.['number']} lab.bait ${REASON}`);
+    members.delete(MEMBER);
+
+    await rules().recover(0);
+
+    expect(await query('SELECT state FROM empirebot.moderation_case ORDER BY target_id::text = $1 DESC', [MEMBER])).toEqual([
+      { state: 'applied' },
+      { state: 'unknown' },
+    ]);
+    // Staff had heard of neither: the process stopped before Discord answered.
+    const punishments = told.map(({ problem }) => problem).filter((problem) => problem !== 'bans_stopped');
+    expect(punishments.sort()).toEqual(['punished_ban', 'unconfirmed']);
+    now += 601_000;
+    await query(`UPDATE empirebot.guild_sync SET synced_at = now(), heartbeat_at = now() + interval '1 hour'`);
+    await rules().expire(AbortSignal.timeout(5000));
+
+    expect(bans.has(MEMBER)).toBe(false);
+    expect(bans.has(MANY[0] as string)).toBe(true);
+    const actors = (await punishmentsAudited()).map(({ actor_id }) => actor_id);
+    expect(new Set(actors)).toEqual(new Set(['lab.bait']));
   });
 });

@@ -153,13 +153,14 @@ describe('configuration', () => {
   });
 
   it('gives bot a limit of 10 punishments in 10 minutes, or what the host sets within its range', () => {
-    expect(loadBotConfig(bot).punishments).toEqual({ punishments: 10, windowMinutes: 10 });
+    expect(loadBotConfig(bot).punishments).toEqual({ punishments: 10, windowMinutes: 10, rules: 10 });
     const set = { ...bot, PUNISHMENT_LIMIT: '100', PUNISHMENT_WINDOW_MINUTES: '1440' };
-    expect(loadBotConfig(set).punishments).toEqual({ punishments: 100, windowMinutes: 1440 });
+    expect(loadBotConfig(set).punishments).toEqual({ punishments: 100, windowMinutes: 1440, rules: 10 });
     for (const [key, value] of [
       ['PUNISHMENT_LIMIT', '0'],
       ['PUNISHMENT_LIMIT', '101'],
       ['PUNISHMENT_WINDOW_MINUTES', '1441'],
+      ['AUTOMOD_LIMIT', '101'],
     ] as const) {
       expect(keys(failure(() => loadBotConfig({ ...bot, [key]: value })))).toEqual([key]);
     }

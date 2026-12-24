@@ -560,6 +560,7 @@ describe('text a member or a staff member wrote', () => {
       targetId: id,
       authorId: id,
       authorErased: false,
+      rule: null,
       reason: '['.repeat(512),
       state: 'unknown',
       messageSent: false,

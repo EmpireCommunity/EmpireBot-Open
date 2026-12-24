@@ -21,6 +21,13 @@ All notable changes to this project are documented here. The format follows
   members get by themselves, and asks for a confirmation before members who already hold a role get one with it.
   Manifests take `settings.powerRoles` and `settings.selfRoles`; `createAuthorizer` takes `channels`, and without it
   only the owner orders a role change.
+- **Punishment by a rule** ([contract](docs/contracts/moderation.md#punishment-by-a-rule)): the moderation service gives
+  a mute or a temporary ban for a rule of the bot, with no staff author, and never to staff. No installed module has a
+  rule yet, so nothing is punished by itself. `AUTOMOD_LIMIT` (default 10, 1 to 100) caps automatic bans, and mutes
+  apart, in a server per `PUNISHMENT_WINDOW_MINUTES`; automatic bans that reach it stay stopped until somebody who may ban saves it again. A
+  module may now name in `systemOrigins` a capability of another installed module, checked at boot. `ModerationCase`
+  gained `rule`, `StaffNotice` is now one of several shapes, and `createAuthorizer` answers `isStaff`.
+  `createMemberWindows` takes the window and forgets what is older, by a clock that is never set back.
 - **The message pipeline**, the first part of automod and the message log ([contract](docs/contracts/messages.md)). No
   installed module handles messages yet, so nothing changes for a server: no new intent is asked and nothing is read.
   A bot part may now declare one message handler (`guard`, `record` or `consume`), with its manifest declaring

@@ -66,3 +66,35 @@ export async function loadAuthorizationFacts(
   if (!facts) throw new Error('the query of the permission check returned nothing');
   return { ...facts, mirror: facts.mirror ?? { synced: false, fresh: false } };
 }
+
+export interface StaffMemberFacts {
+  readonly ownerId: string;
+  readonly roleIds: readonly string[];
+  readonly roles: AuthorizationFacts['roles'];
+  /** The roles granted (`allow`) one of the capabilities asked about. */
+  readonly grantedRoleIds: readonly string[];
+  readonly suspended: boolean;
+}
+
+const STAFF_MEMBER = `
+SELECT owner_id::text AS "ownerId",
+  ARRAY(SELECT role_id::text FROM empirebot.member_role WHERE guild_id = $1 AND user_id = $2) AS "roleIds",
+  (SELECT coalesce(jsonb_agg(jsonb_build_object(
+            'roleId', role_id::text, 'position', position, 'permissions', permissions::text, 'managed', managed)), '[]')
+     FROM empirebot.guild_role WHERE guild_id = $1) AS roles,
+  (SELECT coalesce(jsonb_agg(role_id::text), '[]') FROM empirebot.permission_grant
+    WHERE guild_id = $1 AND effect = 'allow' AND capability = ANY($3::text[])) AS "grantedRoleIds",
+  EXISTS (SELECT 1 FROM empirebot.staff_suspension
+           WHERE guild_id = $1 AND user_id = $2 AND lifted_at IS NULL AND suspends) AS suspended
+  FROM empirebot.guild WHERE id = $1`;
+
+/** Everything that says whether a member is staff; null for a server nobody knows. */
+export async function loadStaffMember(
+  pool: Pick<Pool, 'query'>,
+  guildId: string,
+  userId: string,
+  capabilities: readonly string[],
+): Promise<StaffMemberFacts | null> {
+  const { rows } = await pool.query<StaffMemberFacts>(STAFF_MEMBER, [guildId, userId, [...capabilities]]);
+  return rows[0] ?? null;
+}

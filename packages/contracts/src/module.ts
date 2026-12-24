@@ -137,12 +137,10 @@ function referenceIssues(manifest: ModuleManifestInput): Issue[] {
   const commands = new Set((manifest.commands ?? []).map(({ key }) => key));
   const users = [...(manifest.commands ?? []), ...(manifest.components ?? [])];
   return [
-    ...Object.entries(manifest.systemOrigins ?? {}).flatMap(([origin, allowed]): Issue[] => [
-      ...(origin.startsWith(`${manifest.id}.`) ? [] : [[['systemOrigins'], `${origin} is not of this module`] as Issue]),
-      ...allowed
-        .filter((key) => !capabilities.has(key))
-        .map((key): Issue => [['systemOrigins'], `${key} is used but not declared`]),
-    ]),
+    // The capabilities may be another module's: whether one installed declares them is checked at boot.
+    ...Object.keys(manifest.systemOrigins ?? {})
+      .filter((origin) => !origin.startsWith(`${manifest.id}.`))
+      .map((origin): Issue => [['systemOrigins'], `${origin} is not of this module`]),
     ...users.flatMap(({ capability }): Issue[] =>
       capability === undefined || capabilities.has(capability)
         ? []

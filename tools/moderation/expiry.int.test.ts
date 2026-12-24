@@ -77,7 +77,8 @@ const service = (options: Partial<Parameters<typeof createModerationService>[0]>
     port,
     staff: {
       async tell(guildId, notices) {
-        told.push({ guildId, notices: notices.map(({ problem, number, memberId }) => ({ problem, number, memberId })) });
+        // The expiry passes its rows as they are: the server is beside them.
+        told.push({ guildId, notices: notices.map((one) => ({ ...one, guildId: undefined })) });
         return delivered;
       },
     },
