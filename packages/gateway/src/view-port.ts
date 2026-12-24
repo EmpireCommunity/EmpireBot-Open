@@ -1,7 +1,7 @@
 import type { LogViewPort } from '@empirecommunity/bot-contracts';
 import { type REST, Routes } from 'discord.js';
 
-import { until } from './role-port.js';
+import { type OverwritePayload, overwritesOf, until } from './role-port.js';
 
 /**
  * The server as Discord holds it now. docs.discord.com/developers/resources/guild (get-guild, get-guild-channels) and
@@ -17,12 +17,7 @@ interface ChannelPayload {
   readonly id: string;
   readonly type: number;
   readonly parent_id?: string | null;
-  readonly permission_overwrites?: readonly {
-    readonly id: string;
-    readonly type: number;
-    readonly allow: string;
-    readonly deny: string;
-  }[];
+  readonly permission_overwrites?: readonly OverwritePayload[];
 }
 
 /** Unknown channel, missing access and missing permissions: there is nothing the bot can show of it. */
@@ -45,16 +40,11 @@ export function createViewPort(restOf: (guildId: string) => REST): LogViewPort {
         ownerId,
         roles: roles.map(({ id, permissions }) => ({ roleId: id, permissions })),
         channels: (channels as readonly ChannelPayload[]).map(
-          ({ id, type, parent_id: categoryId = null, permission_overwrites: overwrites = [] }) => ({
+          ({ id, type, parent_id: categoryId = null, permission_overwrites: overwrites }) => ({
             channelId: id,
             type,
             categoryId,
-            overwrites: overwrites.map(({ id: subject, type: kind, allow, deny }) => ({
-              id: subject,
-              type: kind === 0 ? 'role' : 'member',
-              allow,
-              deny,
-            })),
+            overwrites: overwritesOf(overwrites),
           }),
         ),
       };
