@@ -76,6 +76,10 @@ exit_code() {
 wait_for web 8082 'r.status === 200'
 # Without a real token the gateway never connects, so only the database check of the bot is required.
 wait_for bot 8081 'b.checks.database === true'
+# The process itself schedules the daily purge, before it answers its health check.
+scheduled="$("${compose[@]}" exec --no-TTY postgres psql --username=postgres --dbname=empirebot --tuples-only \
+  --no-align --command="SELECT name FROM empirebot_jobs.schedule WHERE name = 'core.purge'")"
+[[ "$scheduled" == core.purge ]] || { echo "bot did not schedule the daily purge" >&2; exit 1; }
 [[ "$(exit_code migrate)" == 0 ]] || { echo "migrate did not end with 0" >&2; exit 1; }
 
 "${compose[@]}" stop --timeout 30 bot web

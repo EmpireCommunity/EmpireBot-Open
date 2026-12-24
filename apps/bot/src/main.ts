@@ -15,10 +15,8 @@ import { type BotApp, createBotApp } from '@empirecommunity/bot-gateway';
 import { createTranslator, readCatalogs } from '@empirecommunity/bot-i18n';
 
 import { composeBot } from './compose.js';
+import { startDataJobs } from './data-jobs.js';
 import { catalogTrees, installedManifests, installedModules } from './modules.js';
-
-// Once a day, at an hour with little traffic (UTC).
-const PURGE_CRON = '23 3 * * *';
 
 guardProcess('bot');
 await runProcess('bot', async () => {
@@ -68,11 +66,7 @@ await runProcess('bot', async () => {
     });
     const connected = app;
     await jobs.start();
-    await jobs.work('core.erase', (job) => data.runErase(String(job.data['requestId'])));
-    await jobs.work('core.purge', () => data.purge());
-    await jobs.schedule('core.purge', PURGE_CRON, {});
-    // A confirmation whose job was lost with the process runs now.
-    await data.resumeErases();
+    await startDataJobs(jobs, data);
     const stopRequested = shutdownSignal();
     const health = await startHealthServer(config.healthPort, {
       database: () => pingDatabase(pool),

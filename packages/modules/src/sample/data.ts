@@ -16,7 +16,7 @@ export const sampleData: ModuleData = {
     const records = await loadGreetings(db, person);
     return records.length === 0 ? [] : [{ name: 'greetings', records }];
   },
-  erase: async (_context, person, tx) => ({ deleted: await deleteGreetings(tx, person), anonymized: 0 }),
+  erase: async (_context, person, _at, tx) => ({ deleted: await deleteGreetings(tx, person), anonymized: 0 }),
   purge: async (_context, now, tx) => ({ deleted: await deleteDepartedGreetings(tx, now), anonymized: 0 }),
   eraseGuild: (_context, guildId, tx) => deleteServerGreetings(tx, guildId),
 };

@@ -460,8 +460,15 @@ describe('/bot data delete', () => {
     const first = await left();
     const person = { guildId: GUILD, userId: USER };
 
+    // The command has a cooldown of its own: the new request is made by the service, its button is clicked.
+    const soon = await data.requestErase(person);
+    const refused = await interact(click(confirm.replace(requestId, soon)), USER);
+    expect(refused.content).toBe(translator.translate('en', 'core.data.delete.tooSoon', { minutes: 60 }));
+    expect(await tombstones()).toHaveLength(1);
+    await query(`UPDATE empirebot.privacy_request SET created_at = now() - interval '2 hours' WHERE status = 'done'`);
+
     const second = await data.requestErase(person);
-    expect(await data.confirmErase(person, second)).toBe(true);
+    expect(await data.confirmErase(person, second)).toEqual({ status: 'confirmed' });
     await erased(second);
 
     expect(await left()).toEqual(first);

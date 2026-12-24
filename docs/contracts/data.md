@@ -50,13 +50,14 @@ arrive with their modules (cases and message log: their own contracts; message l
 data: {
   fields: [{ table, column, purpose, retention, onErase: 'delete' | 'anonymize' | 'keep', keepReason?, keepFor? }],
   export(ctx, { guildId, userId }): ExportSection[],
-  erase(ctx, { guildId, userId }, tx): EraseReport,
+  erase(ctx, { guildId, userId }, at, tx): EraseReport,
   purge(ctx, now, tx): PurgeReport,
   eraseGuild(ctx, guildId, tx): void,
 }
 ```
 
-All hooks are **idempotent**, take the clock as an argument and run for every installed module, enabled or not. Erase
+All hooks are **idempotent**, take the clock as an argument (`erase` the time the deletion was confirmed, the same when
+its tombstone is applied again) and run for every installed module, enabled or not. Erase
 hooks build their filter with **one shared helper** that never builds one without `user_id`, nor without `guild_id` for a
 table that has it.
 
@@ -72,8 +73,8 @@ table that has it.
 | Step | Rule |
 |---|---|
 | Who | only the member about their own data, in the server where it is stored; staff cannot request it for someone else. Open to blocked members; no command rule, deny or module switch applies |
-| Export | JSON with one section per module, attached to an ephemeral follow-up (several files above the upload limit); never in a channel others read. Other people's ids and text are left out. Once per hour per member and server. The attachment link and the follow-up are never logged or stored: only the request id and sizes are logged |
-| Erase | asking creates a `privacy_request` (`awaiting_confirmation`). The confirm button carries only its id (which fits the `custom_id` short id): the request is read from the database, and the member who clicked, the server, the status and an age under 5 minutes by the database clock must all match. **The user id is never taken from `custom_id`.** In one transaction the status becomes `pending` and the tombstone is written; then one job runs every `erase` hook, one transaction per module, the core last |
+| Export | JSON with one section per module, attached to an ephemeral follow-up (several files above the upload limit); never in a channel others read. Other people's ids and text are left out, the reasons a member wrote on blocks they set included, as they are about another person. Once per hour per member and server. The attachment link and the follow-up are never logged or stored: only the request id and sizes are logged |
+| Erase | asking creates a `privacy_request` (`awaiting_confirmation`). The confirm button carries only its id (which fits the `custom_id` short id): the request is read from the database, and the member who clicked, the server, the status and an age under 5 minutes by the database clock must all match. **The user id is never taken from `custom_id`.** A confirmation is refused while an earlier deletion of that member in that server is still to run, and one deletion can be confirmed per hour, member and server. In one transaction the status becomes `pending` and the tombstone is written; then one job runs every `erase` hook, one transaction per module, the core last |
 | Kept | the moderation case history keeps its link to the person (see below); ledger entries keep their numbers and lose the link; a bot block stays while active |
 | Mirror | preferences are deleted; the id and roles of someone still in the server are mirrored again, as authorization needs them |
 | Audit | rows are pseudonymized: `p:` and the keyed hash (HMAC-SHA-256, hex) of server and user, so that pseudonyms do not link two servers ([runtime.md](runtime.md#audit-functions)) |
@@ -104,6 +105,11 @@ the database would be lost by restoring an older backup, so the operator exports
 them longer than that period, and the restore procedure reapplies them before the bot starts. A one-shot run of the
 `bot` configuration does both: `export` writes the tombstones (ids, scope, time) to a file, `apply` reads that file and
 runs the erase hooks for each entry. The file holds ids of people and is protected like a backup.
+
+`export` keeps what the file it finds holds beside what the database holds, drops entries older than
+`TOMBSTONE_RETENTION_DAYS` and never writes over a file it cannot read: a restored database lacks the newer deletions
+until they are applied. `apply` checks the whole file first and skips an entry whose tombstone the database already
+holds, so that what the member created after that deletion is not deleted again.
 
 **Only an explicit erase writes a tombstone**; what the retention purge removed is not replayed. Restoring a backup can
 therefore bring such data back. The bot sees the departure again and purges it after at most one more grace period, which

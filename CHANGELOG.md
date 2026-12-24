@@ -29,12 +29,13 @@ All notable changes to this project are documented here. The format follows
 ### Added
 
 - **My data:** `/bot data export` gives a member a file with what the bot holds about them in that server, once an hour,
-  and `/bot data delete` deletes it after a confirmation button that works for 5 minutes. Both work for blocked members
-  and for modules that are off.
+  and `/bot data delete` deletes it after a confirmation button that works for 5 minutes, one deletion an hour. Both
+  work for blocked members and for modules that are off.
 - A daily retention purge: data of members and of servers the bot was removed from once their grace has passed, audit
   entries and privacy requests after 1 year, two-factor records after 30 days, expired blocks.
 - Deletion tombstones, kept `TOMBSTONE_RETENTION_DAYS` (default 45), and `node apps/bot/dist/tombstones.js
-  (export <file> | apply <file>)` to delete again what an older backup brought back.
+  (export <file> | apply <file>)` to delete again what an older backup brought back. An export keeps the entries the
+  file already holds, and applying skips what the database still knows.
 - Migration 0005: privacy requests, tombstones and the functions that pseudonymize and purge the audit log. The sample
   module has a table of its own, in a migration series that runs after it.
 - A change of the schema version of a setting is announced whatever else changed with it, also when the setting is

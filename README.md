@@ -74,7 +74,8 @@ You will create your own Discord application and bot token. Setup instructions a
 A backup older than a deletion brings the data back. The bot remembers each deletion a member asked for (a tombstone:
 server id, member id and time) for `TOMBSTONE_RETENTION_DAYS`, which must be longer than the oldest backup you can
 restore. Export the tombstones regularly and keep the file apart from the backups. It holds ids of people: protect it
-like a backup, and keep it outside the clone, so that it never enters an image.
+like a backup, and keep it outside the clone, so that it never enters an image. An export adds to the file it finds,
+drops the entries past `TOMBSTONE_RETENTION_DAYS` and never writes over one it cannot read.
 
 ```sh
 # A folder the container user (uid 1000) can write to.
@@ -86,7 +87,7 @@ tombstones() {
 
 tombstones export    # regularly, for example after each backup
 
-# After restoring an older backup, before the bot starts:
+# Restoring an older backup: pause the scheduled export until the last command below. Before the bot starts:
 docker compose up migrate    # starts postgres too
 tombstones apply
 docker compose up -d

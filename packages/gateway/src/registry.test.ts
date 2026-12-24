@@ -52,6 +52,15 @@ describe('boot checks', () => {
     expect(registry.component('other', 'note')).toBeUndefined();
   });
 
+  const kept = { table: 'lab_note', column: 'user_id', purpose: 'p', retention: 'r', onErase: 'keep' } as const;
+
+  it.each<[string, unknown]>([
+    ['without data', undefined],
+    ['that keeps a field and does not say why', { ...NO_MEMBER_DATA, fields: [kept] }],
+  ])('stop a manifest %s', (_, data) => {
+    expect(() => boot({ ...labManifest, data } as ModuleManifest)).toThrow('data');
+  });
+
   const bot = labBot();
 
   it.each<[string, () => unknown, RegExp]>([

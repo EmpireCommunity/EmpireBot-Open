@@ -28,7 +28,8 @@ await runProcess('bot', async () => {
       enqueueErase: () => Promise.reject(new Error('this command queues nothing')),
       logger,
     });
-    logger.info(`tombstones.${args.command}`, { count: await runTombstones(data, args) });
+    const count = await runTombstones(data, args, { retentionDays: config.tombstoneDays });
+    logger.info(`tombstones.${args.command}`, { count });
   } finally {
     await pool.end();
   }
