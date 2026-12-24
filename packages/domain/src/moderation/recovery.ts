@@ -29,8 +29,9 @@ export async function readBack({ port, clock }: Context, theCase: ModerationCase
   try {
     if (kind === 'ban') {
       const ban = await port.ban(person);
-      // A temporary ban past its end stays open for the expiry, which closes it as expired.
-      if (ban === null) return endsAt && endsAt <= (await clock()) ? { state: 'unknown' } : { state: 'unknown', gone: true };
+      // Discord may still carry out a call that was aborted, and a temporary ban closed here would then never end: it
+      // stays open until a later read, of the reconciliation or of the expiry at its end, finds it gone too.
+      if (ban === null) return endsAt ? { state: 'unknown' } : { state: 'unknown', gone: true };
       return { state: isCaseBan(theCase, ban.reason) ? 'applied' : 'unknown' };
     }
     const member = await port.member(person);

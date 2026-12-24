@@ -80,8 +80,9 @@ A warning has no Discord call: step 4 inserts it `applied` with its audit row, t
 **Recovery** runs at start for every `pending` case, and every 5 minutes for those over 2 minutes old, whether the
 module is on or off. It reads Discord and **never calls an action again**. [The case's ban](#which-ban-is-lifted), or
 a timeout ending within 1 s of the case's end: `applied`. Anything else: `unknown`, shown as such in history; a kick is
-always this. An `unknown` ban or mute that is not in force is closed at once as `not_found`; one that is in force stays
-open. A mute whose member left is `unknown` and stays
+always this. An `unknown` permanent ban or mute that is not in force is closed at once as `not_found`; one that is in
+force stays open. A temporary ban that is not in force stays open until a later read (reconciliation, or the expiry at
+its end) finds it gone too, since Discord may still carry out a call that was aborted. A mute whose member left is `unknown` and stays
 open. When Discord cannot be read, the case waits. Recovery writes the audit row and sends no message.
 
 **Idempotency:** the case stores the interaction id, unique per server, so a redelivered interaction answers with the

@@ -488,11 +488,11 @@ describe('a temporary ban', () => {
     await service().punish(request('ban', MEMBER, { durationSeconds: 3600 }));
     if (erased) await inTransaction((tx) => eraseFromCases(tx, { guildId: HERE, userId: MEMBER }, new Date(now)));
     now += 3_600_000 - 1;
-    await service().expire(new AbortController().signal);
+    await (await service().expire(new AbortController().signal)).told;
     expect(bans.has(MEMBER)).toBe(true);
     now += 1;
 
-    await service().expire(new AbortController().signal);
+    await (await service().expire(new AbortController().signal)).told;
 
     expect(bans.has(MEMBER)).toBe(false);
     const history = await service().history(staff(PEER), MEMBER, 1);

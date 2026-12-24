@@ -12,7 +12,8 @@ All notable changes to this project are documented here. The format follows
   end, also while the module is off, and only when the ban in force is still the one it made. Staff are told of a ban
   that was not lifted. Without `duration` a ban is permanent, as every ban made before is. Run `migrate` (migration
   0009) before the new `bot`, then `command deploy`. An older `bot` on the new schema never lifts a temporary ban until
-  it is upgraded again.
+  it is upgraded again. It also has no text for a `replaced` case in history, and a suspension it records again over an
+  alert-only row stays alert-only, so after rolling forward that person is not suspended.
 - Module manifests take `systemOrigins`: a `system` actor is refused unless its origin is declared with the capability.
   `ModerationPort` gained `bans` and `mayUnban`, and the moderation service takes `staff` and has `expire`.
 
