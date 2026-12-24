@@ -41,6 +41,8 @@ CREATE UNIQUE INDEX moderation_case_open_idx ON empirebot.moderation_case (guild
   WHERE kind IN ('ban', 'mute') AND closed_at IS NULL AND state <> 'failed';
 CREATE INDEX moderation_case_target_idx ON empirebot.moderation_case (guild_id, target_id, number);
 CREATE INDEX moderation_case_author_idx ON empirebot.moderation_case (guild_id, author_id, created_at);
+-- Recovery looks for the few cases still pending, every 5 minutes.
+CREATE INDEX moderation_case_pending_idx ON empirebot.moderation_case (created_at) WHERE state = 'pending';
 
 GRANT SELECT, INSERT, UPDATE, DELETE ON empirebot.moderation_counter, empirebot.moderation_case TO empirebot_bot;
 

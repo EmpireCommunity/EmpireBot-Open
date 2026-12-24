@@ -108,6 +108,36 @@ describe('migrate against PostgreSQL', () => {
     expect(notices.rows).toEqual([{ changed: true }]);
   });
 
+  it('adds suspension and moderation to a database at 0006 that holds data, and keeps it', async () => {
+    const { directory, series } = copyOfShared();
+    for (const file of ['0007_staff_suspension.sql', '0008_moderation.sql']) rmSync(path.join(directory, file));
+    const connection = database.settings('empirebot_migrator');
+    await withOwnerSession(connection, () => undefined, ({ client }) => runMigrations(client, series));
+    const owner = database.pool('postgres');
+    await owner.query(
+      `INSERT INTO empirebot.guild (id, name, owner_id) VALUES (1, 'g', 9);
+       INSERT INTO empirebot.member (guild_id, user_id, locale) VALUES (1, 10, 'en');
+       INSERT INTO empirebot.staff_verification (user_id) VALUES (10);
+       UPDATE empirebot.retention_setting SET member_grace_days = 12`,
+    );
+
+    // The SQL alone, so that what the new columns start with is what the migration gives the row that is there.
+    await withOwnerSession(connection, () => undefined, ({ client }) => runMigrations(client, [sharedMigrations]));
+
+    const { rows } = await owner.query(
+      `SELECT (SELECT locale FROM empirebot.member) AS locale,
+              (SELECT count(*)::int FROM empirebot.staff_verification) AS verified,
+              r.member_grace_days AS grace, r.case_retention_days AS retention, r.case_link_days AS link,
+              has_table_privilege('empirebot_bot', 'empirebot.moderation_case', 'INSERT') AS "botWrites",
+              has_table_privilege('empirebot_web', 'empirebot.staff_suspension', 'SELECT') AS "webReads"
+         FROM empirebot.retention_setting r`,
+    );
+    expect(rows).toEqual([
+      { locale: 'en', verified: 1, grace: 12, retention: 365, link: 365, botWrites: true, webReads: false },
+    ]);
+    expect(await history()).toEqual(SHIPPED);
+  });
+
   it('applies each file once when two runs start together', async () => {
     const { directory, series } = copyOfShared();
     writeFileSync(path.join(directory, '0009_slow.sql'), 'SELECT pg_sleep(1); CREATE TABLE empirebot.once (id int);');
