@@ -33,7 +33,10 @@ type AuthorizationRequest = {
 The type is a union, so a request with neither or both of `capability` and `public` does not compile, and it is still
 denied at run time. A `panel` actor is resolved like a member, from the mirror. A `system` actor (`origin` is a code,
 `<module>.<rule>`) has no grants, denies or command rules: it is allowed for a declared capability, never against the
-server owner or the bot, and role grants follow the "another bot rule" row of [role contents](#role-contents).
+server owner or the bot, and role grants follow the "another bot rule" row of [role contents](#role-contents). Each
+origin is declared in its module's manifest with the capabilities it may use (`systemOrigins`); any other pair is refused.
+A `system` actor is made only by code of the `bot`, **never from data**: an actor read from a row, a job, an interaction
+or a request of another process is `member` or `panel`.
 
 A downstream host may add an actor kind; it must say how its capabilities resolve and how it meets the two-factor
 rule below, and nothing is granted by default. `system` is only for work the bot starts itself (expiry, automod) and
@@ -105,7 +108,7 @@ An "allow" for a sensitive capability then passes the suspension check and the
 
 `authorize` reads `staff_suspension` ([moderation.md](moderation.md#limit-and-suspension)): a `member` or `panel` actor
 suspended in that server is refused every sensitive capability, of the core and of any module, with `actor_suspended`.
-The server owner is excepted.
+The server owner is excepted, and a row written for the owner's refusal suspends nobody, also after ownership moves.
 
 - Default for staff capabilities: **nobody** but the owner. `@everyone` is a role like the others.
 - Setup capabilities: `core.setup`, `core.modules.manage`, `core.permissions.manage`, `core.panel.access`. Discord

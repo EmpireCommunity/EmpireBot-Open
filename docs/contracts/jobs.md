@@ -102,10 +102,11 @@ table (the producer would become the owner role). `NOTIFY` from any role only wa
 
 ## Scheduled work
 
-Expiry (bans, mutes, roles) is a row in a domain table plus a pg-boss job with a start time. On start the `bot`
-reconciles the two, so a lost job is rebuilt and an expiry survives restarts. It also reconciles with Discord: expiry
-or a rebuild **never re-applies** something staff already lifted by hand. Jobs are idempotent and claimed
-atomically. Command registration is a deploy step, never a job.
+Expiry (bans, roles) is a row in a domain table plus either a pg-boss job with a start time, rebuilt from the rows at
+start, or a scheduled job that takes the rows that are due
+([temporary bans](moderation.md#temporary-bans) use the second). Either way a lost job loses nothing and an expiry
+survives restarts. It reads Discord first: expiry or a rebuild **never re-applies** something staff already lifted by
+hand. A mute ends in Discord by itself. Jobs are idempotent and claimed atomically. Command registration is a deploy step, never a job.
 
 The core has two queues. `core.erase` runs one confirmed deletion of a member's data; its job holds the id of the
 request only, and a failure is retried with a growing wait. `core.purge` is the daily retention purge, at 03:23 UTC.
