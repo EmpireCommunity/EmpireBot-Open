@@ -22,8 +22,14 @@ CREATE TABLE empirebot.message_log_message (
 );
 
 CREATE INDEX message_log_message_posted_idx ON empirebot.message_log_message (posted_at);
-CREATE INDEX message_log_message_author_idx ON empirebot.message_log_message (guild_id, author_id);
-CREATE INDEX message_log_message_channel_idx ON empirebot.message_log_message (guild_id, channel_id, deleted_at);
+-- With the message id, so that a page of a member's export is read in order.
+CREATE INDEX message_log_message_author_idx ON empirebot.message_log_message (guild_id, author_id, message_id);
+CREATE INDEX message_log_message_channel_idx ON empirebot.message_log_message (guild_id, channel_id, message_id);
+CREATE INDEX message_log_message_parent_idx ON empirebot.message_log_message (guild_id, parent_channel_id)
+  WHERE parent_channel_id IS NOT NULL;
+-- What the list of edited and deleted messages reads, newest first.
+CREATE INDEX message_log_message_changed_idx ON empirebot.message_log_message (guild_id, message_id DESC)
+  WHERE edited_at IS NOT NULL OR deleted_at IS NOT NULL;
 
 -- The texts a message had before. The first and the latest ones are kept.
 CREATE TABLE empirebot.message_log_version (

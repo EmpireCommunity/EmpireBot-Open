@@ -153,14 +153,29 @@ const OF_DEPARTED = `
   SELECT x.guild_id, x.message_id FROM empirebot.member d, empirebot.retention_setting r, empirebot.message_log_message x
    WHERE d.left_at <= $1::timestamptz - make_interval(days => r.member_grace_days)
      AND x.guild_id = d.guild_id AND x.author_id = d.user_id`;
-// The notice channel counts as ignored. A category is that of the mirror.
+// The notice channel counts as ignored. A category is that of the mirror. It starts from the listed channels and looks
+// each up by an index, so that a server that lists none has none of its messages read. A setting of a version this does
+// not know removes nothing.
+const listed = (column: 'channel_id' | 'parent_channel_id') => `
+  SELECT found.guild_id, found.message_id FROM ignored i CROSS JOIN LATERAL (
+    SELECT x.guild_id, x.message_id FROM empirebot.message_log_message x
+     WHERE x.guild_id = i.guild_id AND x.${column} = i.id LIMIT $2) AS found`;
 const OF_IGNORED = `
-  SELECT x.guild_id, x.message_id FROM empirebot.guild_setting s
-    JOIN empirebot.message_log_message x ON x.guild_id = s.guild_id
-    LEFT JOIN empirebot.guild_channel c
-      ON c.guild_id = x.guild_id AND c.channel_id = coalesce(x.parent_channel_id, x.channel_id)
-   WHERE s.module_id = 'message-log' AND $1::timestamptz IS NOT NULL
-     AND ${skipped('ARRAY[x.channel_id::text, x.parent_channel_id::text, c.parent_id::text]')}`;
+  WITH named AS (
+    SELECT s.guild_id, CASE WHEN l.id ~ '^[0-9]{1,18}$' THEN l.id::bigint END AS id
+      FROM empirebot.guild_setting s
+     CROSS JOIN LATERAL jsonb_array_elements_text(
+       (s.data -> 'ignoredChannelIds') || jsonb_build_array(s.data -> 'noticeChannelId')) AS l(id)
+     WHERE s.module_id = 'message-log' AND s.schema_version = 1 AND $1::timestamptz IS NOT NULL
+  ), ignored AS (
+    SELECT guild_id, id FROM named WHERE id IS NOT NULL
+    UNION
+    SELECT n.guild_id, c.channel_id FROM named n
+      JOIN empirebot.guild_channel c ON c.guild_id = n.guild_id AND c.parent_id = n.id
+  )
+  ${listed('channel_id')}
+  UNION ALL
+  ${listed('parent_channel_id')}`;
 
 /** At most PURGE_MESSAGES messages, with their versions; the caller runs it again until it removes none. */
 export async function purgeMessageLog(tx: DataClient, now: Date): Promise<number> {

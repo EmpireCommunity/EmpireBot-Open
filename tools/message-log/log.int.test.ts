@@ -4,7 +4,7 @@
 import { afterAll, beforeAll, beforeEach, describe, expect, it, vi } from 'vitest';
 
 import { installedManifests } from '../../apps/bot/src/modules.js';
-import type { ModuleManifest, RecordedEvent } from '../../packages/contracts/src/index.js';
+import type { DataClient, ModuleManifest, RecordedEvent } from '../../packages/contracts/src/index.js';
 import { ConfigError } from '../../packages/core/src/config/error.js';
 import { createDataService, type DataServiceOptions } from '../../packages/core/src/data/service.js';
 import { checkTombstonePeriod } from '../../packages/core/src/data/tombstones.js';
@@ -16,7 +16,12 @@ import {
   silentLogger,
   type TestDatabase,
 } from '../../packages/core/src/testkit/database.testkit.js';
-import { sharedMigrations, writeMessageLog } from '../../packages/db/src/index.js';
+import {
+  exportMessageLog,
+  purgeMessageLog,
+  sharedMigrations,
+  writeMessageLog,
+} from '../../packages/db/src/index.js';
 import { sampleMigrations } from '../../packages/db/src/sample.js';
 import { createMessagePipeline } from '../../packages/gateway/src/message-pipeline.js';
 import { messageLogBotPart } from '../../packages/modules/src/message-log/bot.js';
@@ -52,6 +57,14 @@ let sequence = 0;
 const idAt = (at: number) => String(((BigInt(at) - 1_420_070_400_000n) << 22n) + BigInt((sequence += 1)));
 
 type Created = Extract<RecordedEvent, { kind: 'created' }>;
+
+interface PlanNode {
+  'Node Type': string;
+  'Relation Name'?: string;
+  'Index Name'?: string;
+  'Actual Loops'?: number;
+  Plans?: PlanNode[];
+}
 
 const created = (fields: Partial<Created> = {}): Created => {
   const at = fields.postedAt ?? Date.now();
@@ -294,11 +307,20 @@ describe('the purge', () => {
   it('removes the channels now ignored and the members gone longer than the grace, and only those', async () => {
     const at = NOW - DAY;
     const ignored = created({ postedAt: at, channelId: '503' });
+    const thread = created({ postedAt: at, channelId: '504', threadParentId: '503' });
+    const inCategory = created({ postedAt: at, channelId: '505' });
+    const inThreadOfCategory = created({ postedAt: at, channelId: '506', threadParentId: '505' });
+    const notices = created({ postedAt: at, channelId: '507' });
     const gone = created({ postedAt: at, authorId: ANOTHER });
     const kept = created({ postedAt: at });
     const elsewhere = created({ postedAt: at, guildId: THERE, authorId: ANOTHER, channelId: '503' });
-    await write(ignored, gone, kept, elsewhere);
-    await settings(HERE, { ...RECORDING, ignoredChannelIds: ['503'] });
+    await write(ignored, thread, inCategory, inThreadOfCategory, notices, gone, kept, elsewhere);
+    await query(
+      `INSERT INTO empirebot.guild_channel (guild_id, channel_id, parent_id, type, position, name, hidden, overwrites)
+       VALUES ($1, '505', $2, 0, 0, 'c', false, '[]')`,
+      [HERE, CATEGORY],
+    );
+    await settings(HERE, { ...RECORDING, ignoredChannelIds: ['503', CATEGORY], noticeChannelId: '507' });
     await query('INSERT INTO empirebot.member (guild_id, user_id, left_at) VALUES ($1, $2, $3)', [
       HERE,
       ANOTHER,
@@ -310,6 +332,68 @@ describe('the purge', () => {
     const rows = await query('SELECT message_id AS id FROM empirebot.message_log_message ORDER BY message_id');
     expect(rows.map(({ id }) => id)).toEqual([kept.messageId, elsewhere.messageId].sort());
     expect(await count('member')).toBe(0);
+  });
+
+  it('removes nothing by the list of a settings version it does not know', async () => {
+    const message = created({ postedAt: NOW - DAY, channelId: '503' });
+    await write(message);
+    await settings(HERE, { ...RECORDING, ignoredChannelIds: ['503'] }, 2);
+
+    await purge().purge();
+
+    expect(await count('message_log_message')).toBe(1);
+  });
+
+  // The statements the hooks send, taken from them, and what the database would do with each.
+  async function plansOf(run: (db: DataClient) => Promise<unknown>, part = (sql: string) => sql) {
+    const sent: [string, unknown[]][] = [];
+    await run({
+      query: async (sql: string, values: unknown[] = []) => {
+        sent.push([sql, values]);
+        return { rows: [], rowCount: 0 };
+      },
+    } as unknown as DataClient);
+    const client = await database.pool('postgres').connect();
+    try {
+      await client.query('BEGIN');
+      // A table of a few rows would be scanned whatever its indexes are.
+      await client.query('SET LOCAL enable_seqscan = off');
+      const plans: PlanNode[] = [];
+      for (const [sql, values] of sent) {
+        const { rows } = await client.query(`EXPLAIN (ANALYZE, FORMAT JSON) ${part(sql)}`, values);
+        plans.push((rows[0] as { 'QUERY PLAN': [{ Plan: PlanNode }] })['QUERY PLAN'][0].Plan);
+      }
+      return plans;
+    } finally {
+      await client.query('ROLLBACK');
+      client.release();
+    }
+  }
+
+  const nodesOf = (node: PlanNode): PlanNode[] => [node, ...(node.Plans ?? []).flatMap(nodesOf)];
+
+  it('reads no message of a server that lists no channel', async () => {
+    await write(created(), created(), created());
+    await settings(HERE, { ...RECORDING, ignoredChannelIds: [], noticeChannelId: null });
+    await settings(THERE, { ...RECORDING, ignoredChannelIds: [], noticeChannelId: null });
+
+    // What each delete looks for, without the delete around it.
+    const found = (sql: string) => sql.slice(sql.indexOf(' IN (') + ' IN ('.length, sql.lastIndexOf(')'));
+    const [, , ofIgnored] = await plansOf((db) => purgeMessageLog(db, new Date()), found);
+    if (!ofIgnored) throw new Error('no third statement');
+
+    const reads = nodesOf(ofIgnored).filter((node) => node['Relation Name'] === 'message_log_message');
+    expect(reads.length).toBeGreaterThan(0);
+    expect(reads.filter((node) => (node['Actual Loops'] ?? 0) > 0)).toEqual([]);
+  });
+
+  it('reads a page of an export in the order of an index, without sorting', async () => {
+    const [plan] = await plansOf((db) => exportMessageLog(db, { guildId: HERE, userId: MEMBER }));
+    if (!plan) throw new Error('no statement');
+
+    const nodes = nodesOf(plan);
+    expect(nodes.map((node) => node['Node Type'])).not.toContain('Sort');
+    expect(nodes.map((node) => node['Index Name'])).toContain('message_log_message_author_idx');
   });
 
   it('commits a backlog batch by batch, stops between them when asked, and purges the core last', async () => {
