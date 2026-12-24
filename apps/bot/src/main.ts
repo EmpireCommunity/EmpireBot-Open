@@ -18,6 +18,7 @@ import { createTranslator, readCatalogs } from '@empirecommunity/bot-i18n';
 
 import { composeBot } from './compose.js';
 import { startDataJobs } from './data-jobs.js';
+import { composeMessageLog } from './message-log.js';
 import { recoverOnceConnected, startModerationJobs } from './moderation-jobs.js';
 import { deferredModerationPort } from './moderation-port.js';
 import { catalogTrees, installedManifests, installedModules } from './modules.js';
@@ -46,7 +47,7 @@ await runProcess('bot', async () => {
     logger,
   });
   try {
-    const { data, ...composed } = composeBot({
+    const { data, configuration, ...composed } = composeBot({
       pool,
       authorizer,
       manifests,
@@ -73,8 +74,19 @@ await runProcess('bot', async () => {
       limit: config.punishments,
       logger,
     });
+    const messageLog = composeMessageLog(
+      {
+        pool,
+        authorize: authorizer.authorize,
+        configuration,
+        alerts: composed.alerts,
+        messageContent: config.messageContent,
+        logger,
+      },
+      () => app,
+    );
     app = createBotApp({
-      modules: installedModules(moderation),
+      modules: installedModules(moderation, messageLog),
       translator: withPanelAddress(
         createTranslator(readCatalogs(catalogTrees), (key) => logger.warn('i18n.missing', { key })),
         config.publicUrl,
@@ -104,6 +116,7 @@ await runProcess('bot', async () => {
       logger.info('process.stopping');
     } finally {
       giveUpRecovery();
+      messageLog.stop();
       await connected.stop();
       await health.close();
     }

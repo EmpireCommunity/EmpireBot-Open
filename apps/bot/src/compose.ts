@@ -4,6 +4,7 @@ import {
   type AlertService,
   type AlertVolume,
   type Authorizer,
+  type ConfigurationService,
   createAlertService,
   createBlockService,
   createConfigurationService,
@@ -35,6 +36,7 @@ export function composeBot(options: {
   readonly services: CoreServices;
   readonly alerts: AlertService;
   readonly data: DataService;
+  readonly configuration: ConfigurationService;
 } {
   const { pool, manifests, logger } = options;
   const { authorize } = options.authorizer;
@@ -46,9 +48,17 @@ export function composeBot(options: {
   const permissions = createPermissionService({ pool, authorizer: options.authorizer, manifests });
   const alerts = createAlertService({ pool, authorize, manifests, logger, ...options.alerts });
   const data = createDataService({ pool, manifests, logger, ...options.memberData });
+  // Where the message log is installed, members are told of the privacy policy that names it.
+  const policyAddress = async (guildId: string) => {
+    if (!manifests.some(({ id }) => id === 'message-log')) return null;
+    // Settings that cannot be read, which the service logs, leave the reply without the link.
+    const stored = await configuration.readSettings({ guildId, moduleId: 'message-log' }).catch(() => null);
+    return String(stored?.value['privacyPolicyUrl'] ?? '') || null;
+  };
   return {
     alerts,
     data,
+    configuration,
     ports: {
       authorize,
       isBlocked: blocks.isBlocked,
@@ -56,6 +66,6 @@ export function composeBot(options: {
       checkCooldown: cooldowns.check,
       resolveLocale: preferences.resolveLocale,
     },
-    services: { preferences, permissions, configuration, blocks, suspensions, alerts, data },
+    services: { preferences, permissions, configuration, blocks, suspensions, alerts, data, policyAddress },
   };
 }

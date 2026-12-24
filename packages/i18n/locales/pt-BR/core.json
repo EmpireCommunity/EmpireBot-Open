@@ -111,7 +111,8 @@
       "expired": "Essa confirmação não vale mais. Use /bot dados excluir de novo.",
       "pending": "Uma exclusão que você confirmou ainda está em andamento. Não é preciso fazer mais nada.",
       "tooSoon": "Você pode confirmar uma exclusão por hora. Use /bot dados excluir de novo em {{minutes}} min."
-    }
+    },
+    "policy": "Política de privacidade deste servidor: {{url}}"
   },
   "preferences": {
     "saved": "Pronto, preferências salvas.",

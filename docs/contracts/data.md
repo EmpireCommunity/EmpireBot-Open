@@ -109,7 +109,9 @@ hooks build their filter with **one shared helper** that never builds one withou
 table that has it.
 
 An `export` that may hold much yields it a part at a time, sections of one name being joined. The files are made and
-sent one by one, `my-data-<n>.json`, each before more is read, so that one file at a time is in memory.
+sent one by one, `my-data-<n>.json`, each before more is read, so that one file at a time is in memory. At most two
+members' files are made at once. Discord takes files for the 15 minutes of the interaction: an export that took longer
+would end there, be closed as not delivered and could be asked for again.
 
 `purge` and `expire` are run again, each run in a transaction of its own, **until one reports `deleted: 0`**: a run does
 a bounded part of the work, and `deleted` counts only rows it removed. Work that only anonymizes gets no second run.

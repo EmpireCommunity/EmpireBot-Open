@@ -82,6 +82,17 @@ describe('a reply with files made one at a time', () => {
     expect(sentWhenMade).toEqual([0, 1, 2]);
     expect(test.calls).toHaveLength(3);
   });
+
+  it('sends no file in a reply that others can read', async () => {
+    const test = setUp();
+    const files = [{ name: '1.json', content: 'private' }];
+    test.run.mockImplementation((context) => context.reply({ key: 'mimic.done', public: true, files } as never));
+
+    await test.use('mimic');
+
+    expect(JSON.stringify(test.calls)).not.toContain('1.json');
+    expect(test.calls.flatMap((call) => call.files ?? [])).toEqual([]);
+  });
 });
 
 describe('a blocked member, with the modules switched off', () => {

@@ -8,6 +8,14 @@ All notable changes to this project are documented here. The format follows
 
 ### Added
 
+- **The message log** ([contract](docs/contracts/messages.md)). Off in every server until staff switch it on with
+  `/bot modules`, and it records nothing until `/message-log settings` has the address of the privacy policy, which
+  `/bot data` then links. `/message-log show` and `list` read edited and deleted messages: the reader is checked against
+  Discord at that moment, each read is audited, and past 30 in 10 minutes it is refused and staff are told. A notice
+  channel can be told which messages changed, with no text and no member; staff are told when it takes none. `bot` now asks the `GuildMessages` intent;
+  with `MESSAGE_CONTENT_INTENT=true` it also asks Message Content, without which no text is stored. Run `migrate`, then
+  `command deploy`. `createBotApp` answers `view`, the record stage may declare `dropped`, and `writeMessageLog` answers
+  what it changed.
 - **The role check**, the first part of joining and roles ([contract](docs/contracts/joining-roles.md)). The `roles`
   module is not installed yet, so no role is given by the bot. A role that a member gets without a staff member giving
   it may carry no dangerous or unknown permission and no capability; a staff member gives or takes no role that carries
@@ -15,8 +23,7 @@ All notable changes to this project are documented here. The format follows
   members get by themselves, and asks for a confirmation before members who already hold a role get one with it.
   Manifests take `settings.powerRoles` and `settings.selfRoles`; `createAuthorizer` takes `channels`, and without it
   only the owner orders a role change.
-- **The message pipeline**, the first part of automod and the message log ([contract](docs/contracts/messages.md)). No
-  installed module handles messages yet, so nothing changes for a server: no new intent is asked and nothing is read.
+- **The message pipeline**, the first part of automod and the message log ([contract](docs/contracts/messages.md)).
   A bot part may now declare one message handler (`guard`, `record` or `consume`), with its manifest declaring
   `GuildMessages` (and `MessageContent` to be given text); the library's message cache is off; every queue is bounded,
   with a share per server, and what is
@@ -24,7 +31,7 @@ All notable changes to this project are documented here. The format follows
 - **`MESSAGE_CONTENT_INTENT`** (default `false`): whether `bot` asks for the privileged Message Content Intent once an
   installed module needs it. `createBotApp` takes `messageContent`.
 - **Storage of the message log** (migration 0010): its tables, the writer, export, erase and retention purge. No server
-  can turn the log or automod on yet, so nothing is recorded; only what they hold about people is installed. A host with
+  can turn automod on yet; only what it holds about people is installed. A host with
   a database of its own sets `log_error_verbosity=terse`, `log_min_error_statement=panic`,
   `log_parameter_max_length=0` and `log_parameter_max_length_on_error=0`; the Compose file sets them. `bot` and `web` warn at start when one differs. Once the log has
   been on, **do not roll back below this release**: an older bot neither purges nor erases these rows, and fails to
@@ -49,8 +56,9 @@ All notable changes to this project are documented here. The format follows
 - **A member's export is made and sent one file at a time**, named `my-data-<n>.json`; a file no longer says how many
   there are (`parts`). A module's `export` may yield its sections in parts, and `DataService.export` answers files that
   are made as they are read.
-- **`tombstones apply` also removes what is past its age**, so that a restored database holds nothing past its retention
-  before the bot starts. Departed members and servers wait for the daily purge. A module may declare `expire`, the part
+- **`tombstones apply` also removes what is past its age**, so that a restored database holds no logged message past its
+  retention before the bot starts. Departed members and servers, and what a module without `expire` keeps for a time,
+  wait for the daily purge. A module may declare `expire`, the part
   of its purge that goes by age alone.
 - **A module's `purge` hook is run again until it reports `deleted: 0`**, each run committed: a run removes a bounded
   part and counts only the rows it removed.

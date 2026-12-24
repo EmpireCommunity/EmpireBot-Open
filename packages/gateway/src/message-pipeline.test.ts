@@ -63,6 +63,7 @@ function setup(
     messageContent?: boolean;
     check?: (message: GuardedMessage) => ReturnType<Extract<MessageHandler, { stage: 'guard' }>['check']>;
     record?: (events: readonly RecordedEvent[]) => Promise<void>;
+    lost?: (guildId: string, count: number) => void;
     consume?: (message: ConsumedMessage) => Promise<void>;
     enabled?: (query: { guildId: string; moduleId: string }) => Promise<boolean>;
     places?: Record<string, ChannelPlace>;
@@ -89,7 +90,11 @@ function setup(
   const pipeline = createMessagePipeline({
     modules: [
       moduleOf('automod', { stage: 'guard', check }, options.intents),
-      moduleOf('message-log', { stage: 'record', record }, options.intents),
+      moduleOf(
+        'message-log',
+        { stage: 'record', record, ...(options.lost && { dropped: options.lost }) },
+        options.intents,
+      ),
       moduleOf('xp', { stage: 'consume', consume }),
     ],
     isModuleEnabled: enabled,
@@ -364,7 +369,7 @@ describe('message stages', () => {
   it.each<[string, object]>([
     ['never answered', {}],
     ['is shutting down', { severity: 'FATAL', code: '57P01' }],
-  ])('tries a batch once when the database %s', async (_, fields) => {
+  ])('tries a batch twice, and no more, when the database %s', async (_, fields) => {
     const record = vi.fn(async () => {
       throw Object.assign(new Error('gone'), fields);
     });
@@ -373,8 +378,36 @@ describe('message stages', () => {
     for (const id of [1, 2, 3]) test.send(create(id));
     await test.pipeline.idle();
 
-    expect(record).toHaveBeenCalledOnce();
+    expect(record).toHaveBeenCalledTimes(2);
     expect(test.dropped()).toMatchObject([{ guildId: GUILD, kind: 'record_failed', count: 3 }]);
+  });
+
+  it('tells the record stage what it lost, and nothing of what other stages lost', async () => {
+    const lost = vi.fn();
+    const test = setup({
+      lost,
+      check: async () => {
+        throw new Error('guard broke');
+      },
+    });
+
+    test.send(create(1));
+    test.send(create(2, { channel_id: '599999999999999999' }));
+    await settle();
+    test.dropped();
+
+    expect(lost.mock.calls).toEqual([[GUILD, 1]]);
+  });
+
+  it('loses nothing to a connection dropped once', async () => {
+    const record = vi.fn(async () => undefined).mockRejectedValueOnce(new Error('gone'));
+    const test = setup({ enabled: async ({ moduleId }) => moduleId === 'message-log', record });
+
+    for (const id of [1, 2, 3]) test.send(create(id));
+    await test.pipeline.idle();
+
+    expect(record).toHaveBeenCalledTimes(2);
+    expect(test.dropped()).toEqual([]);
   });
 
   it('keeps a place for what a rule removed when the share of the server is full', async () => {

@@ -33,6 +33,8 @@ const CRITICAL = [
   ],
   // The message log at rest, and what automod keeps.
   ['db/src/message-log.ts', 'db/src/automod-data.ts', 'modules/src/{message-log,automod}/*.ts'],
+  // Who reads it: the check against Discord, the audit, the limit and the notices.
+  ['domain/src/message-log/*.ts', 'db/src/message-log-read.ts', 'gateway/src/view-port.ts'],
   // Message intake: what is dropped, what each stage may read, and the bounds under a flood.
   ['gateway/src/message-*.ts', 'core/src/member-windows.ts'],
   // Change alerts: what is announced, and the notices and channel they use.

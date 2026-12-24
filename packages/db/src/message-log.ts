@@ -33,6 +33,24 @@ const erased = (author: string, posted: string) =>
   `EXISTS (SELECT 1 FROM empirebot.deletion_tombstone t
             WHERE t.guild_id = $1::bigint AND t.user_id = ${author} AND t.at >= ${posted})`;
 
+// When a channel last became recorded, as the settings' own service writes it: a save that records nothing new does not
+// move it, so messages still queued then are kept. Settings without it count from when they were saved.
+const RECORDED_SINCE = `coalesce(CASE WHEN pg_input_is_valid(s.data ->> 'recordedSince', 'timestamptz')
+    THEN (s.data ->> 'recordedSince')::timestamptz END, s.updated_at)`;
+
+/** What the writer changed in a message it held: what the notice channel tells, without text or author. */
+export interface LogChange {
+  readonly guildId: string;
+  readonly channelId: string;
+  readonly parentChannelId: string | null;
+  readonly messageId: string;
+  readonly kind: 'edited' | 'deleted';
+  /** One of many deleted at once. */
+  readonly bulk: boolean;
+}
+
+const PLACE = `channel_id::text AS "channelId", parent_channel_id::text AS "parentChannelId"`;
+
 /** NUL and lone surrogates are refused by the database: replaced, so that one text loses nothing else. */
 const storable = (text: string) => text.replaceAll('\u0000', '\uFFFD').toWellFormed();
 
@@ -55,8 +73,8 @@ async function insert(tx: DataClient, event: Created): Promise<void> {
      SELECT $1::bigint, $2::bigint, $3::bigint, $4::bigint, $5::bigint, $6::text, $7::int, $8::int, $9::boolean, p.posted
        FROM (SELECT to_timestamp((($2::bigint >> 22) + 1420070400000) / 1000.0) AS posted) p, ${LOG}
       WHERE ${RECORDING}
-        -- Nothing from before the log was last turned on or set up.
-        AND p.posted >= greatest(m.updated_at, s.updated_at)
+        -- Nothing from before the log was last turned on, or before its channels became recorded.
+        AND p.posted >= greatest(m.updated_at, ${RECORDED_SINCE})
         AND NOT (${skipped('ARRAY[$3::text, $4::text, $10::text]')})
         AND NOT ${erased('$5::bigint', 'p.posted')}
      ON CONFLICT DO NOTHING`,
@@ -76,17 +94,23 @@ async function insert(tx: DataClient, event: Created): Promise<void> {
 }
 
 // Only a stored message is edited: no edit stores a text the log does not hold already.
-async function edit(tx: DataClient, event: Edited): Promise<void> {
+async function edit(tx: DataClient, event: Edited): Promise<LogChange[]> {
   const own = [event.guildId, event.messageId];
-  const { rows } = await tx.query<{ authorId: string; content: string; editedAt: Date | null }>(
-    `SELECT author_id::text AS "authorId", content, edited_at AS "editedAt" FROM empirebot.message_log_message
-      WHERE guild_id = $1 AND message_id = $2 FOR UPDATE`,
+  const { rows } = await tx.query<{
+    authorId: string;
+    content: string;
+    editedAt: Date | null;
+    channelId: string;
+    parentChannelId: string | null;
+  }>(
+    `SELECT author_id::text AS "authorId", content, edited_at AS "editedAt", ${PLACE}
+       FROM empirebot.message_log_message WHERE guild_id = $1 AND message_id = $2 FOR UPDATE`,
     own,
   );
   const [stored] = rows;
   const content = storable(event.content);
   // The same text, or an edit delivered again or late.
-  if (!stored || stored.content === content || (stored.editedAt?.getTime() ?? 0) >= event.editedAt) return;
+  if (!stored || stored.content === content || (stored.editedAt?.getTime() ?? 0) >= event.editedAt) return [];
   await lockPerson(tx, { guildId: event.guildId, userId: stored.authorId });
   const at = new Date(event.editedAt);
   const { rows: added } = await tx.query<{ ordinal: number }>(
@@ -106,7 +130,7 @@ async function edit(tx: DataClient, event: Edited): Promise<void> {
     [...own, at],
   );
   const [version] = added;
-  if (!version) return;
+  if (!version) return [];
   await tx.query(
     'UPDATE empirebot.message_log_message SET content = $3, edited_at = $4 WHERE guild_id = $1 AND message_id = $2',
     [...own, content, at],
@@ -116,14 +140,20 @@ async function edit(tx: DataClient, event: Edited): Promise<void> {
       WHERE guild_id = $1 AND message_id = $2 AND ordinal > 1 AND ordinal <= $3::int`,
     [...own, version.ordinal - (MAX_VERSIONS - 1)],
   );
+  const { channelId, parentChannelId } = stored;
+  const { guildId, messageId } = event;
+  return [{ guildId, messageId, channelId, parentChannelId, kind: 'edited', bulk: false }];
 }
 
-async function markDeleted(tx: DataClient, event: Deleted): Promise<void> {
-  await tx.query(
+async function markDeleted(tx: DataClient, event: Deleted): Promise<LogChange[]> {
+  const { rows } = await tx.query<{ messageId: string; channelId: string; parentChannelId: string | null }>(
     `UPDATE empirebot.message_log_message SET deleted_at = now()
-      WHERE guild_id = $1 AND message_id = ANY($2::bigint[]) AND deleted_at IS NULL`,
+      WHERE guild_id = $1 AND message_id = ANY($2::bigint[]) AND deleted_at IS NULL
+     RETURNING message_id::text AS "messageId", ${PLACE}`,
     [event.guildId, event.messageIds],
   );
+  const { guildId, bulk } = event;
+  return rows.map((row) => ({ ...row, guildId, kind: 'deleted', bulk }));
 }
 
 // The bot removed them: marked, with the rule, which nothing later clears.
@@ -135,17 +165,22 @@ async function markRemoved(tx: DataClient, event: Removed): Promise<void> {
   );
 }
 
-/** One transaction, in the order given: a batch the database refuses leaves nothing, and is the caller's to split. */
-export async function writeMessageLog(pool: Pool, events: readonly RecordedEvent[]): Promise<void> {
-  await transaction(pool, async (tx) => {
+/**
+ * One transaction, in the order given: a batch the database refuses leaves nothing, and is the caller's to split.
+ * Answers what it changed, once committed.
+ */
+export async function writeMessageLog(pool: Pool, events: readonly RecordedEvent[]): Promise<LogChange[]> {
+  return transaction(pool, async (tx) => {
     // One writer serves every server: it waits on no lock and no statement for good.
     await tx.query(`SET LOCAL lock_timeout = '5s'; SET LOCAL statement_timeout = '10s'`);
+    const changes: LogChange[] = [];
     for (const event of events) {
       if (event.kind === 'created') await insert(tx, event);
-      else if (event.kind === 'edited') await edit(tx, event);
-      else if (event.kind === 'deleted') await markDeleted(tx, event);
+      else if (event.kind === 'edited') changes.push(...(await edit(tx, event)));
+      else if (event.kind === 'deleted') changes.push(...(await markDeleted(tx, event)));
       else await markRemoved(tx, event);
     }
+    return changes;
   });
 }
 

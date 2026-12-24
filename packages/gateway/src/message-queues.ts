@@ -64,11 +64,21 @@ export type DropKind =
   | 'action_failed'
   | 'record_failed';
 
+/** What a record handler never got, or could not write: it is told of these. */
+const RECORD_LOSSES: ReadonlySet<DropKind> = new Set([
+  'waiting',
+  'record',
+  'unreadable',
+  'unknown_channel',
+  'switches_failed',
+  'record_failed',
+]);
+
 /**
  * What was lost, counted and told once a minute: a line per message would let a flood, or a database that is down, fill
  * the log. Of a failure only the class and code of the last error are kept.
  */
-export function createDropCounter(logger: Logger) {
+export function createDropCounter(logger: Logger, unrecorded?: (guildId: string, count: number) => void) {
   const drops = new Map<string, { guildId: string; kind: DropKind; count: number; error?: object }>();
   return {
     add(guildId: string, kind: DropKind, error?: unknown): void {
@@ -81,6 +91,7 @@ export function createDropCounter(logger: Logger) {
     report(): void {
       for (const { guildId, kind, count, error } of drops.values()) {
         logger.warn('messages.dropped', { guildId, kind, count, ...error });
+        if (RECORD_LOSSES.has(kind)) unrecorded?.(guildId, count);
       }
       drops.clear();
     },
@@ -120,6 +131,15 @@ export function createRecordQueue(write: (events: readonly RecordedEvent[]) => P
         // Written again one by one: what cannot be written loses nobody else's. Not once the database stops answering:
         // each try would wait for a connection of its own.
         let failure: unknown = refused;
+        // A dropped connection is usually a single one: the batch is tried once more before it is given up.
+        if (!answered(failure)) {
+          try {
+            await write(batch);
+            continue;
+          } catch (error) {
+            failure = error;
+          }
+        }
         for (const event of batch) {
           if (answered(failure)) {
             try {

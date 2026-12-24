@@ -1,6 +1,6 @@
 import { sharedCatalogDirectory } from '@empirecommunity/bot-i18n';
 import { automodDataManifest } from '@empirecommunity/bot-modules/automod';
-import { messageLogDataManifest } from '@empirecommunity/bot-modules/message-log';
+import { messageLogManifest } from '@empirecommunity/bot-modules/message-log';
 import { moderationManifest } from '@empirecommunity/bot-modules/moderation';
 import { sampleDataManifest } from '@empirecommunity/bot-modules/sample';
 
@@ -8,7 +8,7 @@ import { sampleDataManifest } from '@empirecommunity/bot-modules/sample';
 export const installedModules = [
   { manifest: sampleDataManifest },
   { manifest: moderationManifest },
-  { manifest: messageLogDataManifest },
+  { manifest: messageLogManifest },
   { manifest: automodDataManifest },
 ] as const;
 

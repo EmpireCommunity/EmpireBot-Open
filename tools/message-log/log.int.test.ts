@@ -30,7 +30,6 @@ import {
 } from '../../packages/db/src/index.js';
 import { sampleMigrations } from '../../packages/db/src/sample.js';
 import { createMessagePipeline } from '../../packages/gateway/src/message-pipeline.js';
-import { messageLogBotPart } from '../../packages/modules/src/message-log/bot.js';
 import { messageLogData } from '../../packages/modules/src/message-log/data.js';
 
 // The length of a Discord id of today: what takes a shorter one only would pass with made-up ids.
@@ -610,7 +609,15 @@ const pipelineOf = () =>
     modules: [
       {
         manifest: { id: 'message-log', intents: ['GuildMessages', 'MessageContent'], data: messageLogData },
-        bot: messageLogBotPart(database.pool('empirebot_bot')),
+        bot: {
+          moduleId: 'message-log',
+          messages: {
+            stage: 'record',
+            record: async (events) => {
+              await writeMessageLog(database.pool('empirebot_bot'), events);
+            },
+          },
+        },
       },
     ],
     isModuleEnabled: async () => true,
