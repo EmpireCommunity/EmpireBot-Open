@@ -513,8 +513,8 @@ describe('text a member or a staff member wrote', () => {
     expect(String(messages[0]?.body['content']).split('\n')).toEqual(
       expect.arrayContaining([said('moderation.notice.duration.3d'), said('moderation.notice.ends', { date })]),
     );
-    // By one who has not read a history yet, as the cooldown goes.
-    const history = await run('history', OWNER, { user: TARGET });
+    // By one who reads no other history, as the cooldown goes; reading needs no two-factor.
+    const history = await run('history', UNVERIFIED, { user: TARGET });
     expect(history.content).toContain(`until ${date}`);
   });
 
