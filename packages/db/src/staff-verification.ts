@@ -88,7 +88,9 @@ export async function recordStaffVerification(pool: Pool, userId: string): Promi
   });
 }
 
-export async function removeStaffVerification(pool: Pick<Pool, 'query'>, userId: string): Promise<void> {
+/** Whether there was one to remove. */
+export async function removeStaffVerification(pool: Pick<Pool, 'query'>, userId: string): Promise<boolean> {
   const { where, values } = of(userId);
-  await pool.query(`DELETE FROM empirebot.staff_verification WHERE ${where}`, [...values]);
+  const { rowCount } = await pool.query(`DELETE FROM empirebot.staff_verification WHERE ${where}`, [...values]);
+  return rowCount === 1;
 }

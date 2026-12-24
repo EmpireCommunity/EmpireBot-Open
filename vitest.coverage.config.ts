@@ -10,8 +10,8 @@ const source = (path: string) => fileURLToPath(new URL(path, import.meta.url));
 const CRITICAL = [
   // Authorization and its queries, the two-factor check and the record of refusals.
   ['core/src/authorization/*.ts', 'db/src/authorization.ts', 'db/src/audit.ts'],
-  // The web login: what it reads and writes to record a two-factor verification.
-  ['db/src/staff-verification.ts'],
+  // The web login: the verification page and what it reads and writes.
+  ['web/src/*.ts', 'db/src/staff-verification.ts'],
   // Block and cooldown, and the services that write grants, rules, switches and settings with their audit rows.
   [
     'core/src/services/*.ts',
@@ -70,15 +70,15 @@ export default defineConfig({
   },
   test: {
     include: [
-      'packages/{contracts,core,db,gateway,i18n}/src/**/*.test.ts',
-      'tools/{authorization,configuration,data,mirror}/*.test.ts',
+      'packages/{contracts,core,db,gateway,i18n,web}/src/**/*.test.ts',
+      'tools/{authorization,configuration,data,mirror,web}/*.test.ts',
     ],
     fileParallelism: false,
     testTimeout: 60_000,
     hookTimeout: 60_000,
     coverage: {
       provider: 'v8',
-      include: ['packages/{contracts,core,db,gateway,i18n}/src/**/*.ts'],
+      include: ['packages/{contracts,core,db,gateway,i18n,web}/src/**/*.ts'],
       exclude: ['**/*.test.ts', '**/*.testkit.ts'],
       reporter: ['text'],
       thresholds: { ...FLOOR, ...Object.fromEntries(CRITICAL.map((area) => [areaGlob(area), { lines: 80, branches: 80 }])) },

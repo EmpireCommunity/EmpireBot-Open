@@ -25,5 +25,15 @@
   "publishConfig": {
     "registry": "https://registry.npmjs.org/",
     "access": "public"
+  },
+  "dependencies": {
+    "@empirecommunity/bot-contracts": "workspace:*",
+    "@empirecommunity/bot-core": "workspace:*",
+    "@empirecommunity/bot-db": "workspace:*",
+    "@empirecommunity/bot-i18n": "workspace:*",
+    "jose": "6.3.1"
+  },
+  "peerDependencies": {
+    "fastify": "^5.12.10"
   }
 }
