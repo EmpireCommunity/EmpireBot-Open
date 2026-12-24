@@ -57,11 +57,11 @@ stored or logged. Our rules look at new messages only; an edit goes to the recor
 | Event | Message log |
 |---|---|
 | Edit of a stored message | when it has an edit time and another text: the earlier text is kept as a version. At most 10 per message: the first and the latest 9 |
-| Edit of a message not stored, younger than the retention | stored as it is now, marked "earlier text unknown" |
+| Edit of a message not stored | **nothing**: only a new message is ever inserted, so no edit stores text posted while the log was off, the channel ignored, or before an erase |
 | A field absent from an update | unknown, never taken as emptied |
 | Delete | a stored message is marked deleted, with the rule when automod removed it. An event holds ids only: **who deleted is not known** |
 | Bulk delete | each stored id as a delete; one notice with the count |
-| Delete or edit of a message never stored and too old, of a bot, or from before the module was on | nothing |
+| Delete of a message not stored, or of a bot | nothing |
 
 A forwarded message counts for flood. Its text is another person's: it is not stored, only that it was a forward.
 
@@ -71,9 +71,8 @@ A forwarded message counts for flood. Its text is another person's: it is not st
   not know a thread's parent, it neither acts on nor stores the message.
 - **Private threads are never recorded.** The bot asks no `Manage Threads`: automod covers a private thread only where
   the bot was added.
-- **Automod never acts on**: the server owner; a member whose roles carry a
-  [dangerous permission](permissions.md#role-contents) or a grant of a sensitive capability (staff are exempt); an
-  exempt role; a message in an exempt channel; a member whose roles the bot cannot resolve.
+- **Automod never acts on**: the server owner; [staff](permissions.md#staff-roles), a suspended staff member
+  excepted; an exempt role; a message in an exempt channel; a member whose roles the bot cannot resolve.
 - The message log has no exempt role. It skips ignored channels and its own notice channel.
 
 ## Automod
@@ -84,30 +83,42 @@ A forwarded message counts for flood. Its text is another person's: it is not st
 | Repeated: the same text by one member | off, 3 in 60, 5 in 60, 8 in 120 | delete; delete and mute | mute 10 minutes |
 | Bait channel: any message there | off, or a chosen channel | delete and mute; delete and ban | mute 1 day |
 
-Every rule starts off. A mute is 10 minutes, 1 hour, 1 day or 1 week. "Delete" removes the messages counted in the
-window (bulk delete where two or more are in one channel), or the one in the bait channel. A ban also asks Discord to
-delete the member's messages of the last day. While the window of a member who triggered lasts, further messages are
-deleted without a second punishment.
+Every rule starts off. A mute is 10 minutes, 1 hour, 1 day or 1 week. **Only text of 5 characters or more counts as
+repeated; a message without text or a forward never does.** "Delete" removes the messages counted in the window (bulk
+delete where two or more are in one channel), or the one in the bait channel. While the window of a member who triggered
+lasts, further messages are deleted without a second punishment.
+
+**A bait ban is always a [temporary ban](moderation.md#temporary-bans)**: 1 day, 3 days, 1 week (default), 2 weeks or
+30 days, never permanent. It also asks Discord to delete the member's messages of the last day. What holds for temporary
+bans holds for it, their release conditions included.
+
+### The bait channel
+
+The bait must be a text channel with no message in the last 24 hours (the id of its last message says it), and not the
+system, rules, alert or notice channel, a parent of threads in use, or an exempt channel. The screen asks for
+confirmation and recommends a notice in the channel. Except the quiet day, this is checked again at each trigger: a bait
+that stopped qualifying does nothing, and staff are told.
 
 ### Automatic punishment
 
-It goes through the [moderation service](moderation.md#order-of-a-punishment), never around it, and only while the
-`moderation` module is on; otherwise automod deletes and the settings screen says why. What differs from a staff
-punishment:
+A punishment goes through the moderation service, as [a punishment by a rule](moderation.md#punishment-by-a-rule): only
+while `moderation` is on (otherwise automod deletes and the settings screen says why), with its own limits, cases without
+an author, and the origins `automod.flood`, `automod.repeated` and `automod.bait`
+([permissions.md](permissions.md#system-origins)).
 
-| Point | Rule |
-|---|---|
-| Actor | `{ kind: 'system', origin: 'automod.flood' }` (or `.repeated`, `.bait`), with `moderation.mute` or `moderation.ban` and the member as target in `authorize`, so never the owner or the bot; a mirror that is not fresh refuses |
-| Case | no author; a new column `rule` holds the origin, and history shows "by automod". The reason is a fixed text per rule in the server's language: **never any message content** |
-| Repeat | the interaction id is `automod:<message id>`: an event delivered again answers with the same case. An open mute or ban of the member refuses a second one |
-| Limit | at most `AUTOMOD_LIMIT` (default 10) automatic punishments per server in `PUNISHMENT_WINDOW_MINUTES`, counted under the case counter's lock, apart from the limits of staff. Past it the messages are still deleted and **nobody is punished**. Nothing is suspended |
-| Undo | `/moderation unmute` and `unban`, as for any case |
-| Member | the same direct message as a staff punishment |
+- **A late action is not taken:** an action not started within 60 s of its message is dropped and counted. A member
+  whose case staff undid is not punished again for messages from before the undo.
+- **Bans stop at the limit.** When automatic bans reach the limit, `automod` stops banning in that server and mutes
+  instead (for 1 day), until someone who may choose the ban sets it again; the owner is told by direct message too.
+- **Saving a ban action** needs `moderation.ban` as well and the recent two-factor, is a sensitive change in the change
+  alerts, and records who saved it: every alert of that rule names that member.
 
-**Alert:** each automatic punishment, the first refusal over the limit in a window, and a missing permission go to staff
-on the route of the [change alerts](jobs.md#change-alerts), ids and codes only, no mention, gathered into one message per
-server every 10 seconds. A deletion without punishment writes one `audit_event` per trigger (actor `system`, the rule,
-the member, how many messages) and no alert.
+**Alerts** go on the route of the [change alerts](jobs.md#change-alerts), ids and codes only, no mention, gathered into
+one message per server every 10 seconds: each automatic punishment, the first refusal over a limit in an alert window,
+the bans being stopped, a bait that stopped qualifying, and a missing permission, **once per rule and alert window**. At
+most 20 lines per message, then a count. These messages neither count for the change alerts' volume nor close their
+window. A deletion without punishment writes one `audit_event` per member, rule and window (actor `system`), and no
+alert.
 
 ### What Discord's AutoMod does instead
 
@@ -134,57 +145,73 @@ message of a recorded channel for the retention period: Discord does not send it
 - **Retention:** counted from when the message was posted, not from its edit or deletion. `MESSAGE_LOG_RETENTION_DAYS`,
   host configuration, 1 to 30, default 7, written by `migrate` to `retention_setting` like the case periods. A read
   never returns an older one; the daily purge removes it, so at most one day later. No server setting raises it.
+- **Recorded only** if posted after the log was turned on and while its channel was recorded. A channel that becomes
+  ignored has its rows deleted by the next purge; `show` refuses them and `list` leaves them out at once.
 - **Never stored:** direct messages, messages of bots and webhooks, system messages, private threads, ignored channels,
   attachment files, names or addresses (only how many attachments), and anything of a server with the module off.
-- **Content never leaves the database except to a reader.** The notice channel, when one is chosen, gets one message
-  at most every 10 seconds per server with lines of: member id, channel, edited or deleted, message id, and counts for
-  bulk deletes and dropped events. **No content.** So an erase and the retention reach every copy of the text the bot made.
+- **Before the insert**, NUL characters and lone surrogates are replaced. A batch the database refuses is written again
+  one by one; the message that fails is dropped and counted, so one bad text loses nobody else's.
+
+### Notice channel
+
+Optional, a channel of the same server. At most one message every 10 seconds per server, at most 20 lines, then a count.
+A line has **no member id and no content**: channel, message id, edited or deleted; `show` names the author to who may
+read it. Changes in channels that `@everyone` cannot view are only counted, as are bulk deletes and dropped events. The
+screen warns when `@everyone` can view the notice channel. So content stays in the database, where the retention and an
+erase reach it, and no member id is left in a channel.
 
 ### Reading
 
 `/message-log show message` answers with one edited or deleted message: author id, channel, times, its versions (cut to
 fit, escaped, `allowedMentions: { parse: [] }`, no link previews). `/message-log list [user] [channel] [page]` lists
-edited and deleted ones, newest first. A message that was neither is not shown.
+edited and deleted ones, newest first, and **shows no text**. A message neither edited nor deleted is never shown.
 
-The reader needs `message-log.read` **and must be able to view the channel now**, by Discord's own computation (role and
-member overwrites); for a channel that is gone, only the owner or an `Administrator`. Every read writes an
-`audit_event` with the reader and the message or channel; a member filtered by is the row's target, never its detail.
-It never holds content.
+The reader needs `message-log.read`, and must **hold now `ViewChannel` and `ReadMessageHistory` there, and `Connect` in a
+voice or stage channel**, computed with role and member overwrites read from Discord, never from the mirror. A channel
+hidden from the bot, or whose overwrites it cannot read, counts as gone; a channel that is gone is read only by the owner
+or an `Administrator`. The rows, pages and totals of `list` hold only messages of channels the reader passes this check
+for.
+
+- Each read writes its `audit_event` in the transaction of the read, before the answer: the reader and the message or
+  channel; a member filtered by is the row's target, never its detail; no content. A refusal for the channel is recorded
+  as `denied`.
+- At most **30 reads per reader in 10 minutes**, counted from those rows; past it the read is refused and staff are told:
+  a stolen account must not copy the log.
 
 ## Never written anywhere else
 
-Message content, its hash, attachment names and addresses are **never** in technical logs, errors, `audit_event`,
-`change_notice`, cases, alerts, notices, job data or metrics, and are never sent to a third party. Logs carry ids, codes
-and counts. A test fails when a marked text posted in a test reaches any of these.
+Message content, its hash, attachment names and addresses are **never** in technical logs (the
+[database's](runtime.md#database-logs) included), errors, `audit_event`, `change_notice`, cases, alerts, notices, job data
+or metrics, and are never sent to a third party. Logs carry ids, codes and counts. A test fails when a marked text posted
+in a test reaches any of these.
+
+## Harmful content and members under age
+
+Members include teenagers. Staff who find apparent sexual exploitation or grooming **report it to Discord and the
+authorities and do not copy it**. This contract has **no legal hold**: retention and erase delete such content as any
+other, and the maintainers decide on a hold before release.
+
+**Members are told:** the host's privacy policy, which names the message log and its period, is linked from the replies
+of `/bot data`. The settings screen asks for its address (`https`), and **the log records nothing until it is set**.
+
+## What remains
+
+A flood may fill a server's queue and so hide one message: it is counted, not recovered. A member may erase what they
+wrote before staff read it. What was posted while the bot was away is never recorded.
 
 ## Tables
 
-Migrations of the `shared` series. `bot` reads and writes them; `web` gets no right.
+Migrations of the `shared` series. `bot` reads and writes them. **No other role has any right on the two message
+tables**: not `web`, not a reporting role, not a later API or owner tool (MCP). Each would need its own contract.
+Their personal data, export, erase and purge: [data.md](data.md#tables-of-messages).
 
 | Table | Fields |
 |---|---|
-| `message_log_message` | server, message id, channel, parent channel of a thread, author, content, counts of attachments and stickers, forwarded, earlier text unknown, posted, edited, deleted, rule that removed it |
+| `message_log_message` | server, message id, channel, parent channel of a thread, author, content, counts of attachments and stickers, forwarded, posted, edited, deleted, rule that removed it |
 | `message_log_version` | server, message id, order, content, when it was replaced; removed with its message |
-| `moderation_case` | new column `rule`; a case has a rule or an author, never both |
+| `automod_state` | server, who saved the ban action and when, when bans were stopped |
+| `moderation_case` | new column `rule` ([moderation.md](moderation.md#tables)) |
 | `retention_setting` | new column `message_log_retention_days`, 1 to 30, default 7 |
-
-| Data | On erase | Retention |
-|---|---|---|
-| Author and content, both tables | **deleted** | the retention above |
-| Automatic case: member, reason | as [every case](moderation.md#tables) | as every case |
-
-- **Erase** removes every stored message of the member in that server and drops those still queued. A message posted
-  before a deletion the member asked for is never inserted afterwards: the insert checks the tombstone. What they post
-  after it is recorded again, while they are in a server with the log on.
-- **Export** (`/bot data export`): the member's own stored messages, with channel, times and versions. Nobody else's.
-- **A member who left or was banned:** kept to the retention, so staff can still read what was removed. The daily purge
-  also removes messages of members gone longer than the member grace.
-- **A removed server** loses both tables with the rest of its data. Turning the module off stops new rows; old ones
-  expire.
-- **Backups:** the two tables hold the most sensitive text of the database and little is lost without them. Backups leave
-  their data out (`pg_dump --exclude-table-data`), as the backup instructions say; a host who keeps them counts its
-  backup retention into what its privacy policy states.
-- A host publishes a privacy policy that names the message log and its period **before** turning it on.
 
 ## Intents and permissions
 
@@ -208,31 +235,33 @@ where neither module is on.
 | `SendMessages` | the notice channel |
 | `ModerateMembers`, `BanMembers` | the punishments, as in moderation |
 
-No `ReadMessageHistory`, `ViewAuditLog` or `ManageGuild`. A channel hidden from the bot is not covered: the settings
+The bot asks no `ReadMessageHistory`, `ViewAuditLog` or `ManageGuild`. A channel hidden from the bot is not covered: the settings
 screens list those the mirror holds as hidden.
 
 ## Settings
 
 As [module settings](module.md#settings-and-switches): one service, a validated schema with a version, the revision the
-screen read, the actor's audit row, and every key announced to staff. Screens use select menus only.
+screen read, the actor's audit row, and every key announced to staff. Screens use select menus, and one modal for the
+policy address.
 
 | Screen | Sets |
 |---|---|
-| `/automod settings` | per rule: level or channel, action, mute time; exempt roles and exempt channels (25 each). Shows what is missing: the moderation module, the intent, a permission, hidden channels |
-| `/message-log settings` | notice channel, ignored channels (25). Shows the retention and the intent |
+| `/automod settings` | per rule: level or channel, action, mute or ban time; exempt roles and exempt channels (25 each). Lists the roles exempt as staff. Shows what is missing: the moderation module, the intent, a permission, hidden channels |
+| `/message-log settings` | privacy policy address, notice channel, ignored channels (25). Shows the retention and the intent |
 
-Settings hold channel and role ids, never member ids. Choosing an action that mutes or bans also needs the actor to hold
-`moderation.mute` or `moderation.ban`: nobody sets up a punishment they may not give. The bot reads settings and switches
-from a cache at most 30 s old.
+Settings hold channel and role ids and that address, never member ids. Choosing an action that mutes or bans also needs
+the actor to hold `moderation.mute` or `moderation.ban`: nobody sets up a punishment they may not give. The bot reads
+settings and switches from a cache at most 30 s old.
 
 ## Under a flood
 
 | What | Bound |
 |---|---|
-| Counters of the rules | at most 30 entries per member and 20,000 members; the least recently seen is forgotten and starts from zero |
+| Counters of the rules | at most 30 entries per member, 20,000 members, and 4,000 of them for one server, so that a large one does not empty the others; the least recently seen is forgotten and starts from zero |
 | Actions (delete, punish) | a queue of 500, at most 100 per server, apart from recording so that it never waits for it |
 | Records | a queue of 5,000 events, at most 1,000 per server; one writer, in order of arrival, in batches of up to 100 or 1 s |
 | A full queue | the new work is dropped and **counted** per server and kind: a log line each minute, and a line in the notice channel |
+| Delete requests | at most 20 a second for the bot, a fifth of them for one server (a bulk delete is one) |
 | Refused delete (403) | that channel is not tried again for 10 minutes |
 | 429 | the library waits; no retry loop of our own |
 
@@ -251,13 +280,16 @@ Each has its own contract; this one fixes where it runs and what it may never do
 
 ## Changes this makes elsewhere
 
-| Where | Change |
+Written into the contracts that own them:
+
+| Where | What is there |
 |---|---|
-| [moderation.md](moderation.md) | punishment by a `system` actor; column `rule`; automatic punishment leaves its "Out" list; recovery names the rule as actor; the staff limits do not count these cases |
-| [module.md](module.md) | a bot part may handle message events, with a stage; an intent may depend on a host key; `message-log` and `automod` events only where they are on |
-| [data.md](data.md) | the two tables, their export, erase and purge |
-| [runtime.md](runtime.md) | `MESSAGE_CONTENT_INTENT`, `MESSAGE_LOG_RETENTION_DAYS`, `AUTOMOD_LIMIT`; grants; one column in `retention_setting` |
-| [permissions.md](permissions.md) | no change: `system` actors already exist |
+| [moderation.md](moderation.md#punishment-by-a-rule) | punishment by a rule, its limits, the case with a rule and no author, its audit log reason |
+| [permissions.md](permissions.md#system-origins) | the origins of `automod`, and who is [staff](permissions.md#staff-roles) |
+| [module.md](module.md#message-events) | message handlers and their stages, an intent that depends on a host key, origins checked at boot |
+| [data.md](data.md#tables-of-messages) | the tables, export, erase, purge, restore and backups |
+| [runtime.md](runtime.md#configuration) | the three keys, the check of the tombstone period, [database logs](runtime.md#database-logs), grants |
+| [jobs.md](jobs.md#change-alerts) | what else is posted on the route of the change alerts |
 
 ## Discord facts used
 
