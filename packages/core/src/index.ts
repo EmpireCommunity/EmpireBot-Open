@@ -19,7 +19,7 @@ export { holdsStaffCapability, isStaffMember } from './authorization/staff.js';
 export type { StaffHolding, StaffHoldingOptions } from './authorization/staff.js';
 export { ConfigError, EXIT_CONFIG } from './config/error.js';
 export type { ConfigProblem } from './config/error.js';
-export { loadBotConfig, loadMigrateConfig, loadWebConfig, LOG_LEVELS } from './config/load.js';
+export { DEFAULT_AUTOMOD_LIMIT, loadBotConfig, loadMigrateConfig, loadWebConfig, LOG_LEVELS } from './config/load.js';
 export type {
   AlertVolume,
   AppProfile,

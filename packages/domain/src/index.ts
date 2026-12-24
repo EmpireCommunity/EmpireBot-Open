@@ -11,3 +11,4 @@ export { createJoinQueue, JOIN_QUEUE_PER_SERVER, JOIN_QUEUE_TOTAL, RAID_JOINS, R
 export type { JoinQueue, JoinQueueOptions } from './roles/joins.js';
 export { botManagesRoles, createRoleSetup } from './roles/setup.js';
 export type { RoleSetup, RoleSetupOptions, RolesPatch, RolesSettings, RolesView, RoleWarning } from './roles/setup.js';
+export * from './automod/rules.js';
