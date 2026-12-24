@@ -92,7 +92,8 @@ export function createStaffNotices(options: StaffNoticeOptions): ModerationStaff
   const { pool, logger, windowMinutes, now = Date.now, schedule = later, send } = options;
   // Both kept in memory: after a restart a server starts a window anew, and what was gathered is not told.
   const windows = new Map<string, Window>();
-  const gathered = new Map<string, StaffNotice[]>();
+  // At most the lines of a window are kept for a server; of the others only how many.
+  const gathered = new Map<string, { readonly notices: StaffNotice[]; uncounted: number }>();
 
   function windowFor(key: string): Window {
     const time = now();
@@ -125,12 +126,17 @@ export function createStaffNotices(options: StaffNoticeOptions): ModerationStaff
     return posted;
   }
 
-  /** At most one message. True once these count as told. */
-  async function message(guildId: string, key: string, notices: readonly StaffNotice[]): Promise<boolean> {
+  /** At most one message, also counting `uncounted` of which there is no line. True once these count as told. */
+  async function message(
+    guildId: string,
+    key: string,
+    notices: readonly StaffNotice[],
+    uncounted = 0,
+  ): Promise<boolean> {
     const window = windowFor(key);
     if (window.failed) return false;
     const shown = notices.slice(0, Math.max(0, LINES - window.lines));
-    const rest = notices.length - shown.length;
+    const rest = notices.length - shown.length + uncounted;
     // Taken before the post: notices told at once never pass the cap together.
     window.lines += shown.length;
     if (rest > 0) window.counted = true;
@@ -153,25 +159,34 @@ export function createStaffNotices(options: StaffNoticeOptions): ModerationStaff
     }
   }
 
+  function hold(guildId: string, notices: readonly StaffNotice[], uncounted = 0): void {
+    let held = gathered.get(guildId);
+    if (!held) {
+      held = { notices: [], uncounted: 0 };
+      gathered.set(guildId, held);
+      schedule(() => flush(guildId), GATHER_MS);
+    }
+    const room = Math.max(0, LINES - held.notices.length);
+    held.notices.push(...notices.slice(0, room));
+    held.uncounted += uncounted + Math.max(0, notices.length - room);
+  }
+
   async function flush(guildId: string): Promise<void> {
     const key = `${guildId}:rules`;
     const window = windowFor(key);
     // Its count was told, or it was not reached: what waits is told when the next window opens.
     if (window.counted || window.failed) return schedule(() => flush(guildId), window.until - now());
-    const notices = gathered.get(guildId) ?? [];
+    const held = gathered.get(guildId);
+    if (!held) return;
     gathered.delete(guildId);
-    await message(guildId, key, notices);
+    // What did not arrive waits for the next window.
+    if (!(await message(guildId, key, held.notices, held.uncounted))) hold(guildId, held.notices, held.uncounted);
   }
 
   return {
     async tell(guildId, notices) {
       if (!notices.every(isPunishment)) return message(guildId, keyOf(guildId, notices), notices);
-      const held = gathered.get(guildId);
-      if (held) held.push(...notices);
-      else {
-        gathered.set(guildId, [...notices]);
-        schedule(() => flush(guildId), GATHER_MS);
-      }
+      hold(guildId, notices);
       return true;
     },
   };

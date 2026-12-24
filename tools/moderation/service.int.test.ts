@@ -25,7 +25,7 @@ import {
   type Staff,
   STOPPED_BAN_MUTE_SECONDS,
 } from '../../packages/domain/src/index.js';
-import { eraseFromCases, purgeCases, resumeRuleBans } from '../../packages/db/src/index.js';
+import { eraseFromCases, purgeCases } from '../../packages/db/src/index.js';
 import { moderationData } from '../../packages/modules/src/moderation/data.js';
 
 const HERE = '1';
@@ -1327,7 +1327,11 @@ describe('a punishment by a rule', () => {
     await punishments.punishByRule(found('ban', MANY[0]));
     await punishments.punishByRule(found('ban', MANY[1]));
 
-    await resumeRuleBans(database.pool('empirebot_bot'), HERE, OWNER);
+    // Only somebody who may ban says so.
+    expect(await punishments.resumeRuleBans(staff(PLAIN))).toMatchObject({ ok: false, error: 'not_allowed' });
+    expect(await punishments.punishByRule(found('ban', MANY[5]))).toMatchObject({ kind: 'mute' });
+    expect(await punishments.resumeRuleBans(staff(MOD))).toEqual({ ok: true });
+    expect(await punishmentsAudited()).toContainEqual({ actor_id: MOD, action: 'moderation.ban', outcome: 'success' });
     now += 60_000;
 
     for (const userId of [MANY[2], MANY[3]]) {
@@ -1336,13 +1340,34 @@ describe('a punishment by a rule', () => {
     expect(await punishments.punishByRule(found('ban', MANY[4]))).toMatchObject({ kind: 'mute' });
   });
 
+  it('counts a ban whose reservation was waiting while the ban was saved', async () => {
+    const punishments = rules();
+    expect(await punishments.resumeRuleBans(staff(MOD))).toEqual({ ok: true });
+
+    // `now` is from before that save, as of a ban that was queued on the lock.
+    await punishments.punishByRule(found('ban', MANY[0]));
+    await punishments.punishByRule(found('ban', MANY[1]));
+
+    expect(await punishments.punishByRule(found('ban', MANY[2]))).toMatchObject({ ok: true, kind: 'mute' });
+  });
+
+  it('holds up neither a ban of its own nor that of a moderator while its mute is under way', async () => {
+    const punishments = rules({ port: { ...port, setTimeout: hang } });
+    void punishments.punishByRule(found('mute', MANY[0]));
+    void punishments.punishByRule(found('mute', MANY[1]));
+    await expect.poll(() => calls.filter((call) => call === 'hang')).toHaveLength(2);
+
+    expect(await punishments.punishByRule(found('ban', MANY[0]))).toMatchObject({ ok: true, kind: 'ban' });
+    expect(await punishments.punish(request('ban', MANY[1]))).toMatchObject({ ok: true, state: 'applied' });
+  });
+
   it('saves the ban again only after a reservation under way, which cannot write the stop back', async () => {
     await rules().punishByRule(found('ban', MANY[0]));
     const reserving = await database.pool('empirebot_bot').connect();
     try {
       await reserving.query('BEGIN');
       await reserving.query('SELECT 1 FROM empirebot.moderation_counter WHERE guild_id = $1 FOR UPDATE', [HERE]);
-      const resumed = resumeRuleBans(database.pool('empirebot_bot'), HERE, OWNER);
+      const resumed = rules().resumeRuleBans(staff(MOD));
       await expect
         .poll(async () => query(`SELECT 1 FROM pg_stat_activity WHERE wait_event_type = 'Lock'`))
         .toHaveLength(1);
@@ -1357,7 +1382,7 @@ describe('a punishment by a rule', () => {
     }
 
     expect(await query('SELECT bans_stopped_at, ban_saved_by::text AS by FROM empirebot.automod_state')).toEqual([
-      { bans_stopped_at: null, by: OWNER },
+      { bans_stopped_at: null, by: MOD },
     ]);
   });
 

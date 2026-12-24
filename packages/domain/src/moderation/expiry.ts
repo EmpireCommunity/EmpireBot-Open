@@ -61,12 +61,13 @@ async function lift(context: Context, theCase: ModerationCase, signal: AbortSign
 }
 
 async function expireCase(context: Context, due: ModerationCase, signal: AbortSignal): Promise<Outcome> {
-  const { pool, port, authorizer, locks, clock } = context;
+  const { pool, port, authorizer, locks, lifting, clock } = context;
   const { guildId, number } = due;
   const key = lockKey(due, 'ban');
   // The next run takes the case.
   if (locks.has(key)) return 'skip';
   locks.add(key);
+  lifting.add(key);
   try {
     // Read again with the member taken: a command may have closed it since the list was made.
     const theCase = await findCase(pool, guildId, number);
@@ -82,6 +83,7 @@ async function expireCase(context: Context, due: ModerationCase, signal: AbortSi
     return 'case';
   } finally {
     locks.delete(key);
+    lifting.delete(key);
   }
 }
 

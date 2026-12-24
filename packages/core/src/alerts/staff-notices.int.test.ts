@@ -218,6 +218,23 @@ describe('what staff are told about rules', () => {
     expect(tried).toEqual([CHANNEL, CHANNEL, 'owner']);
   });
 
+  it('keeps what did not arrive for the next window, without a line for each', async () => {
+    await channel();
+    failing.set(CHANNEL, { status: 500 });
+    failing.set('owner', { status: 500 });
+    const { staffNotices } = service();
+    await punish(staffNotices, 45);
+    await elapse();
+    expect(sent).toEqual([]);
+
+    failing.clear();
+    time = 10 * MINUTE;
+    await elapse();
+
+    expect(sent.map(({ lines }) => lines.length)).toEqual([21]);
+    expect(sent[0]?.lines.at(-1)).toEqual({ key: 'moderation.alerts.more_actions', params: { count: 25 } });
+  });
+
   it('keeps the lines of rules apart from those of bans that were not lifted', async () => {
     await channel();
     const { staffNotices } = service();

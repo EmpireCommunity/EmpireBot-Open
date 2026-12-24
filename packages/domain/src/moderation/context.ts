@@ -118,6 +118,10 @@ export interface Context extends ModerationOptions {
   readonly expiryLimitMs: number;
   /** The members whose ban or mute something is working on: see `lockKey`. */
   readonly locks: Set<string>;
+  /** The same of what rules are doing, apart: no moderator waits for a rule. */
+  readonly ruling: Set<string>;
+  /** Of what is being lifted, by a moderator or at its end: no rule punishes the member meanwhile. */
+  readonly lifting: Set<string>;
   /** Until when each server has heard of a rule refused over its limit. */
   readonly overLimit: Map<string, number>;
   /** Servers whose staff heard from this process that automatic bans stopped: nothing stored says they did. */
@@ -128,7 +132,7 @@ export function contextOf(options: ModerationOptions): Context {
   const { now, pool, callLimitMs = CALL_LIMIT_MS, messageLimitMs = MESSAGE_LIMIT_MS } = options;
   const { expiryLimitMs = EXPIRY_LIMIT_MS } = options;
   const clock = async () => (now ? now() : databaseNow(pool));
-  return { ...options, callLimitMs, messageLimitMs, expiryLimitMs, clock, locks: new Set(), overLimit: new Map(), heardStops: new Set() };
+  return { ...options, callLimitMs, messageLimitMs, expiryLimitMs, clock, locks: new Set(), ruling: new Set(), lifting: new Set(), overLimit: new Map(), heardStops: new Set() };
 }
 
 /** The ban, the unban and the expiry of one member of a server never run together in the process. */
@@ -139,7 +143,7 @@ export const lockKey = (
 
 /** Runs `work` with the member taken, or answers "in progress", naming the open case when there is one. */
 export async function oneAtATime<Answer>(
-  { locks, pool }: Context,
+  { locks, pool }: Pick<Context, 'locks' | 'pool'>,
   subject: Pick<ModerationCase, 'guildId' | 'targetId'>,
   kind: 'ban' | 'mute',
   work: () => Promise<Answer>,
@@ -154,6 +158,19 @@ export async function oneAtATime<Answer>(
     return await work();
   } finally {
     locks.delete(key);
+  }
+}
+
+export async function whileLifting<Answer>(
+  { lifting }: Context,
+  key: string,
+  work: () => Promise<Answer>,
+): Promise<Answer> {
+  lifting.add(key);
+  try {
+    return await work();
+  } finally {
+    lifting.delete(key);
   }
 }
 

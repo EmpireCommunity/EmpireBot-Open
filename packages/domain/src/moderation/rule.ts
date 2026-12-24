@@ -5,20 +5,24 @@ import {
   findOpenCase,
   type Reservation,
   reserveCase,
+  resumeRuleBans,
 } from '@empirecommunity/bot-db';
 
 import {
+  authorizeStaff,
   CAPABILITIES,
   cleanReason,
   closeGone,
   type Context,
   isInForce,
+  lockKey,
   MODULE_ID,
   type NoticeDetails,
   oneAtATime,
   type Punished,
   refuse,
   type Refused,
+  type Staff,
 } from './context.js';
 import { apply, askDiscord, punished, standing } from './punish.js';
 import { tellPunished } from './recovery.js';
@@ -123,6 +127,13 @@ async function noticeLift(context: Context, { guildId, targetId, kind }: RulePun
   return null;
 }
 
+// Staff come first: a rule leaves a member who is being freed, of either punishment, or punished by a moderator.
+function yieldsToStaff({ locks, lifting }: Context, { guildId, targetId, kind }: RulePunishment): Refused | null {
+  const subject = { guildId, targetId };
+  const busy = locks.has(lockKey(subject, kind)) || (['ban', 'mute'] as const).some((one) => lifting.has(lockKey(subject, one)));
+  return busy ? refuse({ error: 'in_progress' }) : null;
+}
+
 const ruled = (theCase: ModerationCase, outcome = punished(theCase)): RulePunished => ({
   ...outcome,
   kind: theCase.kind as RulePunishment['kind'],
@@ -136,7 +147,8 @@ async function carryOut(
 ): Promise<RulePunished | RuleRefused | 'bans_stopped'> {
   const { guildId, rule, targetId, kind, durationSeconds, message } = request;
   const wanted = { guildId, targetId, kind: kind as PunishmentKind, durationSeconds };
-  const held = (await noticeLift(context, request)) ?? (await standing(context, wanted));
+  const held =
+    yieldsToStaff(context, request) ?? (await noticeLift(context, request)) ?? (await standing(context, wanted));
   if (held) return held;
   const asked = await askDiscord(context, wanted);
   if (!asked.ok) return asked;
@@ -145,7 +157,7 @@ async function carryOut(
     return { ok: false, error: 'already_muted' };
   }
   // Again, after reads a rate limit may have held: the mirror says what stands now.
-  const changed = await authorizeRule(context, request);
+  const changed = (await authorizeRule(context, request)) ?? yieldsToStaff(context, request);
   if (changed) return changed;
 
   const at = await context.clock();
@@ -204,10 +216,23 @@ export async function punishByRule(context: Context, request: RulePunishment): P
     if (!context.heardStops.has(guildId)) void tellStopped(context, guildId, rule);
     return muteInstead(context, request);
   }
-  // Never beside an unban, an unmute or the expiry of the same member, of either kind: one under way lifts.
-  const subject = { guildId, targetId };
-  const outcome = await oneAtATime(context, subject, kind === 'ban' ? 'mute' : 'ban', () =>
-    oneAtATime(context, subject, kind, () => carryOut(context, request, reason)),
-  );
+  // One rule at a time for a member and a kind, so that a flood of one asks Discord once.
+  const own = { locks: context.ruling, pool: context.pool };
+  const outcome = await oneAtATime(own, { guildId, targetId }, kind, () => carryOut(context, request, reason));
   return outcome === 'bans_stopped' ? muteInstead(context, request) : outcome;
+}
+
+/**
+ * Rules ban again in a server: only somebody who may ban, two-factor included, says so, and the audit log names them.
+ */
+export async function resumeBans(
+  context: Context,
+  staff: Omit<Staff, 'interaction'> & { readonly interaction?: Staff['interaction'] },
+): Promise<{ readonly ok: true } | Refused> {
+  const refused = await authorizeStaff(context, staff, CAPABILITIES.ban);
+  if (refused) return refused;
+  const { guildId, actor } = staff;
+  const action = CAPABILITIES.ban;
+  await resumeRuleBans(context.pool, { guildId, actorKind: 'member', actorId: actor.userId, action });
+  return { ok: true };
 }

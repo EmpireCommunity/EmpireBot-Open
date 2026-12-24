@@ -24,7 +24,7 @@ All notable changes to this project are documented here. The format follows
 - **Punishment by a rule** ([contract](docs/contracts/moderation.md#punishment-by-a-rule)): the moderation service gives
   a mute or a temporary ban for a rule of the bot, with no staff author, and never to staff. No installed module has a
   rule yet, so nothing is punished by itself. `AUTOMOD_LIMIT` (default 10, 1 to 100) caps automatic bans, and mutes
-  apart, in a server per `PUNISHMENT_WINDOW_MINUTES`; automatic bans that reach it stay stopped until saved again. A
+  apart, in a server per `PUNISHMENT_WINDOW_MINUTES`; automatic bans that reach it stay stopped until somebody who may ban saves it again. A
   module may now name in `systemOrigins` a capability of another installed module, checked at boot. `ModerationCase`
   gained `rule`, `StaffNotice` is now one of several shapes, and `createAuthorizer` answers `isStaff`.
   `createMemberWindows` takes the window and forgets what is older, by a clock that is never set back.

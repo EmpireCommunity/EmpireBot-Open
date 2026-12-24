@@ -1,5 +1,13 @@
-import type { AuditEntry, CaseClosure, CaseState, ModerationCase, PunishmentKind } from '@empirecommunity/bot-contracts';
+import type {
+  AuditEntry,
+  CaseClosure,
+  CaseState,
+  ModerationCase,
+  PunishmentKind,
+  StaffAudit,
+} from '@empirecommunity/bot-contracts';
 
+import { insertStaffActions } from './audit.js';
 import type { Client, Pool } from './connection.js';
 import { transaction } from './transaction.js';
 
@@ -139,8 +147,8 @@ async function refuseRule(client: Client, wanted: Reservation, postedAt: Date): 
             EXISTS (SELECT 1 FROM state WHERE bans_stopped_at IS NOT NULL) AS stopped,
             (SELECT count(*)::int FROM empirebot.moderation_case
               WHERE guild_id = $1 AND kind = $3 AND rule IS NOT NULL
-                AND created_at > greatest($5::timestamptz - make_interval(mins => $6),
-                                          CASE WHEN $3 = 'ban' THEN (SELECT ban_saved_at FROM state) END)) AS made`,
+                AND created_at > $5::timestamptz - make_interval(mins => $6)
+                AND ($3 <> 'ban' OR created_at >= coalesce((SELECT ban_saved_at FROM state), '-infinity'))) AS made`,
     [guildId, targetId, kind, postedAt, at, windowMinutes],
   );
   const [found] = rows;
@@ -173,10 +181,11 @@ async function lockCounter(client: Client, guildId: string): Promise<void> {
 }
 
 /**
- * Rules ban again in a server, counting from now: whoever may choose the ban saved it. The only way the stop is cleared,
- * under the counter's lock, so that a reservation under way cannot write it back.
+ * Rules ban again in a server, counting from now: the staff member of `audit`, whom the caller authorized, saved the
+ * ban. The only way the stop is cleared, under the counter's lock, so that a reservation under way cannot write it back.
  */
-export function resumeRuleBans(pool: Pool, guildId: string, by: string): Promise<void> {
+export function resumeRuleBans(pool: Pool, audit: StaffAudit): Promise<void> {
+  const { guildId, actorId } = audit;
   return transaction(pool, async (client) => {
     await lockCounter(client, guildId);
     await client.query(
@@ -184,8 +193,11 @@ export function resumeRuleBans(pool: Pool, guildId: string, by: string): Promise
        VALUES ($1, $2, clock_timestamp())
        ON CONFLICT (guild_id) DO UPDATE
          SET ban_saved_by = excluded.ban_saved_by, ban_saved_at = excluded.ban_saved_at, bans_stopped_at = NULL`,
-      [guildId, by],
+      [guildId, actorId],
     );
+    await insertStaffActions(client, audit, [
+      { targetKind: 'module', targetId: 'moderation', detail: { ruleBans: 'resumed' } },
+    ]);
   });
 }
 
@@ -253,7 +265,12 @@ async function insertCase(client: Client, wanted: Reservation): Promise<Moderati
     client,
     `INSERT INTO empirebot.moderation_case
        (guild_id, number, kind, target_id, author_id, reason, request_id, state, created_at, ends_at, closed_at, rule)
-     VALUES ($1, $2, $3, $4, $5, $6, $7, $8, $9, $10, $11, $12) RETURNING ${CASE}`,
+     VALUES ($1, $2, $3, $4, $5, $6, $7, $8,
+             -- A rule's case is never older than the last save of the ban, or the limit would not count one that waited
+             -- for the lock while the ban was saved.
+             greatest($9::timestamptz, CASE WHEN $12::text IS NOT NULL
+                                            THEN (SELECT ban_saved_at FROM empirebot.automod_state WHERE guild_id = $1) END),
+             $10, $11, $12) RETURNING ${CASE}`,
     [
       guildId,
       rows[0]?.number,

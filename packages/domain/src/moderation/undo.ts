@@ -16,6 +16,7 @@ import {
   closeGone,
   type Context,
   isInForce,
+  lockKey,
   oneAtATime,
   PENDING_GRACE_MS,
   personOf,
@@ -23,6 +24,7 @@ import {
   type Refused,
   type Staff,
   staffAudit,
+  whileLifting,
 } from './context.js';
 import { recoverCase } from './recovery.js';
 
@@ -101,7 +103,8 @@ export async function undo(context: Context, request: UndoRequest): Promise<Undo
   if (reason === null) return refuse({ error: 'invalid_reason' });
   const refused = await authorizeStaff(context, staff, CAPABILITIES[kind], targetId);
   if (refused) return refused;
-  return oneAtATime(context, { guildId: staff.guildId, targetId }, kind, async () => {
+  const subject = { guildId: staff.guildId, targetId };
+  const freeing = async () => {
     const open = await openCase(context, request);
     if ('ok' in open) return open;
     let allowed: boolean;
@@ -119,7 +122,8 @@ export async function undo(context: Context, request: UndoRequest): Promise<Undo
       return undone(open, true);
     }
     return lift(context, open, staff, reason);
-  });
+  };
+  return oneAtATime(context, subject, kind, () => whileLifting(context, lockKey(subject, kind), freeing));
 }
 
 export async function voidWarning(context: Context, request: VoidRequest): Promise<Undone | Refused> {
