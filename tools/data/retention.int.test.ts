@@ -108,6 +108,7 @@ beforeEach(async () => {
     'member_role',
     'member',
     'member_block',
+    'staff_suspension',
     'guild_setting',
     'guild_module',
     'privacy_request',
@@ -209,6 +210,7 @@ const dueAt = async () =>
 
 describe('the purge of a server the bot was removed from', () => {
   beforeEach(async () => {
+    await query(`INSERT INTO empirebot.staff_suspension (guild_id, user_id) VALUES (${HERE}, ${MEMBER})`);
     await query(`INSERT INTO empirebot.member_block (guild_id, user_id, reason) VALUES (${HERE}, ${MEMBER}, 'r')`);
     await query(
       `INSERT INTO empirebot.guild_setting (guild_id, module_id, schema_version, data) VALUES (${HERE}, 'core', 1, '{}')`,

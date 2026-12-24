@@ -30,7 +30,9 @@ SELECT
   (SELECT coalesce(jsonb_agg(o ->> 'allow'), '[]')
      FROM empirebot.guild_channel c, jsonb_array_elements(c.overwrites) o
     WHERE c.guild_id = $1 AND o ->> 'roleId' = $6::text) AS "roleOverwriteAllows",
-  (SELECT verified_at FROM empirebot.staff_verification WHERE user_id = $7::bigint) AS "verifiedAt"`;
+  (SELECT verified_at FROM empirebot.staff_verification WHERE user_id = $7::bigint) AS "verifiedAt",
+  EXISTS (SELECT 1 FROM empirebot.staff_suspension
+           WHERE guild_id = $1 AND user_id = $7::bigint AND lifted_at IS NULL) AS suspended`;
 
 type Row = Omit<AuthorizationFacts, 'mirror'> & { readonly mirror: AuthorizationFacts['mirror'] | null };
 

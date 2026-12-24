@@ -168,6 +168,7 @@ export function openServices(): CoreServices {
     permissions: { catalog: () => ({ capabilities: [], commands: [] }), view: refused, edit: refused },
     configuration: { listModules: refused, setModuleEnabled: refused, setServerLocale: refused },
     blocks: { block: refused, unblock: refused },
+    suspensions: { lift: refused },
     alerts: { channel: refused, setChannel: refused },
     data: {
       export: vi.fn<CoreServices['data']['export']>(async () => ({ ok: false, retryAfterSeconds: 60 })),

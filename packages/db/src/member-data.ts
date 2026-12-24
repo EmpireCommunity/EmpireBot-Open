@@ -63,6 +63,12 @@ export async function exportCoreData(db: DataClient, person: Person): Promise<Ex
       authored.values,
     ],
     [
+      'suspension',
+      `SELECT suspended_at AS "suspendedAt", lifted_at AS "liftedAt" FROM empirebot.staff_suspension
+        WHERE ${own.where}`,
+      own.values,
+    ],
+    [
       'changesYouMade',
       `SELECT 'settings' AS kind, module_id AS "moduleId", updated_at AS "at" FROM empirebot.guild_setting
         WHERE ${changed.where}
@@ -111,6 +117,7 @@ export async function eraseMemberOfServer(tx: DataClient, person: Person, pseudo
     ['member_block', 'author_id'],
     ['guild_setting', 'updated_by'],
     ['guild_module', 'updated_by'],
+    ['staff_suspension', 'lifted_by'],
   ] as const) {
     const filter = personFilter(person, { column });
     anonymized += await count(tx, `UPDATE empirebot.${table} SET ${column} = NULL WHERE ${filter.where}`, filter.values);
@@ -149,6 +156,7 @@ const SERVER_TABLES = [
   'permission_revision',
   'guild_alert_channel',
   'member_block',
+  'staff_suspension',
   'member_role',
   'member',
   'guild_sync',
@@ -189,6 +197,17 @@ export async function purgeByAge(tx: DataClient, now: Date, tombstoneDays: numbe
     `UPDATE empirebot.privacy_request SET status = 'expired', updated_at = $1
       WHERE (status = 'awaiting_confirmation' AND created_at <= $1::timestamptz - interval '5 minutes')
          OR (status = 'pending' AND kind = 'export' AND created_at <= $1::timestamptz - interval '1 hour')`,
+    [now],
+  );
+  // A lifted suspension goes after the largest punishment window, 1 day: the counts start from the lift until then.
+  // The owner's, which suspends nothing, goes once announced and past it.
+  removed += await count(
+    tx,
+    `DELETE FROM empirebot.staff_suspension s USING empirebot.guild g
+      WHERE g.id = s.guild_id
+        AND (s.lifted_at <= $1::timestamptz - interval '1 day'
+             OR (s.user_id = g.owner_id AND s.announced_at IS NOT NULL
+                 AND s.suspended_at <= $1::timestamptz - interval '1 day'))`,
     [now],
   );
   // A request still waiting for its job is never dropped: it is a deletion that has not happened.

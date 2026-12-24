@@ -48,6 +48,8 @@ export interface AuthorizationFacts {
   /** Allow bits of the role in the overwrites of the channels the bot can see. */
   readonly roleOverwriteAllows: readonly string[];
   readonly verifiedAt: Date | null;
+  /** A suspension of the actor in this server stands (docs/contracts/moderation.md). */
+  readonly suspended: boolean;
 }
 
 /** A refused use of a sensitive capability. `repeats` is set on the row that counts those that followed the first. */

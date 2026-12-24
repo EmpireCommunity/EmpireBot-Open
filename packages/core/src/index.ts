@@ -61,3 +61,5 @@ export {
   shutdownSignal,
 } from './runtime.js';
 export { REDACTED, Secret } from './secret.js';
+export { createSuspensionService } from './services/suspensions.js';
+export type { SuspensionService } from './services/suspensions.js';

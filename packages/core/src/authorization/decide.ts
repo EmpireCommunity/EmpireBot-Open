@@ -120,6 +120,9 @@ export function decide(
   }
   const refused = checkTarget(request, standing);
   if (refused) return refused;
-  if (!sensitive || !actor || !requireTwoFactor) return null;
+  if (!sensitive || !actor) return null;
+  // The owner is never suspended: their row is there for the alert.
+  if (facts.suspended && actor.userId !== guild.ownerId) return 'actor_suspended';
+  if (!requireTwoFactor) return null;
   return recentlyVerified(facts.verifiedAt, now) ? null : 'two_factor_required';
 }

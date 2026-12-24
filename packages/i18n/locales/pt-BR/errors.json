@@ -27,5 +27,8 @@
   "rule_not_allowed": "Esse comando não aceita regras.",
   "unknown_module": "Não existe módulo com esse nome que possa ser ligado ou desligado.",
   "not_blocked": "Essa pessoa não está bloqueada.",
-  "alerts_too_often": "O canal de alertas mudou vezes demais agora há pouco. Tente de novo mais tarde."
+  "alerts_too_often": "O canal de alertas mudou vezes demais agora há pouco. Tente de novo mais tarde.",
+  "actor_suspended": "Você está com as ações sensíveis suspensas neste servidor. Só o dono do servidor pode encerrar a suspensão.",
+  "owner_only": "Só o dono do servidor pode fazer isso.",
+  "not_suspended": "Esse usuário não está suspenso."
 }

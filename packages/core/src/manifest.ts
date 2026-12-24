@@ -73,6 +73,11 @@ export const coreManifest = {
       ],
     },
     { ...staffCommand('core.unblock', 'core.members.block'), options: [member] },
+    // Only the server owner: the service checks it.
+    {
+      ...staffCommand('core.unsuspend', 'core.permissions.manage'),
+      options: [{ name: 'user', type: 'user', required: true }],
+    },
   ],
   components: [
     { action: 'data-confirm', type: 'button', public: true, command: 'core.data.delete', defer: 'update' },
