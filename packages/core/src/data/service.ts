@@ -52,8 +52,11 @@ export interface DataService {
   runErase(requestId: string): Promise<void>;
   /** Queues again every confirmed request that has not run. */
   resumeErases(): Promise<void>;
-  /** The daily job. Every part runs whatever the others do; throws at the end when one failed. */
-  purge(): Promise<void>;
+  /**
+   * The daily job. Every part runs whatever the others do; throws at the end when one failed. `signal` stops it
+   * between two batches, and it then throws.
+   */
+  purge(signal?: AbortSignal): Promise<void>;
   tombstones(): Promise<Tombstone[]>;
   /** Runs the erase of each entry the database does not hold, on a restored database. */
   applyTombstones(tombstones: readonly Tombstone[]): Promise<void>;
@@ -134,13 +137,23 @@ async function exportPerson(runner: Runner, person: Person, maxFileBytes: number
   }
 }
 
-async function purgeModules(runner: Runner, at: Date, failed: (part: string, error: unknown) => void) {
-  const { pool } = runner.options;
+// A hook removes what one transaction can, and is run again, each run committed, until one removes none: a backlog
+// keeps its progress whatever stops it.
+async function purgeInBatches(runner: Runner, data: ModuleData, at: Date, signal?: AbortSignal): Promise<void> {
+  let deleted: number;
+  do {
+    signal?.throwIfAborted();
+    ({ deleted } = await transaction(runner.options.pool, (tx) => data.purge(runner.context, at, tx)));
+  } while (deleted > 0);
+}
+
+async function purgeModules(runner: Runner, at: Date, failed: (part: string, error: unknown) => void, signal?: AbortSignal) {
   let complete = true;
   for (const { moduleId, data } of runner.modules) {
     try {
-      await transaction(pool, (tx) => data.purge(runner.context, at, tx));
+      await purgeInBatches(runner, data, at, signal);
     } catch (error) {
+      signal?.throwIfAborted();
       complete = false;
       failed(moduleId, error);
     }
@@ -148,12 +161,9 @@ async function purgeModules(runner: Runner, at: Date, failed: (part: string, err
   // The core removes the members the others find their rows by: not before every module has run.
   if (!complete) return;
   try {
-    // The core takes a batch of members at a time, each committed, until one finds none: a backlog keeps its progress.
-    let deleted: number;
-    do {
-      ({ deleted } = await transaction(pool, (tx) => runner.core.data.purge(runner.context, at, tx)));
-    } while (deleted > 0);
+    await purgeInBatches(runner, runner.core.data, at, signal);
   } catch (error) {
+    signal?.throwIfAborted();
     failed('core', error);
   }
 }
@@ -167,7 +177,7 @@ async function purgeServer(runner: Runner, guildId: string, at: Date): Promise<b
   });
 }
 
-async function purgeAll(runner: Runner): Promise<void> {
+async function purgeAll(runner: Runner, signal?: AbortSignal): Promise<void> {
   const { pool, logger, tombstoneDays } = runner.options;
   // The database's clock dates what is purged here, so it decides what is old, unless a test injects one.
   const at = runner.options.now ? runner.options.now() : await databaseNow(pool);
@@ -176,13 +186,14 @@ async function purgeAll(runner: Runner): Promise<void> {
     failure ??= error;
     logger.error('data.purge_failed', { part, ...(guildId && { guildId }), ...errorSummary(error) });
   };
-  await purgeModules(runner, at, failed);
+  await purgeModules(runner, at, failed, signal);
   try {
     await transaction(pool, (tx) => purgeByAge(tx, at, tombstoneDays));
   } catch (error) {
     failed('retention', error);
   }
   for (const guildId of await loadDueServers(pool, at)) {
+    signal?.throwIfAborted();
     try {
       if (await purgeServer(runner, guildId, at)) logger.info('data.server_purged', { guildId });
     } catch (error) {
@@ -228,10 +239,10 @@ export function createDataService(options: DataServiceOptions): DataService {
       logger.info('data.erased', { requestId });
     },
     resumeErases,
-    async purge() {
+    async purge(signal) {
       // First, so that a failing purge never leaves a confirmed deletion waiting.
       await resumeErases();
-      await purgeAll(runner);
+      await purgeAll(runner, signal);
     },
     tombstones: () => loadTombstones(pool),
     async applyTombstones(tombstones) {

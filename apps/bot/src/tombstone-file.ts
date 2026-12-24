@@ -66,13 +66,15 @@ async function replace(file: string, content: string): Promise<void> {
 
 /** `now` is the database clock: it wrote the times, and it alone says what is past its retention or in the future. */
 export async function runTombstones(
-  data: Pick<DataService, 'tombstones' | 'applyTombstones'>,
+  data: Pick<DataService, 'tombstones' | 'applyTombstones' | 'purge'>,
   { command, file }: TombstoneArguments,
   { retentionDays, now }: { readonly retentionDays: number; readonly now: () => Promise<Date> },
 ): Promise<number> {
   if (command === 'apply') {
     const tombstones = parseTombstones(await readFile(file, 'utf8'), await now());
     await data.applyTombstones(tombstones);
+    // A restored server image holds what was past its retention: it goes before the bot starts.
+    await data.purge();
     return tombstones.length;
   }
   const current = await data.tombstones();

@@ -44,6 +44,7 @@ const entry = {
 const service = (entries = [entry]) => ({
   tombstones: vi.fn(async () => entries),
   applyTombstones: vi.fn(async () => undefined),
+  purge: vi.fn(async () => undefined),
 });
 // Kept 45 days from a time of its own, so that no test depends on when it runs.
 const options = { retentionDays: 45, now: async () => new Date('2026-01-10T00:00:00Z') };
@@ -60,6 +61,7 @@ describe('the tombstone file', () => {
 
     expect(statSync(file).mode & 0o777).toBe(0o600);
     expect(data.applyTombstones).toHaveBeenCalledWith([entry]);
+    expect(data.purge).toHaveBeenCalledOnce();
   });
 
   it.each([
