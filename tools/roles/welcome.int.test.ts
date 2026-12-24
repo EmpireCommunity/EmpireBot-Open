@@ -309,12 +309,13 @@ describe('welcome and farewell', () => {
 
   it('greets nobody who was already there when their screening is only now learned', async () => {
     await setUp();
-    await bot.send('GUILD_MEMBER_ADD', member(ANA));
+    const members = [...present(), member(ANA)];
+    await bot.send('GUILD_MEMBER_ADD', members.at(-1));
     posts.length = 0;
     await query('UPDATE empirebot.member SET pending = NULL');
 
-    // As after a restart: the list is read once per connection.
-    await start().sync([...present(), member(ANA), member(BIA)]);
+    // As after a restart: the list is read once per connection, with the join dates Discord keeps.
+    await start().sync([...members, member(BIA)]);
 
     expect(posts.map(({ users }) => users)).toEqual([[BIA]]);
   });
