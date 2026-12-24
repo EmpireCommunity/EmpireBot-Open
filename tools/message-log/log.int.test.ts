@@ -9,13 +9,14 @@ import { afterAll, beforeAll, beforeEach, describe, expect, it, vi } from 'vites
 
 import { installedManifests } from '../../apps/bot/src/modules.js';
 import { runTombstones } from '../../apps/bot/src/tombstone-file.js';
-import type { DataClient, ModuleManifest, RecordedEvent } from '../../packages/contracts/src/index.js';
+import type { DataClient, ExportSection, ModuleManifest, RecordedEvent } from '../../packages/contracts/src/index.js';
 import { ConfigError } from '../../packages/core/src/config/error.js';
 import { createDataService, type DataServiceOptions } from '../../packages/core/src/data/service.js';
 import { checkTombstonePeriod } from '../../packages/core/src/data/tombstones.js';
 import { coreManifest } from '../../packages/core/src/manifest.js';
 import { Secret } from '../../packages/core/src/secret.js';
 import {
+  collect,
   createTestDatabase,
   runMigrate,
   silentLogger,
@@ -393,7 +394,7 @@ describe('the purge', () => {
   });
 
   it('reads a page of an export in the order of an index, without sorting', async () => {
-    const [plan] = await plansOf((db) => exportMessageLog(db, { guildId: HERE, userId: MEMBER }));
+    const [plan] = await plansOf((db) => exportMessageLog(db, { guildId: HERE, userId: MEMBER }).next());
     if (!plan) throw new Error('no statement');
 
     const nodes = nodesOf(plan);
@@ -501,11 +502,50 @@ describe('the data of a member and of a server', () => {
     const outcome = await service().export({ guildId: HERE, userId: MEMBER }, 8 * 1024 * 1024);
 
     if (!outcome.ok) throw new Error('refused');
-    const content = outcome.files.map((file) => file.content).join('');
+    const content = (await collect(outcome.files)).map((file) => file.content).join('');
     expect(content.match(/"messageId"/g)).toHaveLength(601);
     expect(content).toContain('"earlierTexts":[{"content":"mine"');
     expect(content).toContain('banActionYouSaved');
     expect(content).not.toContain('not mine');
+  });
+
+  it('reads a page of the log only when the files before it are taken', async () => {
+    await query(
+      `INSERT INTO empirebot.message_log_message
+         (guild_id, message_id, channel_id, author_id, content, attachments, stickers, forwarded, posted_at)
+       SELECT $1, n, $2, $3, repeat('x', 500), 0, 0, false, now() FROM generate_series(1, 1000) n`,
+      [HERE, CHANNEL, MEMBER],
+    );
+    let pages = 0;
+    const counted = manifests.map((manifest) =>
+      manifest.id === 'message-log'
+        ? {
+            ...manifest,
+            data: {
+              ...messageLogData,
+              async *export(...args: Parameters<typeof messageLogData.export>) {
+                for await (const page of messageLogData.export(...args) as AsyncIterable<ExportSection>) {
+                  pages += 1;
+                  yield page;
+                }
+              },
+            },
+          }
+        : manifest,
+    );
+
+    const outcome = await service({ manifests: counted }).export({ guildId: HERE, userId: MEMBER }, 16 * 1024);
+    if (!outcome.ok) throw new Error('refused');
+    const files: string[] = [];
+    let atFirst = -1;
+    for await (const { content } of outcome.files) {
+      if (files.length === 0) atFirst = pages;
+      files.push(content);
+    }
+
+    expect(atFirst).toBeLessThanOrEqual(1);
+    expect(pages).toBe(10);
+    expect(files.join('').match(/"messageId"/g)).toHaveLength(1000);
   });
 
   it('forgets who saved the ban action on erase', async () => {

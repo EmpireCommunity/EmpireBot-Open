@@ -37,6 +37,9 @@ All notable changes to this project are documented here. The format follows
   that `apply` would refuse, and both commands tell the age of an entry by the database clock, not the host's.
 - **The audit row of a refused permission change** names the roles and channels of every refused entry, not only those
   of the first.
+- **A member's export is made and sent one file at a time**, named `my-data-<n>.json`; a file no longer says how many
+  there are (`parts`). A module's `export` may yield its sections in parts, and `DataService.export` answers files that
+  are made as they are read.
 - **`tombstones apply` also removes what is past its age**, so that a restored database holds nothing past its retention
   before the bot starts. Departed members and servers wait for the daily purge. A module may declare `expire`, the part
   of its purge that goes by age alone.

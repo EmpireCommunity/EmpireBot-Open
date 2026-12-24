@@ -15,7 +15,8 @@ import { transaction } from './transaction.js';
 export const MAX_VERSIONS = 10;
 /** Messages a purge removes in one transaction. */
 export const PURGE_MESSAGES = 1000;
-const EXPORT_PAGE = 500;
+// Small: a row may hold eleven texts of 4,000 characters.
+const EXPORT_PAGE = 100;
 
 // The switch of a server where the log records, and its settings: `privacyPolicyUrl`, `ignoredChannelIds` and
 // `noticeChannelId`, at version 1. A shape this does not know records nothing.
@@ -200,10 +201,9 @@ export const purgeMessageLog = (tx: DataClient, now: Date): Promise<number> =>
 export const expireMessageLog = (tx: DataClient, now: Date): Promise<number> =>
   removeFound(tx, now, [PAST_RETENTION]);
 
-/** The member's own messages, in pages so that no one read passes the statement timeout. */
-export async function exportMessageLog(db: DataClient, person: Person): Promise<ExportSection[]> {
+/** The member's own messages, a page at a time: the next is read once this one is taken. */
+export async function* exportMessageLog(db: DataClient, person: Person): AsyncGenerator<ExportSection> {
   const own = personFilter(person, { column: 'author_id' });
-  const records: Record<string, unknown>[] = [];
   for (let after = '0'; ; ) {
     const { rows } = await db.query<Record<string, unknown> & { messageId: string }>(
       `SELECT message_id::text AS "messageId", channel_id::text AS "channelId", posted_at AS "postedAt",
@@ -217,12 +217,12 @@ export async function exportMessageLog(db: DataClient, person: Person): Promise<
         WHERE ${own.where} AND message_id > $3::bigint ORDER BY message_id LIMIT ${EXPORT_PAGE}`,
       [...own.values, after],
     );
-    records.push(...rows);
     const last = rows.at(-1);
-    if (!last || rows.length < EXPORT_PAGE) break;
+    if (!last) return;
+    yield { name: 'messages', records: rows };
+    if (rows.length < EXPORT_PAGE) return;
     after = last.messageId;
   }
-  return records.length > 0 ? [{ name: 'messages', records }] : [];
 }
 
 /** Every message of the member in the server, with its versions. */

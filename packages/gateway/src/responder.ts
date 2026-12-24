@@ -81,14 +81,18 @@ export function createResponder(
       if (fixed && !sent && isPublic !== (deferred === 'public')) {
         throw new Error('the reply does not match the visibility the declaration deferred with');
       }
-      const [first, ...rest] = spec.files ?? [];
-      if (isPublic && first) throw new Error('a file goes only in a reply that one person reads');
       const { content, components } = renderer.message(spec, voice(isPublic));
-      await send(content, components, isPublic, first);
-      // One file in each message, so that no request grows past what Discord takes.
-      for (const file of rest) {
-        await interaction.followUp({ allowedMentions: NO_MENTIONS, ...attached(file), ...messageFlags(false) });
+      let first = true;
+      // One file in each message, so that no request grows past what Discord takes, and the next one is made only when
+      // the one before is sent. shortcut: the interaction takes them for 15 minutes; an export of more files than that
+      // allows would need another way to reach the member.
+      for await (const file of spec.files ?? []) {
+        if (isPublic) throw new Error('a file goes only in a reply that one person reads');
+        if (first) await send(content, components, isPublic, file);
+        else await interaction.followUp({ allowedMentions: NO_MENTIONS, ...attached(file), ...messageFlags(false) });
+        first = false;
       }
+      if (first) await send(content, components, isPublic);
     },
 
     async update(spec) {

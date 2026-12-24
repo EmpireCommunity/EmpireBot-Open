@@ -13,6 +13,7 @@ import { createDataService, type DataServiceOptions } from '../../packages/core/
 import { coreManifest } from '../../packages/core/src/manifest.js';
 import { Secret } from '../../packages/core/src/secret.js';
 import {
+  collect,
   createTestDatabase,
   runMigrate,
   silentLogger,
@@ -401,7 +402,10 @@ describe('an export', () => {
   });
 
   it('does not count when a module fails to give its part', async () => {
-    await expect(service({ manifests: broken('export') }).export(PERSON, MAX_BYTES)).rejects.toThrow('broken hook');
+    const failing = await service({ manifests: broken('export') }).export(PERSON, MAX_BYTES);
+    if (!failing.ok) throw new Error('refused');
+    // The hook is asked as the files are: the failure comes with them, and the request no longer counts.
+    await expect(collect(failing.files)).rejects.toThrow('broken hook');
 
     expect((await service().export(PERSON, MAX_BYTES)).ok).toBe(true);
   });

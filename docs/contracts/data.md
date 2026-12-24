@@ -84,7 +84,7 @@ Rules: [messages.md](messages.md#message-log). `bot` alone has rights on the two
 ```ts
 data: {
   fields: [{ table, column, purpose, retention, onErase: 'delete' | 'anonymize' | 'keep', keepReason?, keepFor? }],
-  export(ctx, { guildId, userId }): ExportSection[],
+  export(ctx, { guildId, userId }): ExportSection[] | AsyncIterable<ExportSection>,
   erase(ctx, { guildId, userId }, at, tx): EraseReport,
   purge(ctx, now, tx): PurgeReport,
   expire?(ctx, now, tx): PurgeReport,
@@ -96,6 +96,9 @@ All hooks are **idempotent**, take the clock as an argument (`erase` the time th
 its tombstone is applied again) and run for every installed module, enabled or not. Erase
 hooks build their filter with **one shared helper** that never builds one without `user_id`, nor without `guild_id` for a
 table that has it.
+
+An `export` that may hold much yields it a part at a time, sections of one name being joined. The files are made and
+sent one by one, `my-data-<n>.json`, each before more is read, so that one file at a time is in memory.
 
 `purge` and `expire` are run again, each run in a transaction of its own, **until one reports `deleted: 0`**: a run does
 a bounded part of the work, and `deleted` counts only rows it removed. Work that only anonymizes gets no second run.

@@ -25,7 +25,7 @@ import {
 
 import { errorSummary, type Logger } from '../logger.js';
 import type { Secret } from '../secret.js';
-import { type ExportFile, exportFiles } from './export-files.js';
+import { type ExportFile, exportFiles, type ModuleExport } from './export-files.js';
 import { instantOf } from './tombstones.js';
 
 /**
@@ -34,11 +34,14 @@ import { instantOf } from './tombstones.js';
  */
 
 export type ExportOutcome =
-  | { readonly ok: true; readonly requestId: string; readonly files: readonly ExportFile[] }
+  | { readonly ok: true; readonly requestId: string; readonly files: AsyncIterable<ExportFile> }
   | { readonly ok: false; readonly retryAfterSeconds: number };
 
 export interface DataService {
-  /** Once per hour and member. The caller says afterwards whether the files reached them. */
+  /**
+   * Once per hour and member. The files are made as they are asked for; the caller says afterwards whether they reached
+   * the member.
+   */
   export(person: Person, maxFileBytes: number): Promise<ExportOutcome>;
   exportDelivered(requestId: string, delivered: boolean): Promise<void>;
   /** Records the request and answers its id; nothing is deleted before it is confirmed. */
@@ -122,24 +125,41 @@ async function erasePerson(
   });
 }
 
-async function exportPerson(runner: Runner, person: Person, maxFileBytes: number): Promise<ExportOutcome> {
+// Each module is asked when the files get to it.
+async function* exportedModules(runner: Runner, person: Person): AsyncGenerator<ModuleExport> {
+  for (const { moduleId, data } of [runner.core, ...runner.modules]) {
+    const found = data.export(runner.context, person);
+    yield { moduleId, sections: Symbol.asyncIterator in found ? found : await found };
+  }
+}
+
+async function* exportedFiles(
+  runner: Runner,
+  person: Person,
+  requestId: string,
+  maxFileBytes: number,
+): AsyncGenerator<ExportFile> {
   const { pool, logger } = runner.options;
-  const requestId = randomBytes(16).toString('base64url');
-  const wait = await openExportRequest(pool, person, requestId);
-  if (wait !== null) return { ok: false, retryAfterSeconds: wait };
+  let files = 0;
+  let bytes = 0;
   try {
-    const exported = [];
-    for (const { moduleId, data } of [runner.core, ...runner.modules]) {
-      exported.push({ moduleId, sections: await data.export(runner.context, person) });
+    for await (const file of exportFiles(person, exportedModules(runner, person), runner.now(), maxFileBytes)) {
+      files += 1;
+      bytes += Buffer.byteLength(file.content);
+      yield file;
     }
-    const files = exportFiles(person, exported, runner.now(), maxFileBytes);
-    const bytes = files.reduce((total, { content }) => total + Buffer.byteLength(content), 0);
-    logger.info('data.exported', { requestId, files: files.length, bytes });
-    return { ok: true, requestId, files };
   } catch (error) {
     await closeExportRequest(pool, requestId, false);
     throw error;
   }
+  logger.info('data.exported', { requestId, files, bytes });
+}
+
+async function exportPerson(runner: Runner, person: Person, maxFileBytes: number): Promise<ExportOutcome> {
+  const requestId = randomBytes(16).toString('base64url');
+  const wait = await openExportRequest(runner.options.pool, person, requestId);
+  if (wait !== null) return { ok: false, retryAfterSeconds: wait };
+  return { ok: true, requestId, files: exportedFiles(runner, person, requestId, maxFileBytes) };
 }
 
 type Hook = ModuleData['purge'];

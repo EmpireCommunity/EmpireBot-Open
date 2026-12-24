@@ -53,7 +53,11 @@ export interface DataField {
 /** Every hook is idempotent, and takes its time from the caller: a later run does not move a date it set. */
 export interface ModuleData {
   readonly fields: readonly DataField[];
-  export(context: DataContext, person: Person): Promise<readonly ExportSection[]>;
+  /**
+   * A hook that may hold much gives it a part at a time: the next is asked for once the one before is in a file, and
+   * sections of one name are joined.
+   */
+  export(context: DataContext, person: Person): Promise<readonly ExportSection[]> | AsyncIterable<ExportSection>;
   /** `at` is when the deletion was asked for, also when its tombstone is applied again. */
   erase(context: DataContext, person: Person, at: Date, tx: DataClient): Promise<DataReport>;
   /**
