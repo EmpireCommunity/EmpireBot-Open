@@ -175,7 +175,8 @@
     "punished_mute": "{{rule}}: ID {{member}} was timed out, case #{{number}}.",
     "over_limit": "{{rule}}: the limit of automatic punishments is reached, so ID {{member}} was not punished.",
     "bans_stopped": "{{rule}}: automatic bans reached their limit and are stopped. Members are timed out instead.",
-    "more_actions": "And {{count}} more automatic actions."
+    "more_actions": "And {{count}} more automatic actions.",
+    "unconfirmed": "{{rule}}: Discord did not confirm the punishment of ID {{member}}, case #{{number}}."
   },
   "errors": {
     "banned_outside": "That user is already banned outside the bot's cases, so a temporary ban would give that ban an end. Nothing was done.",

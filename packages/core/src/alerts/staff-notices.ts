@@ -68,9 +68,12 @@ function lineOf(notice: StaffNotice): AlertLine {
   return { key: `moderation.alerts.${problem}`, params: { number, member: memberId, ...rule } };
 }
 
-// What rules did has its own lines of a window: it never crowds out a ban that was not lifted.
-const windowOf = (guildId: string, notices: readonly StaffNotice[]) =>
-  `${guildId}:${notices.some((notice) => 'rule' in notice) ? 'rules' : 'bans'}`;
+// What rules did has its own lines of a window, so that it never crowds out a ban that was not lifted, and the stop of
+// automatic bans its own again: it is told once, and never only counted.
+function windowOf(guildId: string, notices: readonly StaffNotice[]) {
+  if (notices.some(({ problem }) => problem === 'bans_stopped')) return `${guildId}:stopped`;
+  return `${guildId}:${notices.some((notice) => 'rule' in notice) ? 'rules' : 'bans'}`;
+}
 
 export function createStaffNotices(options: StaffNoticeOptions): ModerationStaffPort {
   const { pool, logger, windowMinutes, now = Date.now, send } = options;
@@ -110,6 +113,8 @@ export function createStaffNotices(options: StaffNoticeOptions): ModerationStaff
       if (window.failed) return false;
       const shown = notices.slice(0, Math.max(0, LINES - window.lines));
       const rest = notices.length - shown.length;
+      // Taken before the post: notices told at once never pass the cap together.
+      window.lines += shown.length;
       const counted = key.endsWith(':rules') ? 'more_actions' : 'more';
       const more = rest > 0 ? [{ key: `moderation.alerts.${counted}`, params: { count: rest } }] : [];
       try {
@@ -121,7 +126,6 @@ export function createStaffNotices(options: StaffNoticeOptions): ModerationStaff
         }
         // Counted as told: a retry every run would never get through.
         if (posted === 'refused') logger.warn('alerts.refused', { guildId, count: notices.length });
-        window.lines += shown.length;
         return true;
       } catch (error) {
         logger.warn('alerts.failed', { guildId, ...errorSummary(error) });

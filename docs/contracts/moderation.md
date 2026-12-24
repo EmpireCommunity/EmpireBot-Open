@@ -113,8 +113,9 @@ with these differences:
 | Idempotency | the interaction id is `automod:<message id>`: an event delivered again answers with the same case. An open mute or ban of the member refuses a second one |
 | Undo | `/moderation unmute` and `unban`, as for any case. A message posted before the member's last undo starts no new punishment, also when staff undid it in Discord itself |
 | Member | the same direct message as a staff punishment |
-| Staff | told on the route of the change alerts, ids and codes only: each automatic punishment, the first refusal over a limit in a window, and that bans stopped, this one to the owner by direct message too |
+| Staff | told on the route of the change alerts, ids and codes only: each automatic punishment, or that Discord did not confirm it; the first refusal over a limit in a window; and that bans stopped, this one to the owner by direct message too and never only counted |
 
+A member already timed out in Discord with no case is left alone: the rule's mute would replace that timeout.
 The service refuses the owner, the bot and whoever is above the bot. Who else a rule spares (staff, exempt roles and
 channels) is the rule's to decide before it asks ([automod](messages.md#threads-exempt-roles-and-channels)).
 

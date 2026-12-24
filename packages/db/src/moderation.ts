@@ -132,8 +132,10 @@ async function refuseRule(client: Client, wanted: Reservation, postedAt: Date): 
      SELECT EXISTS (SELECT 1 FROM empirebot.guild_module
                      WHERE guild_id = $1 AND module_id = 'moderation' AND enabled) AS on,
             EXISTS (SELECT 1 FROM empirebot.moderation_case
-                     WHERE guild_id = $1 AND target_id = $2 AND closed_at >= $4::timestamptz
-                       AND closed_as IN ('lifted', 'lifted_by_hand', 'not_found')) AS lifted,
+                     WHERE guild_id = $1 AND target_id = $2
+                       AND ((closed_at >= $4::timestamptz AND closed_as IN ('lifted', 'lifted_by_hand', 'not_found'))
+                            -- Staff asked to lift it, and nobody can say yet whether that happened.
+                            OR (closed_at IS NULL AND undo_by IS NOT NULL))) AS lifted,
             EXISTS (SELECT 1 FROM state WHERE bans_stopped_at IS NOT NULL) AS stopped,
             (SELECT count(*)::int FROM empirebot.moderation_case
               WHERE guild_id = $1 AND kind = $3 AND rule IS NOT NULL
@@ -150,6 +152,15 @@ async function refuseRule(client: Client, wanted: Reservation, postedAt: Date): 
     return { status: 'bans_stopped', now: !found.stopped };
   }
   return found.made >= punishments ? { status: 'limit' } : { made: found.made };
+}
+
+/** Whether no rule bans in this server any more. */
+export async function areRuleBansStopped(pool: Queryable, guildId: string): Promise<boolean> {
+  const { rowCount } = await pool.query(
+    'SELECT 1 FROM empirebot.automod_state WHERE guild_id = $1 AND bans_stopped_at IS NOT NULL',
+    [guildId],
+  );
+  return rowCount === 1;
 }
 
 async function stopBans(client: Client, guildId: string, at: Date): Promise<void> {

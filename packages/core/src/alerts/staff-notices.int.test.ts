@@ -180,6 +180,18 @@ describe('what staff are told about rules', () => {
     expect(tried).toEqual([CHANNEL, CHANNEL, 'owner']);
   });
 
+  it('never counts out that bans stopped, however many lines rules used', async () => {
+    await channel();
+    const { staffNotices } = service();
+    for (let index = 0; index < 25; index += 1) await staffNotices.tell(GUILD, punished);
+    tried.length = 0;
+
+    await staffNotices.tell(GUILD, [{ problem: 'bans_stopped', rule: 'lab.bait' }]);
+
+    expect(sent.at(-1)?.lines).toEqual([{ key: 'moderation.alerts.bans_stopped', params: { rule: 'lab.bait' } }]);
+    expect(tried).toEqual([CHANNEL, 'owner']);
+  });
+
   it('keeps the lines of rules apart from those of bans that were not lifted', async () => {
     await channel();
     const { staffNotices } = service();

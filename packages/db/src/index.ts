@@ -119,6 +119,7 @@ export {
 export type { PendingSuspension } from './suspensions.js';
 export { eraseFromCases, eraseServerCases, exportCases, purgeCases } from './moderation-data.js';
 export {
+  areRuleBansStopped,
   clearUndo,
   closeCase,
   findCase,

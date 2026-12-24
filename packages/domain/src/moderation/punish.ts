@@ -85,14 +85,15 @@ export async function standing(context: Context, { guildId, targetId, kind }: Wa
 export async function askDiscord(context: Context, { guildId, targetId, kind, durationSeconds }: Wanted) {
   const person = { guildId, userId: targetId };
   try {
-    const present = (await context.port.member(person)) !== null;
+    const member = await context.port.member(person);
+    const present = member !== null;
     if (!present && kind !== 'ban') return refuse({ error: 'not_in_server' });
     if (kind !== 'warn' && !(await context.port.mayAct(person, kind))) return refuse({ error: 'bot_cannot' });
     // Whatever open case there was has been dealt with: a ban that is there now is one no case accounts for.
     if (kind === 'ban' && durationSeconds !== undefined && (await context.port.ban(person))) {
       return refuse({ error: 'banned_outside' });
     }
-    return { ok: true, present } as const;
+    return { ok: true, present, timeoutUntil: member?.timeoutUntil ?? null } as const;
   } catch {
     return refuse({ error: 'discord_unavailable' });
   }

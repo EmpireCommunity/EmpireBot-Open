@@ -1,6 +1,6 @@
 // The moderation service against a real PostgreSQL with the rights of bot, the real authorize and a fake Discord: the
 // order of the steps, the limits, pending and repeated requests, undo, recovery and reconciliation.
-import { afterAll, afterEach, beforeAll, beforeEach, describe, expect, it } from 'vitest';
+import { afterAll, afterEach, beforeAll, beforeEach, describe, expect, it, vi } from 'vitest';
 
 import type {
   CallResult,
@@ -1188,6 +1188,17 @@ describe('a punishment by a rule', () => {
     expect([calls.filter((call) => call !== 'message'), await cases()]).toEqual([[], []]);
   });
 
+  it('leaves a timeout that somebody gave in Discord itself, which a mute of its own would replace', async () => {
+    members.set(MEMBER, new Date(now + 28 * 86_400_000));
+
+    expect(await rules().punishByRule(found())).toEqual({ ok: false, error: 'already_muted' });
+    expect([calls, await cases()]).toEqual([[], []]);
+
+    // One that ended is in nobody's way.
+    members.set(MEMBER, new Date(now - 1000));
+    expect(await rules().punishByRule(found())).toMatchObject({ ok: true });
+  });
+
   it('punishes once for a message delivered again, or found by two rules at once', async () => {
     const punishments = rules();
     const one = found();
@@ -1238,6 +1249,60 @@ describe('a punishment by a rule', () => {
     now += 1000;
     expect(await rules().punishByRule(found('ban', MANY[3]))).toMatchObject({ ok: true });
     expect(bans.has(MANY[3] as string)).toBe(true);
+  });
+
+  it('still mutes when bans are stopped and the bot may no longer ban', async () => {
+    await rules().punishByRule(found('ban', MANY[0]));
+    await rules().punishByRule(found('ban', MANY[1]));
+    const noBans = rules({ port: { ...port, mayAct: async (_, action) => action !== 'ban' } });
+
+    expect(await noBans.punishByRule(found('ban', MANY[2]))).toMatchObject({ ok: true });
+    expect((await cases('kind')).at(-1)).toEqual({ kind: 'mute' });
+  });
+
+  it('tells again that bans stopped when staff did not hear it', async () => {
+    let heard = false;
+    const punishments = rules({
+      staff: { tell: async (_, notices) => (told.push(...notices), notices[0]?.problem !== 'bans_stopped' || heard) },
+    });
+    const stops = () => told.filter(({ problem }) => problem === 'bans_stopped').length;
+    await punishments.punishByRule(found('ban', MANY[0]));
+    await punishments.punishByRule(found('ban', MANY[1]));
+    await vi.waitFor(() => expect(stops()).toBe(1));
+
+    heard = true;
+    await punishments.punishByRule(found('ban', MANY[2]));
+    await vi.waitFor(() => expect(stops()).toBe(2));
+    await punishments.punishByRule(found('ban', MANY[3]));
+
+    expect(stops()).toBe(2);
+  });
+
+  it('does not ban for a queued message once staff lifted the mute, by hand or with the answer still out', async () => {
+    const punishments = rules({ limit: { punishments: 10, windowMinutes: 10, rules: 10 } });
+    await punishments.punishByRule(found('mute', MANY[0]));
+    await punishments.punishByRule(found('mute', MANY[1]));
+    const queued = [found('ban', MANY[0]), found('ban', MANY[1])];
+    now += 1000;
+    members.set(MANY[0] as string, null);
+    await query('UPDATE empirebot.moderation_case SET undo_by = $1, undo_reason = $2 WHERE target_id = $3', [
+      MOD,
+      REASON,
+      MANY[1],
+    ]);
+
+    for (const one of queued) {
+      expect(await punishments.punishByRule(one)).toEqual({ ok: false, error: 'lifted_since' });
+    }
+    expect(bans.size).toBe(0);
+  });
+
+  it('does not say that somebody was punished when Discord did not confirm it', async () => {
+    say.result = 'unknown';
+
+    await rules().punishByRule(found('ban'));
+
+    expect(told).toEqual([{ problem: 'unconfirmed', rule: 'lab.bait', number: 1, memberId: MEMBER }]);
   });
 
   it('does not punish again for a message from before staff lifted it, here or in Discord', async () => {

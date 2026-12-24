@@ -83,7 +83,8 @@ export type StaffNotice =
       readonly memberId: string | null;
     }
   | {
-      readonly problem: 'punished_ban' | 'punished_mute';
+      /** `unconfirmed`: Discord did not say whether the punishment happened. */
+      readonly problem: 'punished_ban' | 'punished_mute' | 'unconfirmed';
       readonly rule: string;
       readonly number: number;
       readonly memberId: string;

@@ -175,7 +175,8 @@
     "punished_mute": "{{rule}}: o ID {{member}} foi silenciado, caso #{{number}}.",
     "over_limit": "{{rule}}: o limite de punições automáticas foi atingido, então o ID {{member}} não foi punido.",
     "bans_stopped": "{{rule}}: os banimentos automáticos atingiram o limite e foram suspensos. Os membros são silenciados no lugar.",
-    "more_actions": "E mais {{count}} ações automáticas."
+    "more_actions": "E mais {{count}} ações automáticas.",
+    "unconfirmed": "{{rule}}: o Discord não confirmou a punição do ID {{member}}, caso #{{number}}."
   },
   "errors": {
     "banned_outside": "Esse usuário já está banido fora dos casos do bot, e um banimento temporário daria um fim a esse banimento. Nada foi feito.",
