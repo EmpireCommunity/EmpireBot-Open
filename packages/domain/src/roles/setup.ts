@@ -23,6 +23,8 @@ import { loadServerRoles, type Pool, type ServerRoles } from '@empirecommunity/b
 const MODULE = 'roles';
 /** How long a read or a post may take. */
 const CALL_MS = 10_000;
+/** Staff roles named in one alert. */
+const STAFF_ROLES_NAMED = 20;
 const { ViewChannel, SendMessages } = VIEW_AND_SPEAK_PERMISSIONS;
 
 export interface RolesSettings {
@@ -276,13 +278,17 @@ export function createRoleSetup(options: RoleSetupOptions): RoleSetup {
       if (settings.joinRoleIds.length === 0 && settings.verificationRoleId === null) return;
       const found = await serverOf(guildId);
       if (!found) return;
-      for (const roleId of staffBelow(found.server, guildId)) {
-        const key = `${guildId}:${roleId}`;
-        if (told.has(key)) continue;
-        told.add(key);
-        const delivered = await alerts.tell(guildId, { key: 'roles.alerts.staffBelow', params: { role: roleId } });
-        if (!delivered) told.delete(key);
-      }
+      const roleIds = staffBelow(found.server, guildId).filter((roleId) => !told.has(`${guildId}:${roleId}`));
+      if (roleIds.length === 0) return;
+      for (const roleId of roleIds) told.add(`${guildId}:${roleId}`);
+      // One message, however many roles.
+      const more = roleIds.length - STAFF_ROLES_NAMED;
+      const delivered = await alerts.tell(guildId, [
+        { key: 'roles.alerts.staffBelow' },
+        ...roleIds.slice(0, STAFF_ROLES_NAMED).map((role) => ({ key: 'roles.alerts.staffBelowRole', params: { role } })),
+        ...(more > 0 ? [{ key: 'roles.alerts.staffBelowMore', params: { count: more } }] : []),
+      ]);
+      if (!delivered) for (const roleId of roleIds) told.delete(`${guildId}:${roleId}`);
     },
   };
 }

@@ -2,7 +2,7 @@ import type { MemberArrival } from '@empirecommunity/bot-contracts';
 import type { Logger } from '@empirecommunity/bot-core';
 import { afterEach, describe, expect, it, vi } from 'vitest';
 
-import { createJoinQueue, JOIN_QUEUE_PER_SERVER, JOIN_QUEUE_TOTAL } from './joins.js';
+import { createJoinQueue, JOIN_QUEUE_PER_SERVER, JOIN_QUEUE_TOTAL, UNAVAILABLE_RETRY_MS } from './joins.js';
 
 const guild = (end: number) => String(1_300_000_000_000_000_000n + BigInt(end));
 const logger = { debug: () => undefined, info: () => undefined, warn: () => undefined, error: () => undefined, fatal: () => undefined } as Logger;
@@ -34,7 +34,7 @@ describe('the join queue', () => {
       },
       alerts: {
         tell: async (guildId, line) => {
-          told.push([guildId, line.params]);
+          told.push([guildId, [line].flat()[0]?.params]);
           return true;
         },
       },
@@ -97,5 +97,67 @@ describe('a join that fails', () => {
     await stopped.arrived(guild(1), arrivals(1));
 
     expect(join).not.toHaveBeenCalled();
+  });
+});
+
+describe('the join queue', () => {
+  const settings = (raidPause: boolean) => ({
+    isModuleEnabled: async () => true,
+    readSettings: async () => ({ revision: 1, value: { joinRoleIds: [guild(5)], raidPause } }),
+  });
+
+  it('keeps the member while the server cannot be judged, and tries again later', async () => {
+    vi.useFakeTimers();
+    let fresh = false;
+    const given: string[] = [];
+    const queue = createJoinQueue({
+      logger,
+      configuration: settings(false),
+      roles: {
+        join: async ({ userId }) => {
+          if (!fresh) return { ok: false, reasonKey: 'errors.permissions_unavailable' };
+          given.push(userId);
+          return { ok: true };
+        },
+      },
+      alerts: { tell: async () => true },
+    });
+
+    await queue.arrived(guild(1), arrivals(2));
+    await queue.idle();
+    fresh = true;
+    await vi.advanceTimersByTimeAsync(UNAVAILABLE_RETRY_MS - 1);
+    expect(given).toEqual([]);
+    await vi.advanceTimersByTimeAsync(1);
+    await queue.idle();
+
+    expect(given).toEqual([guild(1000), guild(1001)]);
+    await queue.stop();
+  });
+
+  it('counts a member once towards the raid pause, however often they return', async () => {
+    const told: unknown[] = [];
+    const queue = createJoinQueue({
+      logger,
+      configuration: settings(true),
+      roles: { join: async () => ({ ok: true }) },
+      alerts: {
+        tell: async (_, line) => {
+          told.push(line);
+          return true;
+        },
+      },
+    });
+    const again = {
+      userId: guild(1000),
+      joinedAt: new Date().toISOString(),
+      kind: 'joined',
+      pending: false,
+    } as const;
+
+    for (let at = 0; at < 60; at += 1) await queue.arrived(guild(1), [again]);
+
+    expect(told).toEqual([]);
+    await queue.stop();
   });
 });

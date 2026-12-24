@@ -10,6 +10,8 @@ import type {
   MessageSpec,
   ReplySpec,
 } from '../../packages/contracts/src/index.js';
+import { type AlertLine } from '../../packages/core/src/alerts/classify.js';
+import { createAlertService } from '../../packages/core/src/alerts/service.js';
 import { createAuthorizer } from '../../packages/core/src/authorization/authorizer.js';
 import { coreManifest } from '../../packages/core/src/manifest.js';
 import { createConfigurationService } from '../../packages/core/src/services/configuration.js';
@@ -21,7 +23,7 @@ import {
   type TestDatabase,
 } from '../../packages/core/src/testkit/database.testkit.js';
 import { loadMemberPending } from '../../packages/db/src/joining.js';
-import { eraseMemberOfServer } from '../../packages/db/src/member-data.js';
+import { eraseMemberOfServer, exportCoreData } from '../../packages/db/src/member-data.js';
 import { createMirrorStore } from '../../packages/db/src/mirror.js';
 import { createJoinQueue, type JoinQueue } from '../../packages/domain/src/roles/joins.js';
 import { createRoleService, type RoleService } from '../../packages/domain/src/roles/service.js';
@@ -60,6 +62,8 @@ let authorizer: ReturnType<typeof createAuthorizer>;
 let configuration: ReturnType<typeof createConfigurationService>;
 let channels: readonly ChannelOverwrites[];
 let added: [string, string][];
+let answer: 'done' | 'refused';
+let timeoutReads: number;
 let told: { key: string; params?: unknown }[];
 let timedOut: string | null;
 let posted: number;
@@ -88,8 +92,8 @@ interface Bot {
 function start(): Bot {
   const pool = database.pool('empirebot_bot');
   const alerts = {
-    tell: async (_: string, line: { key: string; params?: unknown }) => {
-      told.push(line);
+    tell: async (_: string, lines: AlertLine | readonly AlertLine[]) => {
+      told.push(...[lines].flat());
       return true;
     },
   };
@@ -102,10 +106,13 @@ function start(): Bot {
     pending: (person) => loadMemberPending(pool, person),
     botMayGive: (guildId) => botManagesRoles(pool, guildId, BOT),
     port: {
-      timedOutUntil: async () => timedOut,
+      timedOutUntil: async () => {
+        timeoutReads += 1;
+        return timedOut;
+      },
       addRole: async ({ userId }, roleId) => {
         added.push([userId, roleId]);
-        return 'done';
+        return answer;
       },
     },
   });
@@ -220,12 +227,23 @@ beforeEach(async () => {
     await query(`DELETE FROM empirebot.${table}`);
   }
   [added, told, timedOut, posted, discordDown, clock] = [[], [], null, 0, false, Date.now()];
+  [answer, timeoutReads] = ['done', 0];
   channels = [{ channelId: CHANNEL, overwrites: [] }];
   bot = start();
   await bot.sync(everyone());
   await configuration.setModuleEnabled({ guildId: GUILD, moduleId: 'roles', enabled: true, staff: owner });
   expect(await save(bot, { joinRoleIds: [JOIN], verificationRoleId: VERIFIED })).toMatchObject({ ok: true });
   clock += 1000;
+});
+
+describe('member data', () => {
+  it('shows a member the screening state stored about them', async () => {
+    await bot.send('GUILD_MEMBER_ADD', member(ANA, { pending: true }));
+
+    const sections = await exportCoreData(database.pool('empirebot_bot'), { guildId: GUILD, userId: ANA });
+
+    expect(sections.find(({ name }) => name === 'member')?.records).toMatchObject([{ pending: true }]);
+  });
 });
 
 describe('join roles', () => {
@@ -333,6 +351,56 @@ describe('join roles', () => {
     expect([added.length, told]).toEqual([53, []]);
   });
 
+  it('are not given to who is on the screening again when their turn comes', async () => {
+    await bot.send('GUILD_MEMBER_ADD', member(ANA, { pending: true }));
+
+    // What the queue was told before this member left and came back.
+    await bot.joins.arrived(GUILD, [{ userId: ANA, joinedAt: null, kind: 'screened', pending: false }]);
+    await bot.joins.idle();
+    expect(added).toEqual([]);
+    await bot.send('GUILD_MEMBER_UPDATE', member(ANA));
+
+    expect(added).toEqual([[ANA, JOIN]]);
+  });
+
+  it('wait for the screening of who returns, also when Discord does not say where they are in it', async () => {
+    await bot.send('GUILD_MEMBER_ADD', member(ANA));
+    await bot.send('GUILD_MEMBER_REMOVE', { guild_id: GUILD, user: { id: ANA } });
+    clock += HOUR;
+
+    await bot.send('GUILD_MEMBER_ADD', { ...member(ANA), pending: undefined });
+
+    expect(added).toHaveLength(1);
+  });
+
+  it('are not paused for members who were there when the screening state was first learned', async () => {
+    const known = Array.from({ length: 60 }, (_, at) => member(id(1000 + at)));
+    await bot.send('GUILD_MEMBER_ADD', member(ANA, { pending: true }));
+    for (const one of known) await query('INSERT INTO empirebot.member (guild_id, user_id, joined_at) VALUES ($1, $2, $3)', [
+      GUILD,
+      one.user.id,
+      one.joined_at,
+    ]);
+
+    await start().sync(everyone(member(ANA, { pending: true }), ...known));
+
+    expect(told).toEqual([]);
+  });
+
+  it('stop for 10 minutes after Discord refuses a call, and tell staff once', async () => {
+    answer = 'refused';
+    await bot.send('GUILD_MEMBER_ADD', member(ANA));
+    await bot.send('GUILD_MEMBER_ADD', member(id(21)));
+    expect(await click(bot, id(21))).toEqual(no('errors.role_not_given'));
+    expect([added.length, told]).toEqual([1, [{ key: 'roles.alerts.refused' }]]);
+
+    answer = 'done';
+    clock += 11 * 60_000;
+    await bot.send('GUILD_MEMBER_ADD', member(id(22)));
+
+    expect(added).toHaveLength(2);
+  });
+
   it('make no call without Manage Roles, and tell staff once', async () => {
     await bot.send('GUILD_ROLE_UPDATE', { guild_id: GUILD, role: role(BOT_ROLE, 10, TALK) });
     told.length = 0;
@@ -392,9 +460,12 @@ describe('verification', () => {
     await save(bot, { minAccountAgeDays: 7 });
     const made = Number((BigInt(ANA) >> 22n) + 1_420_070_400_000n);
     clock = made + 7 * 24 * HOUR - 1000;
+    timeoutReads = 0;
     expect(await click(bot, ANA)).toEqual(
       expect.objectContaining({ reasonKey: 'roles.verify.tooNew', params: { count: 7 } }),
     );
+    // Too young costs no request to Discord.
+    expect(timeoutReads).toBe(0);
     clock += 1000;
     expect(await click(bot, ANA)).toEqual({ ok: true });
     expect(added).toEqual([[ANA, VERIFIED]]);
@@ -445,7 +516,50 @@ describe('the setup', () => {
     expect(view).toMatchObject({ warnings: [{ code: 'staffBelow', roleId: MODS }, { code: 'openServer' }] });
     await bot.setup.rolesChanged(GUILD);
     await bot.setup.rolesChanged(GUILD);
-    expect(told).toEqual([{ key: 'roles.alerts.staffBelow', params: { role: MODS } }]);
+    expect(told).toEqual([{ key: 'roles.alerts.staffBelow' }, { key: 'roles.alerts.staffBelowRole', params: { role: MODS } }]);
+  });
+
+  it('names many staff roles below the bot in one alert, cut at 20', async () => {
+    await save(bot, { verificationChannelId: CHANNEL });
+    for (let at = 0; at < 22; at += 1) {
+      await query(
+        `INSERT INTO empirebot.guild_role (guild_id, role_id, name, position, permissions, managed)
+         VALUES ($1, $2, 's', 5, $3, false)`,
+        [GUILD, id(300 + at), String(BAN)],
+      );
+    }
+    told.length = 0;
+
+    await bot.setup.rolesChanged(GUILD);
+
+    expect(told).toHaveLength(22);
+    expect(told.at(-1)).toEqual({ key: 'roles.alerts.staffBelowMore', params: { count: 3 } });
+  });
+
+  it('tells staff when a protection is lowered', async () => {
+    await save(bot, { minAccountAgeDays: 30 });
+    const lines: AlertLine[] = [];
+    const alerts = createAlertService({
+      pool: database.pool('empirebot_bot'),
+      authorize: authorizer.authorize,
+      manifests,
+      logger,
+      threshold: 100,
+      windowMinutes: 10,
+      sender: { send: async (_, __, sent) => void lines.push(...sent) },
+    });
+    await alerts.deliver();
+    lines.length = 0;
+
+    await save(bot, { minAccountAgeDays: 0, raidPause: false });
+    await alerts.deliver();
+
+    expect(lines).toContainEqual(
+      expect.objectContaining({
+        key: 'core.alerts.setting',
+        params: expect.objectContaining({ keys: expect.stringContaining('minAccountAgeDays') }),
+      }),
+    );
   });
 
   it('fits the screen and the button in one message in every language', async () => {
@@ -516,7 +630,12 @@ describe('the screens', () => {
     await press('raid', `off-${await revision()}`);
     expect(await settings()).toMatchObject({ joinRoleIds: [JOIN], minAccountAgeDays: 1, raidPause: false });
     expect(keys(await press('age', await revision(), ['2']))).toEqual(['errors.invalid_input']);
-    expect(keys(await press('join', '0', [JOIN]))).toEqual(['roles.settings.screen', 'errors.stale_revision']);
+    const [stale, ...more] = await press('join', '0', [JOIN]);
+    expect([stale?.key, (stale as MessageSpec).lines?.at(-1)?.key, more]).toEqual([
+      'roles.settings.screen',
+      'errors.stale_revision',
+      [],
+    ]);
     expect(keys(await press('post', await revision()))).toEqual(['roles.settings.screen']);
     expect(keys(await press('back', 'back'))).toEqual(['roles.settings.screen']);
 

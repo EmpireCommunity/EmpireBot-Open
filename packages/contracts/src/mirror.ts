@@ -57,10 +57,10 @@ export interface MemberArrival {
   readonly userId: string;
   readonly joinedAt: string | null;
   /**
-   * `joined`: a membership the mirror had not seen, or one of which it did not know whether screening had ended.
-   * `screened`: rules screening ended.
+   * `joined`: a membership the mirror had not seen. `screened`: rules screening ended. `learned`: a member who was
+   * there already, of whom the mirror did not know whether screening had ended.
    */
-  readonly kind: 'joined' | 'screened';
+  readonly kind: 'joined' | 'screened' | 'learned';
   readonly pending: boolean | null;
 }
 

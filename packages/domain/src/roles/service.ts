@@ -15,6 +15,9 @@ const RETRY_ALERT_MS = 10 * 60_000;
 /** How long after an alert before the same role may be told of again, once it was given in between. */
 const ALERT_AGAIN_MS = 24 * 60 * 60_000;
 const MANAGE_ROLES = 'manage-roles';
+const CALLS = 'calls-refused';
+/** After Discord refuses a role call that the mirror allows, none is made in that server for this long. */
+const REFUSED_PAUSE_MS = 10 * 60_000;
 /** The refusals that say the role itself became unsafe to give. */
 const UNSAFE: ReadonlySet<string> = new Set(['errors.role_permissions', 'errors.role_grants']);
 
@@ -84,6 +87,9 @@ export function createRoleService(options: RoleServiceOptions): RoleService {
     return (await configuration.readSettings({ guildId, moduleId: MODULE })).value;
   };
 
+  // Refusals count towards Discord's limit for the bot's whole address, which every server shares.
+  const refusedUntil = new Map<string, number>();
+
   // One change at a time per member.
   const verifying = new Set<string>();
 
@@ -91,10 +97,11 @@ export function createRoleService(options: RoleServiceOptions): RoleService {
   async function notYet(person: Person, minAccountAgeDays: number) {
     // Unknown counts as still on the rules screening.
     if ((await options.pending(person)) !== false) return unverified('pending');
-    const until = await port.timedOutUntil(person, AbortSignal.timeout(callLimitMs));
-    if (until !== null && Date.parse(until) > now()) return unverified('timedOut');
+    // Before the timeout, which costs a request to Discord.
     const young = minAccountAgeDays > 0 && now() - createdAt(person.userId) < minAccountAgeDays * DAY_MS;
-    return young ? unverified('tooNew', { count: minAccountAgeDays }) : null;
+    if (young) return unverified('tooNew', { count: minAccountAgeDays });
+    const until = await port.timedOutUntil(person, AbortSignal.timeout(callLimitMs));
+    return until !== null && Date.parse(until) > now() ? unverified('timedOut') : null;
   }
 
   async function add(
@@ -116,6 +123,7 @@ export function createRoleService(options: RoleServiceOptions): RoleService {
       return unverified('noPermission');
     }
     given(person.guildId, MANAGE_ROLES);
+    if (now() < (refusedUntil.get(person.guildId) ?? 0)) return refuse('role_not_given');
     const signal = AbortSignal.timeout(callLimitMs);
     let result: CallResult;
     try {
@@ -125,9 +133,14 @@ export function createRoleService(options: RoleServiceOptions): RoleService {
     }
     if (result === 'done') {
       given(person.guildId, roleId);
+      given(person.guildId, CALLS);
       return { ok: true };
     }
     logger.warn('roles.not_given', { guildId: person.guildId, result });
+    if (result === 'refused') {
+      refusedUntil.set(person.guildId, now() + REFUSED_PAUSE_MS);
+      await tellOnce(person.guildId, CALLS, { key: 'roles.alerts.refused' });
+    }
     return refuse('role_not_given');
   }
 
@@ -160,6 +173,8 @@ export function createRoleService(options: RoleServiceOptions): RoleService {
       const settings = await settingsOf(guildId);
       if (!settings) return refuse('module_disabled');
       if (!(settings['joinRoleIds'] as string[]).includes(roleId)) return refuse('role_not_offered');
+      // Read as the role leaves the queue: who left and came back since may be on the screening again.
+      if ((await options.pending(person)) !== false) return unverified('pending');
       const actor = { kind: 'system', origin: 'roles.join' } as const;
       const request = { guildId, actor, capability: CAPABILITY, target: { roleId, userId } };
       return add(person, roleId, request, 'on join');

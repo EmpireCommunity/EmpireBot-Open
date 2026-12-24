@@ -118,10 +118,12 @@ export function screenOf(view: RolesView): MessageSpec {
   };
 }
 
-async function redraw(context: ComponentContext, { setup }: RoleServices): Promise<void> {
+/** What was refused is a line of the screen, not a second reply. */
+async function redraw(context: ComponentContext, { setup }: RoleServices, refusal?: MessageLine): Promise<void> {
   const view = await setup.view(askingOf(context));
   if (!view.ok) return context.reply({ key: view.reasonKey });
-  await context.update(screenOf(view));
+  const screen = screenOf(view);
+  await context.update(refusal ? { ...screen, lines: [...(screen.lines ?? []), refusal] } : screen);
 }
 
 interface Waiting {
@@ -152,10 +154,10 @@ function components(services: RoleServices): NonNullable<BotPart['components']> 
         ],
       });
     }
-    await redraw(context, services);
-    if (!outcome.ok) {
-      await context.reply({ key: outcome.reasonKey, ...(outcome.params && { params: outcome.params }) });
-    }
+    const refusal = outcome.ok
+      ? undefined
+      : { key: outcome.reasonKey, ...(outcome.params && { params: outcome.params }) };
+    await redraw(context, services, refusal);
   };
 
   // The revision the screen was drawn from: a change made over an older one is refused.
@@ -186,8 +188,7 @@ function components(services: RoleServices): NonNullable<BotPart['components']> 
     },
     post: async (context) => {
       const outcome = await services.setup.post(askingOf(context));
-      await redraw(context, services);
-      if (!outcome.ok) await context.reply({ key: outcome.reasonKey });
+      await redraw(context, services, outcome.ok ? undefined : { key: outcome.reasonKey });
     },
     confirm: async (context) => {
       const found = waiting.get(context.shortId);

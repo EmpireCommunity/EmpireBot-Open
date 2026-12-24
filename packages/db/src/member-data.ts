@@ -33,7 +33,7 @@ export async function exportCoreData(db: DataClient, person: Person): Promise<Ex
   const queries: readonly [name: string, text: string, values: readonly string[]][] = [
     [
       'member',
-      `SELECT locale, gender, joined_at AS "joinedAt", left_at AS "leftAt" FROM empirebot.member WHERE ${own.where}`,
+      `SELECT locale, gender, joined_at AS "joinedAt", left_at AS "leftAt", pending FROM empirebot.member WHERE ${own.where}`,
       own.values,
     ],
     [

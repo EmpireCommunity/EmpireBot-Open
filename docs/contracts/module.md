@@ -97,10 +97,10 @@ Configuration inside Discord (F-120) covers what is in this table. Each module b
 
 ### Bot part
 
-`{ moduleId, commands, autocomplete, components, modals }`: handlers by command key and by action, matching the
-manifest exactly. A handler gets a narrow context and never a library object or the interaction token: `guildId`,
+`{ moduleId, commands, autocomplete, components, modals, members }`: handlers by command key and by action, matching
+the manifest exactly, and [member events](#member-events). A handler gets a narrow context and never a library object or the interaction token: `guildId`,
 `channelId`, `requestId` (the interaction id, not its token), `actor`, `interaction` (roles, [permissions.md](permissions.md#where-roles-and-permissions-come-from)),
-`locales: { member, guild }` and what was sent. It answers with i18n keys. Replies are **ephemeral unless asked
+`locales: { member, guild }` and what was sent (of a component also `messageId`, the message it is on). It answers with i18n keys. Replies are **ephemeral unless asked
 otherwise**; a public one uses the server language, and its visibility must match a declared `defer`. Parameters are
 escaped by the context. Buttons are `{ action, shortId, labelKey, style }` and select menus `{ kind: 'string' | 'role' | 'channel', action,
 shortId, placeholderKey, min?, max?, disabled? }`, each menu on its own row, five rows in all: the context builds the
@@ -213,8 +213,18 @@ and purge of [moderation](moderation.md) also run where it is off, and so does t
 
 ## Member events
 
-A bot part may handle member join, update and leave; they arrive with `GuildMembers` and run where its module is on. An
-event is a hint: what matters is decided by the member read from the mirror or from Discord.
+A bot part may declare `members`; its handlers run where its module is on, with the events that come with
+`GuildMembers`. An event is a hint: what matters is decided by the member read from the mirror or from Discord.
+
+| Handler | Is told, after the mirror wrote it |
+|---|---|
+| `arrived(guildId, arrivals)` | members first seen or past screening: `userId`, `joinedAt`, `pending` and `kind` |
+| `rolesChanged(guildId)` | a role was made or changed, or the server was read again |
+| `stop()` | the process is ending |
+
+`kind` is `joined` (a membership not seen before), `screened` (screening ended) or `learned` (a member who was there
+already, whose screening state the mirror did not know: **not a newcomer**). Of `rolesChanged`, one runs and one waits
+per server.
 
 ## Sample module
 

@@ -118,8 +118,10 @@ const MEMBER_ROWS =
 async function arrivalsOf(client: Client, guildId: string, members: readonly MirrorMember[]): Promise<MemberArrival[]> {
   const { rows } = await client.query<Omit<MemberArrival, 'joinedAt'> & { joinedAt: Date | null }>(
     `SELECT m."userId"::text AS "userId", m."joinedAt", m.pending,
-            CASE WHEN o.left_at IS NULL AND o.pending AND NOT m.pending
-                  AND (m."joinedAt" > o.joined_at) IS NOT TRUE THEN 'screened' ELSE 'joined' END AS kind
+            CASE WHEN o.user_id IS NULL OR o.left_at IS NOT NULL OR (m."joinedAt" > o.joined_at) IS TRUE THEN 'joined'
+                 WHEN o.pending AND NOT m.pending THEN 'screened'
+                 WHEN o.pending IS NULL AND NOT m.pending THEN 'learned'
+                 ELSE 'joined' END AS kind
        FROM ${MEMBER_ROWS}
        LEFT JOIN empirebot.member o ON o.guild_id = $1 AND o.user_id = m."userId"
       WHERE o.user_id IS NULL OR o.left_at IS NOT NULL OR m."joinedAt" > o.joined_at
@@ -133,7 +135,10 @@ const UPSERT_MEMBERS = `INSERT INTO empirebot.member (guild_id, user_id, joined_
   SELECT $1, "userId", "joinedAt", pending FROM ${MEMBER_ROWS}
   ON CONFLICT (guild_id, user_id) DO UPDATE
     SET joined_at = coalesce(excluded.joined_at, member.joined_at), left_at = NULL,
-        pending = coalesce(excluded.pending, member.pending)`;
+        pending = coalesce(excluded.pending,
+          -- What was known of an earlier membership says nothing of this one.
+          CASE WHEN member.left_at IS NULL AND excluded.joined_at IS NOT DISTINCT FROM member.joined_at
+               THEN member.pending END)`;
 
 // Whoever is not in the list left; the list replaces every mirrored role.
 async function replaceMembers(client: Client, guildId: string, members: readonly MirrorMember[]) {
