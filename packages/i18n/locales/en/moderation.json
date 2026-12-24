@@ -36,7 +36,7 @@
         },
         "reason": {
           "name": "reason",
-          "description": "Why; the member is told"
+          "description": "Why; kept with the case"
         }
       }
     },
@@ -90,7 +90,7 @@
         },
         "reason": {
           "name": "reason",
-          "description": "Why; the member is told"
+          "description": "Why; kept with the case"
         }
       }
     },
@@ -118,7 +118,7 @@
         },
         "reason": {
           "name": "reason",
-          "description": "Why; the member is told"
+          "description": "Why; kept with the case"
         }
       }
     },
@@ -200,7 +200,7 @@
       "expired": "Ended {{date}}",
       "lifted": "Lifted {{date}}",
       "lifted_by_hand": "Lifted by hand {{date}}",
-      "voided": "Voided {{date}}",
+      "voided": "Voided",
       "not_found": "Not found {{date}}"
     },
     "by": "By ID {{author}}",

@@ -73,7 +73,8 @@ export type Punished = {
   readonly ok: true;
   readonly number: number;
   readonly state: CaseState;
-  readonly messageSent: boolean;
+  /** Null when no direct message was tried, or nothing is known of one. */
+  readonly messageSent: boolean | null;
 };
 
 export const CAPABILITIES = {

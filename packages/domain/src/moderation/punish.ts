@@ -47,7 +47,7 @@ const punished = ({ number, state, messageSent }: ModerationCase): Punished => (
   ok: true,
   number,
   state,
-  messageSent: messageSent === true,
+  messageSent,
 });
 
 // A pending case is in progress, or recovery's once old; a ban or mute Discord no longer shows makes way.
@@ -145,7 +145,8 @@ async function apply(context: Context, request: PunishRequest, theCase: Moderati
   const signal = AbortSignal.timeout(context.callLimitMs);
   // Before the call: afterwards there may be no server shared with the member.
   const before = theCase.kind === 'ban' || theCase.kind === 'kick';
-  const sentBefore = before && present && (await tell(context, theCase, request.notice(noticeOf(theCase))));
+  const tried = before && present;
+  const sentBefore = tried && (await tell(context, theCase, request.notice(noticeOf(theCase))));
   const result = await call(context, request, theCase, signal);
   const settled = await conclude(context, theCase, result, before ? sentBefore : null);
   if (settled.state === 'failed' && sentBefore) {
@@ -156,7 +157,7 @@ async function apply(context: Context, request: PunishRequest, theCase: Moderati
     await setMessageSent(context.pool, settled, sent);
     return punished({ ...settled, messageSent: sent });
   }
-  return punished({ ...settled, messageSent: sentBefore });
+  return punished({ ...settled, messageSent: tried ? sentBefore : null });
 }
 
 function refusedBy(context: Context, request: PunishRequest, reserved: Exclude<Reserved, { case: unknown }>): Refused {

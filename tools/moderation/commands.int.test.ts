@@ -71,6 +71,7 @@ const members = new Map<string, readonly string[]>();
 const asked: string[] = [];
 const messages: { userId: string; body: Record<string, unknown> }[] = [];
 let refusesKicks = false;
+let refusesTimeouts = false;
 
 const missing = (code: number, route: string) =>
   new DiscordAPIError({ code, message: 'synthetic' }, code, 404, 'GET', route, {});
@@ -117,6 +118,9 @@ function fakeGuildRoutes() {
     if (!route.startsWith('/guilds/')) return interactionPatch(route, options);
     const until = (options?.body as { communication_disabled_until: string | null }).communication_disabled_until;
     asked.push(`${until ? 'timeout' : 'untimeout'} ${userOf(route)}`);
+    if (refusesTimeouts) {
+      throw new DiscordAPIError({ code: 50013, message: 'synthetic' }, 50013, 403, 'PATCH', route, {});
+    }
     timeouts.set(userOf(route), until);
     return {};
   };
@@ -392,6 +396,7 @@ describe('each command', () => {
       said('moderation.history.totals', { bans: 1, kicks: 1, mutes: 1, warns: 1 }),
     );
     expect(answer.content).toContain(said('moderation.history.by', { author: MOD }));
+    expect(answer.content?.split('\n')).toContain(said('moderation.history.closed.voided'));
     expect(await cases()).toMatchObject([
       { number: 1, kind: 'ban', state: 'applied', closed_as: 'lifted' },
       { number: 2, kind: 'kick', state: 'applied' },
@@ -451,6 +456,18 @@ describe('a command that cannot be done', () => {
 
     expect(answer.content).toBe(said('moderation.already_gone', { number }));
     expect(asked).toEqual([]);
+  });
+
+  it('says nothing of a direct message for a mute that Discord refused, as none was tried', async () => {
+    refusesTimeouts = true;
+    try {
+      const answer = await run('mute', AIDE, { user: TARGET, duration: '1m', reason: REASON });
+
+      expect(answer.content).toBe(said('moderation.result.failed', { number: await latest() }));
+      expect(messages).toEqual([]);
+    } finally {
+      refusesTimeouts = false;
+    }
   });
 });
 

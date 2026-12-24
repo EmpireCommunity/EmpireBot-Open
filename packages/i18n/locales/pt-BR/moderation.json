@@ -36,7 +36,7 @@
         },
         "reason": {
           "name": "motivo",
-          "description": "Por quê; o membro é avisado"
+          "description": "Motivo; fica guardado no caso"
         }
       }
     },
@@ -90,7 +90,7 @@
         },
         "reason": {
           "name": "motivo",
-          "description": "Por quê; o membro é avisado"
+          "description": "Motivo; fica guardado no caso"
         }
       }
     },
@@ -118,7 +118,7 @@
         },
         "reason": {
           "name": "motivo",
-          "description": "Por quê; o membro é avisado"
+          "description": "Motivo; fica guardado no caso"
         }
       }
     },
@@ -200,7 +200,7 @@
       "expired": "Terminou em {{date}}",
       "lifted": "Desfeito em {{date}}",
       "lifted_by_hand": "Desfeito à mão em {{date}}",
-      "voided": "Anulado em {{date}}",
+      "voided": "Anulado",
       "not_found": "Não encontrado em {{date}}"
     },
     "by": "Por ID {{author}}",

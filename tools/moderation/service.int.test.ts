@@ -299,7 +299,7 @@ describe('a punishment', () => {
       expect(await service().punish(request(kind, ABSENT))).toEqual(refusedWith('not_in_server'));
     }
 
-    expect(await service().punish(request('ban', ABSENT))).toMatchObject({ state: 'applied', messageSent: false });
+    expect(await service().punish(request('ban', ABSENT))).toMatchObject({ state: 'applied', messageSent: null });
     expect(calls).toEqual(['addBan']);
   });
 
@@ -333,6 +333,16 @@ describe('a punishment', () => {
     expect(notices.map(({ message }) => message.key)).toEqual(['told', 'not_applied']);
     expect(await cases('state, closed_at IS NOT NULL AS closed')).toEqual([{ state: 'failed', closed: true }]);
     expect(await audit()).toMatchObject([{ outcome: 'failure' }]);
+  });
+
+  it.each<[CallResult, string]>([
+    ['refused', 'failed'],
+    ['unknown', 'unknown'],
+  ])('says nothing of a message for a mute whose call ended %s, as none was tried', async (result, state) => {
+    say.result = result;
+
+    expect(await service().punish(request('mute'))).toMatchObject({ state, messageSent: null });
+    expect(notices).toEqual([]);
   });
 
   it.each(['not_found', 'unknown'] as const)('leaves a kick unknown, never failed, after %s', async (result) => {

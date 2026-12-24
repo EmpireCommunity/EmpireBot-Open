@@ -39,11 +39,10 @@ const punishment =
       notice: (details) => notice(details, duration),
     });
     if (!outcome.ok) return refused(context, outcome);
-    await context.reply({
-      key: `moderation.result.${outcome.state}`,
-      params: { number: outcome.number },
-      lines: [{ key: outcome.messageSent ? 'moderation.message.sent' : 'moderation.message.not_sent' }],
-    });
+    const { state, number, messageSent } = outcome;
+    // Nothing is said about a message that was never tried, such as that of a mute that was not applied.
+    const said = messageSent === null ? [] : [{ key: `moderation.message.${messageSent ? 'sent' : 'not_sent'}` }];
+    await context.reply({ key: `moderation.result.${state}`, params: { number }, lines: said });
   };
 
 async function sayUndone(context: CommandContext, outcome: Undone | Refused, done: string): Promise<void> {
