@@ -148,7 +148,11 @@ async function purgeModules(runner: Runner, at: Date, failed: (part: string, err
   // The core removes the members the others find their rows by: not before every module has run.
   if (!complete) return;
   try {
-    await transaction(pool, (tx) => runner.core.data.purge(runner.context, at, tx));
+    // The core takes a batch of members at a time, each committed, until one finds none: a backlog keeps its progress.
+    let deleted: number;
+    do {
+      ({ deleted } = await transaction(pool, (tx) => runner.core.data.purge(runner.context, at, tx)));
+    } while (deleted > 0);
   } catch (error) {
     failed('core', error);
   }
