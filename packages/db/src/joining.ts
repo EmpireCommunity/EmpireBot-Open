@@ -19,6 +19,8 @@ export interface ServerRoles {
     readonly roleId: string;
     readonly permissions: string;
     readonly position: number;
+    /** An integration's own role, which nobody can give. */
+    readonly managed: boolean;
     /** Holds an allow grant of one of the sensitive capabilities. */
     readonly granted: boolean;
   }[];
@@ -36,6 +38,7 @@ export async function loadServerRoles(
     `SELECT g.owner_id::text AS "ownerId",
        (SELECT coalesce(jsonb_agg(jsonb_build_object(
                  'roleId', r.role_id::text, 'permissions', r.permissions::text, 'position', r.position,
+                 'managed', r.managed,
                  'granted', EXISTS (SELECT 1 FROM empirebot.permission_grant p
                                      WHERE p.guild_id = g.id AND p.role_id = r.role_id AND p.effect = 'allow'
                                        AND p.capability = ANY($3::text[])))), '[]')

@@ -78,7 +78,7 @@ export default defineConfig({
   },
   test: {
     include: [
-      'packages/{contracts,core,db,gateway,i18n,web}/src/**/*.test.ts',
+      'packages/{contracts,core,db,domain,gateway,i18n,modules,web}/src/**/*.test.ts',
       'tools/{authorization,configuration,data,message-log,mirror,moderation,roles,web}/*.test.ts',
     ],
     fileParallelism: false,

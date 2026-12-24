@@ -61,3 +61,41 @@ describe('the join queue', () => {
     await queue.stop();
   });
 });
+
+describe('a join that fails', () => {
+  const queueWith = (join: () => Promise<{ ok: true }>, failures: string[], enabled = true) =>
+    createJoinQueue({
+      logger: { ...logger, error: (event: string) => void failures.push(event) },
+      configuration: {
+        isModuleEnabled: async () => enabled,
+        readSettings: async () => ({ revision: 1, value: { joinRoleIds: [guild(5)], raidPause: false } }),
+      },
+      roles: { join },
+      alerts: { tell: async () => true },
+    });
+
+  it('is logged and does not hold back the next', async () => {
+    const failures: string[] = [];
+    let calls = 0;
+    const queue = queueWith(async () => {
+      calls += 1;
+      if (calls === 1) throw new Error('down');
+      return { ok: true };
+    }, failures);
+
+    await queue.arrived(guild(1), arrivals(2));
+    await queue.idle();
+
+    expect([calls, failures]).toEqual([2, ['roles.join_failed']]);
+  });
+
+  it('is not tried while the module is off, or once the queue stopped', async () => {
+    const join = vi.fn(async () => ({ ok: true }) as const);
+    await queueWith(join, [], false).arrived(guild(1), arrivals(1));
+    const stopped = queueWith(join, []);
+    await stopped.stop();
+    await stopped.arrived(guild(1), arrivals(1));
+
+    expect(join).not.toHaveBeenCalled();
+  });
+});

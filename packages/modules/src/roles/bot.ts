@@ -67,9 +67,12 @@ function settingLines({ settings, warnings, opens }: RolesView): MessageLine[] {
   ];
 }
 
-function selects({ revision, settings }: RolesView): SelectSpec[] {
+function selects({ revision, settings, roleIds, channelIds }: RolesView): SelectSpec[] {
   const shortId = String(revision);
-  const { joinRoleIds, verificationRoleId, verificationChannelId, minAccountAgeDays } = settings;
+  const { minAccountAgeDays } = settings;
+  // What was deleted or hidden cannot be shown as chosen: Discord refuses the whole message.
+  const among = (known: readonly string[], ...ids: (string | null)[]) =>
+    ids.filter((id): id is string => id !== null && known.includes(id));
   const pick = (action: string, placeholder: string) => ({
     action,
     shortId,
@@ -77,13 +80,13 @@ function selects({ revision, settings }: RolesView): SelectSpec[] {
     min: 0,
   });
   return [
-    { ...pick('join', 'join'), kind: 'role', max: MAX_JOIN_ROLES, selected: joinRoleIds },
-    { ...pick('role', 'verifyRole'), kind: 'role', selected: verificationRoleId ? [verificationRoleId] : [] },
+    { ...pick('join', 'join'), kind: 'role', max: MAX_JOIN_ROLES, selected: among(roleIds, ...settings.joinRoleIds) },
+    { ...pick('role', 'verifyRole'), kind: 'role', selected: among(roleIds, settings.verificationRoleId) },
     {
       ...pick('channel', 'channel'),
       kind: 'channel',
       channelTypes: POSTABLE,
-      selected: verificationChannelId ? [verificationChannelId] : [],
+      selected: among(channelIds, settings.verificationChannelId),
     },
     {
       ...pick('age', 'age'),
@@ -115,27 +118,10 @@ export function screenOf(view: RolesView): MessageSpec {
   };
 }
 
-// A role or channel that was deleted cannot be shown as chosen: Discord refuses the whole message.
-const existing = (view: RolesView): RolesView => {
-  const roles = new Set(view.roleIds);
-  const channels = new Set(view.channelIds);
-  const { settings } = view;
-  const kept = (id: string | null, known: Set<string>) => (id !== null && known.has(id) ? id : null);
-  return {
-    ...view,
-    settings: {
-      ...settings,
-      joinRoleIds: settings.joinRoleIds.filter((id) => roles.has(id)),
-      verificationRoleId: kept(settings.verificationRoleId, roles),
-      verificationChannelId: kept(settings.verificationChannelId, channels),
-    },
-  };
-};
-
 async function redraw(context: ComponentContext, { setup }: RoleServices): Promise<void> {
   const view = await setup.view(askingOf(context));
   if (!view.ok) return context.reply({ key: view.reasonKey });
-  await context.update(screenOf(existing(view)));
+  await context.update(screenOf(view));
 }
 
 interface Waiting {
@@ -221,7 +207,7 @@ export const rolesBotPart = (services: RoleServices) =>
     commands: {
       'roles.settings': async (context) => {
         const view = await services.setup.view(askingOf(context));
-        await context.reply(view.ok ? screenOf(existing(view)) : { key: view.reasonKey });
+        await context.reply(view.ok ? screenOf(view) : { key: view.reasonKey });
       },
       'roles.verify': async (context) => {
         const { guildId, channelId, actor, interaction } = context;

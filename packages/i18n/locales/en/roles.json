@@ -4,7 +4,8 @@
     "raid": "Many members joined at once: no join role is given for 10 minutes. Those who joined in that time can verify, or staff can give the role.",
     "dropped_one": "{{count}} member got no join role: too many joined at once.",
     "dropped_other": "{{count}} members got no join role: too many joined at once.",
-    "staffBelow": "The staff role <@&{{role}}> is below the bot's role, so whoever had the bot's token could give it. Move it above the bot's role."
+    "staffBelow": "The staff role <@&{{role}}> is below the bot's role, so whoever had the bot's token could give it. Move it above the bot's role.",
+    "noManageRoles": "The bot lacks Manage Roles, so it gave no role. Grant it to the bot's role."
   },
   "commands": {
     "name": "roles",
@@ -67,7 +68,8 @@
       "botChannel": "The bot cannot view and write in that channel.",
       "actorChannel": "You cannot view and write in that channel, so you cannot choose it.",
       "notConfigured": "Choose a verification role and a channel first.",
-      "postFailed": "Discord did not accept the message. Check the bot's permissions in the channel."
+      "postFailed": "Discord did not accept the message. Check the bot's permissions in the channel.",
+      "posting": "The button is already being posted."
     }
   },
   "verification": {
@@ -80,6 +82,7 @@
     "timedOut": "You cannot verify while you are timed out.",
     "tooNew_one": "Your account must be at least {{count}} day old to verify here.",
     "tooNew_other": "Your account must be at least {{count}} days old to verify here.",
-    "inProgress": "Your verification is already in progress."
+    "inProgress": "Your verification is already in progress.",
+    "noPermission": "I could not give you the role: the bot is missing a permission. Staff have been told."
   }
 }

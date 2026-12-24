@@ -91,15 +91,29 @@ export interface RoleSetup {
 
 const refuse = (code: string) => ({ ok: false, reasonKey: `roles.settings.errors.${code}` }) as const;
 
-const factsOf = (server: ServerRoles) => new Map(server.roles.map((role) => [role.roleId, { ...role, managed: false }]));
+const factsOf = (server: ServerRoles) => new Map(server.roles.map((role) => [role.roleId, role]));
+
+const managesRoles = (server: ServerRoles, guildId: string) =>
+  (effectivePermissions(factsOf(server), guildId, server.botRoleIds) & DANGEROUS_PERMISSIONS.ManageRoles) !== 0n;
+
+export async function botManagesRoles(
+  pool: Pick<Pool, 'query'>,
+  guildId: string,
+  botUserId: string | undefined,
+): Promise<boolean> {
+  if (botUserId === undefined) return false;
+  const server = await loadServerRoles(pool, guildId, botUserId, []);
+  return server !== null && managesRoles(server, guildId);
+}
 
 // Staff roles that whoever holds the bot's token could give or take: those below its highest.
 function staffBelow(server: ServerRoles, guildId: string): string[] {
   const top = highestPosition(factsOf(server), server.botRoleIds);
   return server.roles
-    .filter(({ roleId, permissions, position, granted }) => {
+    .filter(({ roleId, permissions, position, granted, managed }) => {
       const staff = granted || (BigInt(permissions) & STAFF_PERMISSIONS) !== 0n;
-      return staff && position < top && roleId !== guildId && !server.botRoleIds.includes(roleId);
+      // At the same position Discord orders by id: warned either way.
+      return staff && !managed && position <= top && roleId !== guildId && !server.botRoleIds.includes(roleId);
     })
     .map(({ roleId }) => roleId);
 }
@@ -123,10 +137,9 @@ function warningsOf(
 ): RoleWarning[] {
   const roles = factsOf(server);
   const top = highestPosition(roles, server.botRoleIds);
-  const bot = effectivePermissions(roles, guildId, server.botRoleIds);
   const { verificationRoleId, verificationChannelId, joinRoleIds } = settings;
   const warnings: RoleWarning[] = [];
-  if ((bot & DANGEROUS_PERMISSIONS.ManageRoles) === 0n) warnings.push({ code: 'noManageRoles' });
+  if (!managesRoles(server, guildId)) warnings.push({ code: 'noManageRoles' });
   if (verificationChannelId !== null) {
     const channel = channels.find(({ channelId }) => channelId === verificationChannelId);
     if (!channel || !speaks(inChannel(server, guildId, botId, server.botRoleIds, channel))) {
@@ -163,6 +176,7 @@ function opensOf(settings: RolesSettings, channels: Channels): RolesView['opens'
 export function createRoleSetup(options: RoleSetupOptions): RoleSetup {
   const { pool, configuration, alerts, sensitive, logger, now = Date.now } = options;
   const told = new Set<string>();
+  const posting = new Set<string>();
 
   const serverOf = async (guildId: string) => {
     const botId = options.botUserId();
@@ -190,6 +204,23 @@ export function createRoleSetup(options: RoleSetupOptions): RoleSetup {
   };
   const write = ({ guildId, staff }: Asking, revision: number, value: RolesSettings, confirmed = false) =>
     configuration.writeSettings({ guildId, moduleId: MODULE, staff, revision, value, confirmed });
+
+  async function postOnce(request: Asking): Promise<Outcome> {
+    const current = await stored(request);
+    if (!current.ok) return current;
+    const { verificationRoleId, verificationChannelId } = current.value;
+    if (verificationRoleId === null || verificationChannelId === null) return refuse('notConfigured');
+    const allowed = await mayPost(request, verificationChannelId);
+    if (!allowed.ok) return allowed;
+    let messageId: string;
+    try {
+      messageId = await options.post(request.guildId, verificationChannelId, AbortSignal.timeout(CALL_MS));
+    } catch (error) {
+      logger.warn('roles.post_failed', { guildId: request.guildId, ...errorSummary(error) });
+      return refuse('postFailed');
+    }
+    return write(request, current.revision, { ...current.value, verificationMessageId: messageId });
+  }
 
   return {
     async view(request) {
@@ -226,21 +257,15 @@ export function createRoleSetup(options: RoleSetupOptions): RoleSetup {
       return write(request, revision, value, confirmed);
     },
 
+    // One at a time: of two posts at once, one button would be left answering nothing.
     async post(request) {
-      const current = await stored(request);
-      if (!current.ok) return current;
-      const { verificationRoleId, verificationChannelId } = current.value;
-      if (verificationRoleId === null || verificationChannelId === null) return refuse('notConfigured');
-      const allowed = await mayPost(request, verificationChannelId);
-      if (!allowed.ok) return allowed;
-      let messageId: string;
+      if (posting.has(request.guildId)) return refuse('posting');
+      posting.add(request.guildId);
       try {
-        messageId = await options.post(request.guildId, verificationChannelId, AbortSignal.timeout(CALL_MS));
-      } catch (error) {
-        logger.warn('roles.post_failed', { guildId: request.guildId, ...errorSummary(error) });
-        return refuse('postFailed');
+        return await postOnce(request);
+      } finally {
+        posting.delete(request.guildId);
       }
-      return write(request, current.revision, { ...current.value, verificationMessageId: messageId });
     },
 
     async rolesChanged(guildId) {

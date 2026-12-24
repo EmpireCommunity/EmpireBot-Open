@@ -2,7 +2,14 @@
 // real authorize and write services, on a real PostgreSQL with the rights of bot and a fake Discord.
 import { afterAll, beforeAll, beforeEach, describe, expect, it } from 'vitest';
 
-import type { ChannelOverwrites, MessageSpec } from '../../packages/contracts/src/index.js';
+import type {
+  BotPart,
+  ChannelOverwrites,
+  CommandContext,
+  ComponentContext,
+  MessageSpec,
+  ReplySpec,
+} from '../../packages/contracts/src/index.js';
 import { createAuthorizer } from '../../packages/core/src/authorization/authorizer.js';
 import { coreManifest } from '../../packages/core/src/manifest.js';
 import { createConfigurationService } from '../../packages/core/src/services/configuration.js';
@@ -18,11 +25,11 @@ import { eraseMemberOfServer } from '../../packages/db/src/member-data.js';
 import { createMirrorStore } from '../../packages/db/src/mirror.js';
 import { createJoinQueue, type JoinQueue } from '../../packages/domain/src/roles/joins.js';
 import { createRoleService, type RoleService } from '../../packages/domain/src/roles/service.js';
-import { createRoleSetup, type RoleSetup, type RolesPatch } from '../../packages/domain/src/roles/setup.js';
+import { botManagesRoles, createRoleSetup, type RoleSetup, type RolesPatch } from '../../packages/domain/src/roles/setup.js';
 import { createMirror, type Mirror } from '../../packages/gateway/src/mirror.js';
 import { createRenderer } from '../../packages/gateway/src/render.js';
 import { createTranslator, readCatalogs, sharedCatalogDirectory } from '../../packages/i18n/src/index.js';
-import { screenOf, verificationMessage } from '../../packages/modules/src/roles/bot.js';
+import { rolesBotPart, screenOf, verificationMessage } from '../../packages/modules/src/roles/bot.js';
 import { rolesManifest } from '../../packages/modules/src/roles/index.js';
 
 const id = (end: number) => String(1_300_000_000_000_000_000n + BigInt(end));
@@ -56,6 +63,7 @@ let added: [string, string][];
 let told: { key: string; params?: unknown }[];
 let timedOut: string | null;
 let posted: number;
+let discordDown: boolean;
 let clock: number;
 const open: { mirror: Mirror; joins: JoinQueue }[] = [];
 
@@ -92,6 +100,7 @@ function start(): Bot {
     logger,
     now: () => clock,
     pending: (person) => loadMemberPending(pool, person),
+    botMayGive: (guildId) => botManagesRoles(pool, guildId, BOT),
     port: {
       timedOutUntil: async () => timedOut,
       addRole: async ({ userId }, roleId) => {
@@ -109,7 +118,10 @@ function start(): Bot {
     now: () => clock,
     channels: async () => channels,
     botUserId: () => BOT,
-    post: async () => id(900 + (posted += 1)),
+    post: async () => {
+      if (discordDown) throw Object.assign(new Error('refused'), { code: 50013 });
+      return id(900 + (posted += 1));
+    },
     sensitive: ['roles.assign', 'roles.configure'],
   });
   const caused: Promise<void>[] = [];
@@ -151,7 +163,7 @@ const server = () => ({
   name: 'server',
   owner_id: OWNER,
   joined_at: '2026-01-01T00:00:00.000Z',
-  roles: [role(GUILD, 0, TALK), role(JOIN, 1), role(VERIFIED, 2), role(MODS, 3, BAN), role(BOT_ROLE, 10, TALK | MANAGE_ROLES)],
+  roles: [role(GUILD, 0, TALK), role(JOIN, 1), role(VERIFIED, 2), role(MODS, 3, BAN), { ...role(id(105), 4, BAN), managed: true }, role(BOT_ROLE, 10, TALK | MANAGE_ROLES)],
   channels: [{ id: CHANNEL, type: 0 }],
 });
 /** `ago` is how long before now the member joined. */
@@ -207,7 +219,7 @@ beforeEach(async () => {
   for (const table of ['member_role', 'member', 'guild_role', 'guild_channel', 'guild_setting', 'guild_module']) {
     await query(`DELETE FROM empirebot.${table}`);
   }
-  [added, told, timedOut, posted, clock] = [[], [], null, 0, Date.now()];
+  [added, told, timedOut, posted, discordDown, clock] = [[], [], null, 0, false, Date.now()];
   channels = [{ channelId: CHANNEL, overwrites: [] }];
   bot = start();
   await bot.sync(everyone());
@@ -319,6 +331,17 @@ describe('join roles', () => {
     for (let at = 0; at < 53; at += 1) await bot.send('GUILD_MEMBER_ADD', member(id(2000 + at)));
 
     expect([added.length, told]).toEqual([53, []]);
+  });
+
+  it('make no call without Manage Roles, and tell staff once', async () => {
+    await bot.send('GUILD_ROLE_UPDATE', { guild_id: GUILD, role: role(BOT_ROLE, 10, TALK) });
+    told.length = 0;
+
+    await bot.send('GUILD_MEMBER_ADD', member(ANA));
+    await bot.send('GUILD_MEMBER_ADD', member(id(21)));
+
+    expect(await click(bot, ANA)).toEqual(no('roles.verify.noPermission'));
+    expect([added, told]).toEqual([[], [{ key: 'roles.alerts.noManageRoles' }]]);
   });
 
   it('give nothing while the module is off', async () => {
@@ -447,5 +470,119 @@ describe('the setup', () => {
         expect(() => renderer.message(spec, { locale, gender: null })).not.toThrow();
       }
     }
+  });
+});
+
+/** The commands, components and member events as the gateway calls them, and what each said. */
+function part(on: Bot, userId = OWNER) {
+  const said: (MessageSpec | ReplySpec)[] = [];
+  const context = {
+    guildId: GUILD,
+    channelId: CHANNEL,
+    requestId: id(7),
+    actor: { kind: 'member', userId },
+    interaction: { actorRoleIds: [] },
+    locales: { member: 'en', guild: 'en' },
+    reply: async (spec: ReplySpec) => void said.push(spec),
+    update: async (spec: MessageSpec) => void said.push(spec),
+    showModal: async () => undefined,
+  };
+  const made: BotPart = rolesBotPart(on);
+  const command = async (key: string) => {
+    said.length = 0;
+    await made.commands?.[key]?.({ ...context, options: {}, targetId: null } as CommandContext);
+    return said;
+  };
+  const press = async (action: string, shortId: string, values: string[] = [], messageId = id(901)) => {
+    said.length = 0;
+    await made.components?.[action]?.({ ...context, shortId, values, messageId } as ComponentContext);
+    return said;
+  };
+  return { made, command, press };
+}
+
+const revision = async () => String((await configuration.readSettings({ guildId: GUILD, moduleId: 'roles' })).revision);
+const keys = (said: readonly MessageSpec[]) => said.map(({ key }) => key);
+
+describe('the screens', () => {
+  it('set the module up, post the button and verify through it', async () => {
+    const { made, command, press } = part(bot);
+    expect(keys(await command('roles.settings'))).toEqual(['roles.settings.screen']);
+    await press('join', await revision(), []);
+    await press('join', await revision(), [JOIN]);
+    await press('role', await revision(), [VERIFIED]);
+    await press('channel', await revision(), [CHANNEL]);
+    await press('age', await revision(), ['1']);
+    await press('raid', `off-${await revision()}`);
+    expect(await settings()).toMatchObject({ joinRoleIds: [JOIN], minAccountAgeDays: 1, raidPause: false });
+    expect(keys(await press('age', await revision(), ['2']))).toEqual(['errors.invalid_input']);
+    expect(keys(await press('join', '0', [JOIN]))).toEqual(['roles.settings.screen', 'errors.stale_revision']);
+    expect(keys(await press('post', await revision()))).toEqual(['roles.settings.screen']);
+    expect(keys(await press('back', 'back'))).toEqual(['roles.settings.screen']);
+
+    await made.members?.arrived(GUILD, [{ userId: ANA, joinedAt: null, kind: 'screened', pending: false }]);
+    await made.members?.rolesChanged?.(GUILD);
+    await made.members?.stop?.();
+    await bot.send('GUILD_MEMBER_ADD', member(ANA));
+    const hers = part(bot, ANA);
+    const messageId = (await settings())['verificationMessageId'] as string;
+    expect(keys(await hers.press('verify', 'v', [], messageId))).toEqual(['roles.verify.done']);
+    expect(keys(await hers.press('verify', 'v', [], id(999)))).toEqual(['errors.role_not_offered']);
+    expect(keys(await hers.command('roles.verify'))).toEqual(['roles.verify.done']);
+    timedOut = new Date(clock + HOUR).toISOString();
+    expect(keys(await hers.command('roles.verify'))).toEqual(['roles.verify.timedOut']);
+  });
+
+  it('say why they cannot post', async () => {
+    const { press } = part(bot);
+    expect(keys(await press('post', await revision()))).toEqual([
+      'roles.settings.screen',
+      'roles.settings.errors.notConfigured',
+    ]);
+    await press('channel', await revision(), [CHANNEL]);
+    discordDown = true;
+
+    expect(keys(await press('post', await revision()))).toEqual([
+      'roles.settings.screen',
+      'roles.settings.errors.postFailed',
+    ]);
+  });
+
+  it('ask before a role that members already hold is offered, and take only the yes of who asked', async () => {
+    await bot.send('GUILD_MEMBER_ADD', member(ANA, { roles: [MODS] }));
+    await query('UPDATE empirebot.guild_role SET permissions = 0 WHERE role_id = $1', [MODS]);
+    const { press } = part(bot);
+    const [asked] = await press('join', await revision(), [MODS]);
+    expect(asked).toMatchObject({ key: 'errors.confirm_role_settings', params: { holders: 1, hidden: 0 } });
+    const token = asked?.buttons?.[0]?.shortId ?? '';
+
+    expect(keys(await part(bot, ANA).press('confirm', token))).toEqual(['errors.stale_revision']);
+    expect(keys(await press('confirm', token))).toEqual(['roles.settings.screen']);
+    expect(await settings()).toMatchObject({ joinRoleIds: [MODS] });
+    expect(keys(await press('confirm', token))).toEqual(['errors.stale_revision']);
+  });
+
+  it('show nothing to who may not set it up', async () => {
+    await bot.send('GUILD_MEMBER_ADD', member(ANA));
+    const { command, press } = part(bot, ANA);
+
+    expect((await command('roles.settings'))[0]?.key).toMatch(/^errors\./);
+    expect((await press('back', 'back'))[0]?.key).toMatch(/^errors\./);
+    expect((await press('post', '1')).at(-1)?.key).toMatch(/^errors\./);
+    expect(await settings()).toMatchObject({ verificationMessageId: null });
+  });
+
+  it('do not show what was deleted as chosen, and warn of what the bot lacks', async () => {
+    await save(bot, { verificationChannelId: CHANNEL });
+    await bot.send('GUILD_ROLE_UPDATE', { guild_id: GUILD, role: role(BOT_ROLE, 1, TALK) });
+    await bot.send('GUILD_ROLE_DELETE', { guild_id: GUILD, role_id: VERIFIED });
+    channels = [];
+
+    const [screen] = await part(bot).command('roles.settings');
+
+    expect(screen?.selects?.[1]).toMatchObject({ selected: [] });
+    expect(screen?.lines?.map(({ key }) => key)).toEqual(
+      expect.arrayContaining(['roles.settings.warnings.noManageRoles', 'roles.settings.warnings.noChannel']),
+    );
   });
 });

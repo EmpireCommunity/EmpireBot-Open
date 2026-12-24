@@ -515,6 +515,7 @@ describe('the role service', () => {
       logger,
       now: () => time,
       pending: async () => false,
+      botMayGive: async () => true,
       port: {
         timedOutUntil: async () => null,
         addRole: async (person, roleId, { reason, signal }) => {

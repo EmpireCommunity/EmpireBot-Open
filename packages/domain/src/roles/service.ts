@@ -14,6 +14,7 @@ const CALL_MS = 10_000;
 const RETRY_ALERT_MS = 10 * 60_000;
 /** How long after an alert before the same role may be told of again, once it was given in between. */
 const ALERT_AGAIN_MS = 24 * 60 * 60_000;
+const MANAGE_ROLES = 'manage-roles';
 /** The refusals that say the role itself became unsafe to give. */
 const UNSAFE: ReadonlySet<string> = new Set(['errors.role_permissions', 'errors.role_grants']);
 
@@ -22,6 +23,8 @@ export interface RoleServiceOptions {
   readonly port: Pick<RolePort, 'addRole' | 'timedOutUntil'>;
   /** What the mirror knows of rules screening; null when it does not. */
   readonly pending: (person: Person) => Promise<boolean | null>;
+  /** Whether the bot holds Manage Roles: without it Discord refuses every call, and counts each. */
+  readonly botMayGive: (guildId: string) => Promise<boolean>;
   readonly configuration: Pick<ConfigurationService, 'isModuleEnabled' | 'readSettings'>;
   /** Where staff hear that a configured role is no longer given. */
   readonly alerts: Pick<AlertService, 'tell'>;
@@ -58,19 +61,20 @@ export function createRoleService(options: RoleServiceOptions): RoleService {
   // memory: a restart tells again.
   const told = new Map<string, { readonly at: number; readonly next: number }>();
 
-  async function tellUnsafe(guildId: string, roleId: string): Promise<void> {
-    const key = `${guildId}:${roleId}`;
+  // `subject` is the role that became unsafe, or what the bot itself lacks.
+  async function tellOnce(guildId: string, subject: string, line: Parameters<AlertService['tell']>[1]): Promise<void> {
+    const key = `${guildId}:${subject}`;
     const at = now();
     if (at < (told.get(key)?.next ?? 0)) return;
     // Held before the post, so that a burst of joins posts it once.
     told.set(key, { at, next: Infinity });
-    const delivered = await alerts.tell(guildId, { key: 'roles.alerts.unsafe', params: { role: roleId } });
+    const delivered = await alerts.tell(guildId, line);
     if (!delivered) told.set(key, { at, next: now() + RETRY_ALERT_MS });
   }
 
   // Not at once: whether a role may be given can depend on who asks, and members taking turns would repeat the alert.
-  function given(guildId: string, roleId: string): void {
-    const key = `${guildId}:${roleId}`;
+  function given(guildId: string, subject: string): void {
+    const key = `${guildId}:${subject}`;
     const last = told.get(key);
     if (last?.next === Infinity) told.set(key, { at: last.at, next: last.at + ALERT_AGAIN_MS });
   }
@@ -101,9 +105,17 @@ export function createRoleService(options: RoleServiceOptions): RoleService {
   ): Promise<Outcome> {
     const decision = await authorizer.authorize(request);
     if (!decision.allowed) {
-      if (UNSAFE.has(decision.reasonKey)) await tellUnsafe(person.guildId, roleId);
+      if (UNSAFE.has(decision.reasonKey)) {
+        const line = { key: 'roles.alerts.unsafe', params: { role: roleId } };
+        await tellOnce(person.guildId, roleId, line);
+      }
       return { ok: false, reasonKey: decision.reasonKey };
     }
+    if (!(await options.botMayGive(person.guildId))) {
+      await tellOnce(person.guildId, MANAGE_ROLES, { key: 'roles.alerts.noManageRoles' });
+      return unverified('noPermission');
+    }
+    given(person.guildId, MANAGE_ROLES);
     const signal = AbortSignal.timeout(callLimitMs);
     let result: CallResult;
     try {
@@ -126,6 +138,8 @@ export function createRoleService(options: RoleServiceOptions): RoleService {
     // Only the button the bot posted and staff have not replaced since.
     const replaced = messageId !== undefined && messageId !== settings['verificationMessageId'];
     if (roleId === null || replaced) return refuse('role_not_offered');
+    // Nothing to change, so Discord is not asked.
+    if (interaction.actorRoleIds.includes(roleId)) return { ok: true };
     const request = {
       guildId,
       actor: { kind: 'member', userId },

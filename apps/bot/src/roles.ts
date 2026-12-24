@@ -1,7 +1,7 @@
 import type { ModuleManifest, RolePort } from '@empirecommunity/bot-contracts';
 import type { AlertService, Authorizer, ConfigurationService, Logger } from '@empirecommunity/bot-core';
 import { loadMemberPending, type Pool } from '@empirecommunity/bot-db';
-import { createJoinQueue, createRoleService, createRoleSetup } from '@empirecommunity/bot-domain';
+import { botManagesRoles, createJoinQueue, createRoleService, createRoleSetup } from '@empirecommunity/bot-domain';
 import type { BotApp } from '@empirecommunity/bot-gateway';
 import { type RoleServices, verificationMessage } from '@empirecommunity/bot-modules/roles/bot';
 
@@ -36,6 +36,7 @@ export function composeRoles(options: {
     alerts,
     logger,
     pending: (person) => loadMemberPending(pool, person),
+    botMayGive: (guildId) => botManagesRoles(pool, guildId, options.app()?.botUserId()),
   });
   const setup = createRoleSetup({
     pool,

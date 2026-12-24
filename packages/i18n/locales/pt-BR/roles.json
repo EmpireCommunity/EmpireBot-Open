@@ -5,7 +5,8 @@
     "dropped_one": "{{count}} membro ficou sem cargo de entrada: entrou gente demais de uma vez.",
     "dropped_other": "{{count}} membros ficaram sem cargo de entrada: entrou gente demais de uma vez.",
     "staffBelow": "O cargo de equipe <@&{{role}}> está abaixo do cargo do bot, então quem tivesse o token do bot poderia dá-lo. Suba-o acima do cargo do bot.",
-    "dropped_many": "{{count}} membros ficaram sem cargo de entrada: entrou gente demais de uma vez."
+    "dropped_many": "{{count}} membros ficaram sem cargo de entrada: entrou gente demais de uma vez.",
+    "noManageRoles": "O bot não tem Gerenciar cargos, então não deu o cargo. Conceda a permissão ao cargo do bot."
   },
   "commands": {
     "name": "cargos",
@@ -68,7 +69,8 @@
       "botChannel": "O bot não consegue ver e escrever nesse canal.",
       "actorChannel": "Você não consegue ver e escrever nesse canal, então não pode escolhê-lo.",
       "notConfigured": "Escolha primeiro um cargo de verificação e um canal.",
-      "postFailed": "O Discord não aceitou a mensagem. Confira as permissões do bot no canal."
+      "postFailed": "O Discord não aceitou a mensagem. Confira as permissões do bot no canal.",
+      "posting": "O botão já está sendo publicado."
     },
     "moreOpens_many": "e mais {{count}} canais",
     "moreWarnings_many": "e mais {{count}} avisos"
@@ -84,6 +86,7 @@
     "tooNew_one": "Sua conta precisa ter pelo menos {{count}} dia para se verificar aqui.",
     "tooNew_other": "Sua conta precisa ter pelo menos {{count}} dias para se verificar aqui.",
     "inProgress": "Sua verificação já está em andamento.",
-    "tooNew_many": "Sua conta precisa ter pelo menos {{count}} dias para se verificar aqui."
+    "tooNew_many": "Sua conta precisa ter pelo menos {{count}} dias para se verificar aqui.",
+    "noPermission": "Não consegui te dar o cargo: falta uma permissão ao bot. A equipe foi avisada."
   }
 }

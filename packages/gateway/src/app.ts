@@ -37,7 +37,7 @@ import type { GatewayPorts } from './ports.js';
 import { createRegistry, type InstalledModule } from './registry.js';
 import { createRenderer } from './render.js';
 import { NO_MENTIONS } from './responder.js';
-import { createRolePort } from './role-port.js';
+import { createRolePort, until } from './role-port.js';
 import { type DeliveredChannel, deliveredChannelOf } from './roles.js';
 import { createRouter } from './router.js';
 
@@ -264,7 +264,7 @@ export function createBotApp(options: BotAppOptions): BotApp {
       flags: MessageFlags.SuppressEmbeds,
       allowed_mentions: { parse: [] },
     };
-    const posted = await rest.post(Routes.channelMessages(channelId), { body, signal });
+    const posted = await until(signal, rest.post(Routes.channelMessages(channelId), { body, signal }));
     return (posted as { readonly id: string }).id;
   };
 

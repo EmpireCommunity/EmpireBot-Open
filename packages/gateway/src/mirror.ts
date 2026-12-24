@@ -324,6 +324,8 @@ function createSync(context: Context): MemberSync {
         server.held = null;
         if (arrivals.length > 0) deps.arrived?.(guildId, arrivals);
         context.sync.saved(guildId);
+        // Roles may have changed while the bot was away, its own among them.
+        deps.roleChanged?.(guildId);
         deps.logger.info('mirror.synced', { guildId, members: members.length });
       });
     },
