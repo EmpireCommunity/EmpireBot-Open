@@ -59,6 +59,8 @@ const RIGHTS: Record<string, { bot: string; web: string }> = {
   guild_alert_channel: CONFIGURATION,
   member_block: { bot: 'SIUD', web: '' },
   staff_suspension: { bot: 'SIUD', web: '' },
+  moderation_case: { bot: 'SIUD', web: '' },
+  moderation_counter: { bot: 'SIUD', web: '' },
   // web inserts by column only, never the date: see COLUMN_RIGHTS.
   staff_verification: { bot: 'SD', web: 'SD' },
   schema_migration: { bot: '', web: '' },

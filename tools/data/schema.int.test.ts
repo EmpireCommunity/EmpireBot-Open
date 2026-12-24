@@ -7,8 +7,10 @@ import { coreManifest } from '../../packages/core/src/manifest.js';
 import { createTestDatabase, runMigrate, type TestDatabase } from '../../packages/core/src/testkit/database.testkit.js';
 import { sharedMigrations } from '../../packages/db/src/index.js';
 import { sampleMigrations } from '../../packages/db/src/sample.js';
+import { moderationData } from '../../packages/modules/src/moderation/data.js';
 
-const manifests = [coreManifest, ...installedManifests];
+// The moderation module is not installed yet: its tables are declared all the same.
+const manifests = [coreManifest, ...installedManifests, { id: 'moderation', data: moderationData }];
 const declared = manifests.flatMap(({ data }) => data.fields.map(({ table, column }) => `${table}.${column}`));
 
 // Ids of servers, roles, channels and modules, names of things, codes, and contents that by contract name no member
@@ -29,6 +31,8 @@ const NO_PERSON: Readonly<Record<string, readonly string[]>> = {
   guild_alert_channel: ['guild_id', 'channel_id'],
   member_block: ['guild_id'],
   staff_suspension: ['guild_id'],
+  moderation_case: ['guild_id', 'kind', 'request_id', 'state', 'closed_as', 'link_origin'],
+  moderation_counter: ['guild_id'],
   permission_revision: ['guild_id'],
   privacy_request: ['id', 'guild_id', 'kind', 'status'],
   deletion_tombstone: ['guild_id', 'scope'],

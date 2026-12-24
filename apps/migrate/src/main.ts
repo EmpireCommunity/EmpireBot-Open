@@ -21,6 +21,8 @@ await runProcess('migrate', async () => {
     series: [sharedMigrations, sampleMigrations],
     manifests,
     memberGraceDays: config.memberGraceDays,
+    caseRetentionDays: config.caseRetentionDays,
+    caseLinkDays: config.caseLinkDays,
     logger,
   });
 });

@@ -86,6 +86,9 @@ services:
       DATABASE_USER: empirebot_migrator
       # Days between a departure and the purge of its data.
       MEMBER_GRACE_DAYS: ${MEMBER_GRACE_DAYS:-30}
+      # Days a moderation case is kept after closing, and after its member erased their data or left.
+      CASE_RETENTION_DAYS: ${CASE_RETENTION_DAYS:-365}
+      CASE_LINK_DAYS: ${CASE_LINK_DAYS:-365}
     secrets:
       - source: db_migrator_password
         target: database_password

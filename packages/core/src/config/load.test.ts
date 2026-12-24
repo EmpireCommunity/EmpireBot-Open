@@ -57,7 +57,13 @@ describe('configuration', () => {
     expect(loaded.discordBotToken.reveal()).toBe('synthetic-token');
     expect(loaded).not.toHaveProperty('sessionKey');
     expect(loadWebConfig(web).healthPort).toBe(8082);
-    expect(Object.keys(loadMigrateConfig(database)).sort()).toEqual(['database', 'logLevel', 'memberGraceDays']);
+    expect(Object.keys(loadMigrateConfig(database)).sort()).toEqual([
+      'caseLinkDays',
+      'caseRetentionDays',
+      'database',
+      'logLevel',
+      'memberGraceDays',
+    ]);
   });
 
   it('reads a secret from its file, without the line ends at the end and with nothing else removed', () => {
@@ -143,6 +149,16 @@ describe('configuration', () => {
     const refused = failure(() => loadMigrateConfig({ ...database, MEMBER_GRACE_DAYS: value }));
 
     expect(keys(refused)).toEqual(['MEMBER_GRACE_DAYS']);
+  });
+
+  it.each(['CASE_RETENTION_DAYS', 'CASE_LINK_DAYS'])('reads %s, a year when unset, from 1 to 3650 days', (key) => {
+    const field = key === 'CASE_RETENTION_DAYS' ? 'caseRetentionDays' : 'caseLinkDays';
+
+    expect(loadMigrateConfig(database)[field]).toBe(365);
+    expect(loadMigrateConfig({ ...database, [key]: '3650' })[field]).toBe(3650);
+    for (const value of ['0', '3651', '1y']) {
+      expect(keys(failure(() => loadMigrateConfig({ ...database, [key]: value })))).toEqual([key]);
+    }
   });
 
   it.each([

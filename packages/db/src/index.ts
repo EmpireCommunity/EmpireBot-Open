@@ -69,7 +69,7 @@ export type { OwnerSession } from './migrate.js';
 export { createMirrorStore, markMirrorStale } from './mirror.js';
 export { MigrationError, planMigrations, readSeries } from './plan.js';
 export type { AppliedMigration, Migration, MigrationSeries, SeriesFiles } from './plan.js';
-export { setMemberGraceDays } from './retention.js';
+export { setCaseRetention, setMemberGraceDays } from './retention.js';
 export { personFilter } from './person.js';
 export type { PersonFilter } from './person.js';
 export {
@@ -105,3 +105,4 @@ export {
   markSuspensionAnnounced,
 } from './suspensions.js';
 export type { PendingSuspension } from './suspensions.js';
+export { eraseFromCases, eraseServerCases, exportCases, purgeCases } from './moderation-data.js';
