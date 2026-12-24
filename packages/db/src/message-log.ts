@@ -166,7 +166,8 @@ const listed = (column: 'channel_id' | 'parent_channel_id') => `
      WHERE x.guild_id = i.guild_id AND x.${column} = i.id LIMIT $2) AS found`;
 const OF_IGNORED = `
   WITH named AS (
-    SELECT s.guild_id, CASE WHEN l.id ~ '^[0-9]{1,18}$' THEN l.id::bigint END AS id
+    SELECT s.guild_id,
+           CASE WHEN l.id ~ '^[0-9]+$' AND pg_input_is_valid(l.id, 'bigint') THEN l.id::bigint END AS id
       FROM empirebot.guild_setting s
      CROSS JOIN LATERAL jsonb_array_elements_text(
        (s.data -> 'ignoredChannelIds') || jsonb_build_array(s.data -> 'noticeChannelId')) AS l(id)

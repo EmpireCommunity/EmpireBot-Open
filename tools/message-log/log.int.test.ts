@@ -33,14 +33,19 @@ import { createMessagePipeline } from '../../packages/gateway/src/message-pipeli
 import { messageLogBotPart } from '../../packages/modules/src/message-log/bot.js';
 import { messageLogData } from '../../packages/modules/src/message-log/data.js';
 
-const HERE = '1';
-const THERE = '2';
-const MEMBER = '10';
-const ANOTHER = '11';
-const CHANNEL = '500';
-const IGNORED = '501';
-const NOTICES = '502';
-const CATEGORY = '600';
+// The length of a Discord id of today: what takes a shorter one only would pass with made-up ids.
+const id = (end: number) => String(1_300_000_000_000_000_000n + BigInt(end));
+const HERE = id(1);
+const THERE = id(2);
+const MEMBER = id(10);
+const ANOTHER = id(11);
+const CHANNEL = id(500);
+const IGNORED = id(501);
+const NOTICES = id(502);
+const CATEGORY = id(600);
+/** The largest number the database holds, and one past it. */
+const LARGEST = '9223372036854775807';
+const TOO_LARGE = '9223372036854775808';
 const DAY = 86_400_000;
 // The CI job also looks for it in the log of the database.
 const MARKED = 'qx7-marked-text';
@@ -325,21 +330,24 @@ describe('the purge', () => {
 
   it('removes the channels now ignored and the members gone longer than the grace, and only those', async () => {
     const at = NOW - DAY;
-    const ignored = created({ postedAt: at, channelId: '503' });
-    const thread = created({ postedAt: at, channelId: '504', threadParentId: '503' });
-    const inCategory = created({ postedAt: at, channelId: '505' });
-    const inThreadOfCategory = created({ postedAt: at, channelId: '506', threadParentId: '505' });
-    const notices = created({ postedAt: at, channelId: '507' });
+    const ignored = created({ postedAt: at, channelId: id(503) });
+    const thread = created({ postedAt: at, channelId: id(504), threadParentId: id(503) });
+    const inCategory = created({ postedAt: at, channelId: id(505) });
+    const inThreadOfCategory = created({ postedAt: at, channelId: id(506), threadParentId: id(505) });
+    const notices = created({ postedAt: at, channelId: id(507) });
+    const largest = created({ postedAt: at, channelId: LARGEST });
     const gone = created({ postedAt: at, authorId: ANOTHER });
     const kept = created({ postedAt: at });
-    const elsewhere = created({ postedAt: at, guildId: THERE, authorId: ANOTHER, channelId: '503' });
-    await write(ignored, thread, inCategory, inThreadOfCategory, notices, gone, kept, elsewhere);
+    const elsewhere = created({ postedAt: at, guildId: THERE, authorId: ANOTHER, channelId: id(503) });
+    await write(ignored, thread, inCategory, inThreadOfCategory, notices, largest, gone, kept, elsewhere);
     await query(
       `INSERT INTO empirebot.guild_channel (guild_id, channel_id, parent_id, type, position, name, hidden, overwrites)
-       VALUES ($1, '505', $2, 0, 0, 'c', false, '[]')`,
-      [HERE, CATEGORY],
+       VALUES ($1, $3, $2, 0, 0, 'c', false, '[]')`,
+      [HERE, CATEGORY, id(505)],
     );
-    await settings(HERE, { ...RECORDING, ignoredChannelIds: ['503', CATEGORY], noticeChannelId: '507' });
+    // What the database cannot hold as an id names nothing, and stops nothing.
+    const ignoredChannelIds = [id(503), CATEGORY, LARGEST, TOO_LARGE, '99999999999999999999', 'none', ''];
+    await settings(HERE, { ...RECORDING, ignoredChannelIds, noticeChannelId: id(507) });
     await query('INSERT INTO empirebot.member (guild_id, user_id, left_at) VALUES ($1, $2, $3)', [
       HERE,
       ANOTHER,
@@ -354,9 +362,9 @@ describe('the purge', () => {
   });
 
   it('removes nothing by the list of a settings version it does not know', async () => {
-    const message = created({ postedAt: NOW - DAY, channelId: '503' });
+    const message = created({ postedAt: NOW - DAY, channelId: id(503) });
     await write(message);
-    await settings(HERE, { ...RECORDING, ignoredChannelIds: ['503'] }, 2);
+    await settings(HERE, { ...RECORDING, ignoredChannelIds: [id(503)] }, 2);
 
     await purge().purge();
 
@@ -632,7 +640,7 @@ describe('the text of a member', () => {
 
     // A NUL and half of a pair, and a server the mirror does not hold.
     send(HERE, first, `${MARKED} \u0000 \uD800`);
-    send('3', idAt(Date.now()), MARKED);
+    send(id(3), idAt(Date.now()), MARKED);
     send(THERE, idAt(Date.now()), `${MARKED} there`);
     await pipeline.idle();
     pipeline.dispatch('MESSAGE_UPDATE', {
