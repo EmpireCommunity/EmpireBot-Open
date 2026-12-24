@@ -176,7 +176,8 @@ for.
 - Each read writes its `audit_event` in the transaction of the read, before the answer: the reader and the message or
   channel; a member filtered by is the row's target, never its detail; no content. A refusal for the channel is recorded
   as `denied`.
-- At most **30 reads per reader in 10 minutes**, counted from those rows; past it the read is refused and staff are told:
+- At most **30 reads per reader in 10 minutes**, counted from those rows under one lock of the reader, so that
+  parallel reads cannot pass it; past it the read is refused and staff are told:
   a stolen account must not copy the log.
 
 ## Never written anywhere else
