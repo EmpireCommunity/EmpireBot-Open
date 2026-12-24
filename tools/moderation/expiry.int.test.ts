@@ -127,8 +127,9 @@ async function seed({ guildId = A, userId = MEMBER, endsIn = -HOUR / 4, ...more 
   );
   await query(
     `INSERT INTO empirebot.moderation_case
-       (guild_id, number, kind, target_id, author_id, reason, request_id, state, created_at, ends_at, closed_at, closed_as)
-     VALUES ($1, $2, 'ban', $3, $4, $5, $6, $7, $8, $9, $10, $11)`,
+       (guild_id, number, kind, target_id, author_id, author_erased, reason, request_id, state, created_at, ends_at,
+        closed_at, closed_as)
+     VALUES ($1, $2, 'ban', $3, $4, $4::bigint IS NULL, $5, $6, $7, $8, $9, $10, $11)`,
     [
       guildId,
       number,
