@@ -35,7 +35,8 @@ keys whose change is announced to staff, and a panel route declares whether its 
 ### Commands, components and intents
 
 Implemented by the runtime today: `id`, `queues`, `intents`, `capabilities`, `commands`, `components` and
-`defaultMemberPermissions`. The module system adds `botPermissions`, `settings` and `data`. `actions` and `events`
+`defaultMemberPermissions`. The module system adds `botPermissions`, `settings`, `data` and `systemOrigins` (what each of
+the module's own rules may do without a person: [permissions.md](permissions.md#actor-and-capability)). `actions` and `events`
 arrive with their first producer ([jobs.md](jobs.md)).
 
 | Part | Rule |
@@ -121,6 +122,10 @@ commands; 25 options or subcommands per level; 8000 characters per command); dow
 The id `core` is reserved for the manifest of the core itself, which declares its queues the same way; no module uses it,
 nor the id `bot`, which names the core's slash command.
 
+- An intent may depend on a host key: `MessageContent` is requested only with `MESSAGE_CONTENT_INTENT=true`
+  ([messages.md](messages.md#intents-and-permissions)); without it the modules that use it say what they cannot do.
+- A `systemOrigins` entry whose origin does not start with its module's id, or that names a capability no installed module
+  declares, fails the boot ([permissions.md](permissions.md#system-origins)).
 - **Intents** are the union of the **installed** modules and of the core manifest, which declares `Guilds` and
   `GuildMembers`. They are fixed at
   Identify, so a per-server switch never changes them. `MessageContent` is requested only if an installed module needs
@@ -183,11 +188,17 @@ refusal is ephemeral. An interaction without a server is refused.
 - Every user-facing string comes from the module's i18n namespace, in both languages.
 - Logs carry ids and event types only: no message content, names or interaction tokens.
 
+## Message events
+
+A bot part may handle message events ([messages.md](messages.md#path-of-a-message-event)), declaring one **stage**:
+`guard` (may remove the message), `record` or `consume` (not run when the guard acted). Stages run in that order, so no
+module imports or names another. A handler gets only the fields its stage may read, and runs only where its module is on.
+
 ## Turning a module off
 
 Commands answer with the notice, events and jobs stop, data stays until deleted. "My data" hooks and retention purge
-**keep running** for every installed module, enabled or not. The recovery and the purge of
-[moderation](moderation.md) also run where it is off.
+**keep running** for every installed module, enabled or not. The recovery, expiry of temporary bans, reconciliation
+and purge of [moderation](moderation.md) also run where it is off.
 
 ## Sample module
 

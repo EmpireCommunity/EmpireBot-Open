@@ -16,6 +16,7 @@ security before code and **approved by the maintainers on 2026-12-08**. Threat m
 | [runtime.md](runtime.md) | configuration, secrets and database roles | T-22 | RT-1 to RT-3 |
 | [joining-roles.md](joining-roles.md) (**proposed**) | role on join, verification, welcome, role panels, staff and temporary roles | F1 | role grants, personal data, bot output |
 | [moderation.md](moderation.md) (**proposed**) | punishments, cases, staff limit | F1 | punishments, staff powers, personal data |
+| [messages.md](messages.md) (**proposed**) | message events: automod, message log and later consumers | F1 | message content, automatic punishment, bot output |
 
 A change to a contract is announced to those who build on it and states the migration path.
 
@@ -52,7 +53,8 @@ the same day. It stays **proposed** until the maintainers approve it; the code i
 
 **Proposed**: [moderation.md](moderation.md) lists what it changes in the permissions, module, runtime and data
 contracts ([table](moderation.md#changes-this-makes-elsewhere)). Builders affected: `core`, `db`, `gateway` and the apps;
-new migrations and configuration keys with defaults; nothing published yet.
+new migrations and configuration keys with defaults; nothing published yet. [Temporary bans](moderation.md#temporary-bans)
+add a migration, a queue (run `migrate` before the new `bot`) and no configuration key or new permission.
 
 ## Requirements already fixed for later contracts
 
