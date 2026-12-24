@@ -467,6 +467,32 @@ describe('/bot permissions', () => {
     expect(notice?.content).toBe(said('core.permissions.cleared.role', { ids: ROLE }));
   });
 
+  it('asks before it gives a capability to a role that members hold, and takes one yes from who chose', async () => {
+    await query('INSERT INTO empirebot.member_role (guild_id, user_id, role_id) VALUES ($1, $2, $3)', [
+      GUILD,
+      USER,
+      SPARE,
+    ]);
+    try {
+      const screen = await openSubject('capability', 'lab.manage');
+      const [, asked] = await interact(select(idOf(screen, 'perm-allow'), [SPARE]), OWNER, 2);
+      expect(asked?.content).toContain(said('errors.confirm_role_held'));
+      expect(asked?.content).toContain(said('core.permissions.heldLine', { role: SPARE, count: 1 }));
+      expect(await grants()).toEqual([]);
+
+      const confirm = idOf(asked, 'perm-confirm');
+      const [other] = await interact(button(confirm), OTHER);
+      expect(other?.content).toBe(DENIED);
+      const [confirmed] = await interact(button(confirm));
+      expect(confirmed?.content).toBe(said('core.permissions.confirmed'));
+      const [again] = await interact(button(confirm));
+      expect(again?.content).toBe(said('errors.stale_revision'));
+      expect(await grants()).toEqual([{ role_id: SPARE, capability: 'lab.manage', effect: 'allow' }]);
+    } finally {
+      await query('DELETE FROM empirebot.member_role WHERE role_id = $1', [SPARE]);
+    }
+  });
+
   it('offers a waiting time written elsewhere, so that it can be cleared', async () => {
     await query(
       `INSERT INTO empirebot.command_rule (guild_id, command_key, subject_type, subject_id, cooldown_seconds)
