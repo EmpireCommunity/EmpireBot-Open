@@ -169,15 +169,20 @@ export function createMessagePipeline(deps: MessagePipelineDependencies): Messag
     track(runConsumers(message, on).finally(() => consuming.release(guildId)));
   };
 
+  // Async, so that a guard that throws at once fails like one whose promise is rejected.
+  const runGuard = async (stage: Stage<'guard'>, message: GuardedMessage, on: Modules) => {
+    const { content, ...consumed }: GuardedMessage = message;
+    const action = await stage.check({ ...consumed, content });
+    if (action) actions.push(message.guildId, action);
+    else consume(consumed, on);
+  };
+
   // The guard's place is held until it has decided. A guard that fails leaves the message unconsumed.
   const check = (stage: Stage<'guard'>, message: GuardedMessage, on: Modules) => {
     const { guildId } = message;
     if (!handling.take(guildId)) return drops.add(guildId, 'handling');
-    const { content, ...consumed }: GuardedMessage = message;
     track(
-      stage
-        .check({ ...consumed, content })
-        .then((action) => (action ? actions.push(guildId, action) : consume(consumed, on)))
+      runGuard(stage, message, on)
         .catch((error: unknown) => drops.add(guildId, 'check_failed', error))
         .finally(() => handling.release(guildId)),
     );

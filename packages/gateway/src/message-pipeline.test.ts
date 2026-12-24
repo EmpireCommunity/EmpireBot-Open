@@ -365,6 +365,39 @@ describe('message stages', () => {
     expect(JSON.stringify([test.entries, broken.entries])).not.toContain('zebra');
   });
 
+  it('counts a guard that throws at once, gives its place back and checks the next message', async () => {
+    const test = setup();
+    test.check.mockImplementation(() => {
+      throw new Error('at once');
+    });
+    const sent = MESSAGE_LIMITS.handling.perServer + 1;
+
+    // The first waits for the switches, the others do not.
+    for (let id = 0; id < sent; id += 1) {
+      test.send(create(id));
+      await settle();
+    }
+
+    expect(test.check).toHaveBeenCalledTimes(sent);
+    expect(test.consume).not.toHaveBeenCalled();
+    expect(test.dropped()).toMatchObject([{ guildId: GUILD, kind: 'check_failed', count: sent }]);
+  });
+
+  it('counts an action, a consumer and a record handler that throw at once', async () => {
+    const fail = (): never => {
+      throw new Error('at once');
+    };
+    const test = setup({ check: async (message) => (message.messageId === '1' ? fail : null) });
+    test.consume.mockImplementation(fail);
+    test.record.mockImplementation(fail);
+
+    test.send(create(1));
+    test.send(create(2));
+    await test.pipeline.idle();
+
+    expect(test.dropped().map(({ kind }) => kind).sort()).toEqual(['action_failed', 'consume_failed', 'record_failed']);
+  });
+
   it('refuses at boot a second guard, and a module that handles messages without the intent', () => {
     const guard: MessageHandler = { stage: 'guard', check: async () => null };
     const build = (modules: InstalledModule[]) => () =>
