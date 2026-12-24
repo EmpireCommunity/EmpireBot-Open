@@ -89,6 +89,11 @@ const slashOf = (name: string, options: object[]) => ({
 });
 const dataCommand = (sub: 'export' | 'delete') =>
   slashOf('bot', [{ type: 2, name: 'data', options: [{ type: 1, name: sub, options: [] }] }]);
+/** A click on the confirmation, which was sent for that member alone (flag 64), so that its update is too. */
+function click(customId: string) {
+  const payload = button(customId);
+  return { ...payload, message: { ...payload.message, flags: 64 } };
+}
 const hello = slashOf('sample', [{ type: 1, name: 'hello', options: [] }]);
 
 const dispatch = (type: string, payload: unknown) =>
@@ -397,7 +402,7 @@ describe('/bot data delete', () => {
     ['another member', OTHER, GUILD],
     ['the same member in another server', USER, ELSEWHERE],
   ])('does nothing when %s clicks its button', async (_, userId, guildId) => {
-    const answer = await interact(button(confirm), userId, guildId);
+    const answer = await interact(click(confirm), userId, guildId);
 
     expect(answer.content).toBe(said('core.data.delete.expired'));
     await expectNothingDone();
@@ -411,7 +416,7 @@ describe('/bot data delete', () => {
       ]);
     await age(5);
 
-    const answer = await interact(button(confirm), USER);
+    const answer = await interact(click(confirm), USER);
 
     expect(answer.content).toBe(said('core.data.delete.expired'));
     await expectNothingDone();
@@ -419,7 +424,7 @@ describe('/bot data delete', () => {
   });
 
   it('deletes what the contract says once confirmed, and a second click does nothing', async () => {
-    const answer = await interact(button(confirm), USER);
+    const answer = await interact(click(confirm), USER);
 
     expect(answer.content).toBe(said('core.data.delete.started'));
     await erased(requestId);
@@ -440,7 +445,7 @@ describe('/bot data delete', () => {
     });
     expect(await tombstones()).toEqual([{ guild_id: GUILD, user_id: USER, scope: 'member' }]);
 
-    const again = await interact(button(confirm), USER);
+    const again = await interact(click(confirm), USER);
 
     expect(again.content).toBe(said('core.data.delete.expired'));
     expect(await tombstones()).toHaveLength(1);

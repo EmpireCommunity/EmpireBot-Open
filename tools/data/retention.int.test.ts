@@ -79,7 +79,12 @@ async function seed(on = database) {
         on,
       );
       await query('INSERT INTO empirebot.member_role (guild_id, user_id, role_id) VALUES ($1, $2, 5)', both, on);
-      await query('INSERT INTO empirebot.sample_greeting (guild_id, user_id) VALUES ($1, $2)', both, on);
+      // A fixed time: two databases seeded with this are compared.
+      await query(
+        `INSERT INTO empirebot.sample_greeting (guild_id, user_id, greeted_at) VALUES ($1, $2, '2026-01-01')`,
+        both,
+        on,
+      );
       await query(
         `INSERT INTO empirebot.audit_event (guild_id, actor_kind, actor_id, action, outcome, reason)
          VALUES ($1, 'member', $2, 'test.action', 'success', 'a reason')`,

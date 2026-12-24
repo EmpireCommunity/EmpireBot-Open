@@ -167,12 +167,22 @@ describe('a change of settings', () => {
     ]);
   });
 
+  it.each(['empirebot_web', 'empirebot_bot'] as const)('of the schema version alone, written by %s', async (role) => {
+    await stored();
+    await query('UPDATE empirebot.guild_setting SET schema_version = 9', [], role);
+
+    await alerts.deliver();
+
+    expect(keys()).toEqual(['core.alerts.settingSchema.changed']);
+    expect(await notices()).toBe(0);
+  });
+
   it.each([
     ['empirebot_web', ['core.alerts.settingVersion']],
     ['empirebot_bot', []],
-  ] as const)('of the schema version alone, written by %s', async (role, expected) => {
+  ] as const)('that rewrote it with no other key or version, written by %s', async (role, expected) => {
     await stored();
-    await query('UPDATE empirebot.guild_setting SET schema_version = 9', [], role);
+    await query('UPDATE empirebot.guild_setting SET revision = revision + 1', [], role);
 
     await alerts.deliver();
 
