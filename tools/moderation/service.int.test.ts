@@ -5,6 +5,7 @@ import { afterAll, afterEach, beforeAll, beforeEach, describe, expect, it } from
 import type {
   CallResult,
   DataClient,
+  ExportSection,
   MessageSpec,
   ModerationPort,
   ModuleManifest,
@@ -462,7 +463,7 @@ describe('a temporary ban', () => {
 
     const ends = await cases('ends_at');
     expect(ends).toEqual([{ ends_at: new Date(now + day) }, { ends_at: null }]);
-    const own = await moderationData.export({ db: database.pool('empirebot_bot') } as never, { guildId: HERE, userId: '1000' });
+    const own = (await moderationData.export({ db: database.pool('empirebot_bot') } as never, { guildId: HERE, userId: '1000' })) as readonly ExportSection[];
     expect(own[0]?.records[0]).toMatchObject({ endsAt: null });
   });
 
@@ -497,7 +498,7 @@ describe('a temporary ban', () => {
     expect(bans.has(MEMBER)).toBe(false);
     const history = await service().history(staff(PEER), MEMBER, 1);
     expect(history.ok && history.cases).toMatchObject([{ closedAs: 'expired', endsAt: new Date(now) }]);
-    const own = await moderationData.export({ db: database.pool('empirebot_bot') } as never, { guildId: HERE, userId: MEMBER });
+    const own = (await moderationData.export({ db: database.pool('empirebot_bot') } as never, { guildId: HERE, userId: MEMBER })) as readonly ExportSection[];
     expect(own[0]?.records[0]).toMatchObject({ closedAs: 'expired', endsAt: new Date(now) });
     const rows = await query(
       `SELECT target_id FROM empirebot.audit_event WHERE actor_id = 'moderation.expiry' AND outcome = 'success'`,

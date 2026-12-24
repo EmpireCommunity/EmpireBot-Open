@@ -10,7 +10,7 @@ export async function startDataJobs(
   data: Pick<DataService, 'runErase' | 'purge' | 'resumeErases'>,
 ): Promise<void> {
   await jobs.work('core.erase', (job) => data.runErase(String(job.data['requestId'])));
-  await jobs.work('core.purge', () => data.purge());
+  await jobs.work('core.purge', (job) => data.purge(job.signal));
   await jobs.schedule('core.purge', PURGE_CRON, {});
   // A confirmation whose job was lost with the process runs now.
   await data.resumeErases();

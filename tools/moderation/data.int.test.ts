@@ -7,6 +7,7 @@ import { createDataService } from '../../packages/core/src/data/service.js';
 import { coreManifest } from '../../packages/core/src/manifest.js';
 import { Secret } from '../../packages/core/src/secret.js';
 import {
+  collect,
   createTestDatabase,
   runMigrate,
   silentLogger,
@@ -118,7 +119,7 @@ describe('an export', () => {
   const exported = async (userId: string) => {
     const outcome = await service().export({ guildId: HERE, userId }, 1024 * 1024);
     if (!outcome.ok) throw new Error('no export');
-    return outcome.files.map(({ content }) => content).join('');
+    return (await collect(outcome.files)).map(({ content }) => content).join('');
   };
 
   it('holds the person’s cases with no id of staff, and the cases they made with no id of the member', async () => {

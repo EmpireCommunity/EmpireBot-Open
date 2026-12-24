@@ -73,6 +73,13 @@ export async function createTestDatabase(): Promise<TestDatabase> {
   };
 }
 
+/** Everything an async source gives, such as the files of an export. */
+export async function collect<Item>(source: AsyncIterable<Item>): Promise<Item[]> {
+  const items: Item[] = [];
+  for await (const item of source) items.push(item);
+  return items;
+}
+
 export function silentLogger(lines: string[] = []): Logger {
   return createLogger('test', 'debug', { write: (line: string) => void lines.push(line) });
 }
@@ -85,6 +92,7 @@ export function runMigrate(database: TestDatabase, overrides: Partial<MigrateSet
     memberGraceDays: 30,
     caseRetentionDays: 365,
     caseLinkDays: 365,
+    messageLogRetentionDays: 7,
     logger: silentLogger(),
     ...overrides,
   });

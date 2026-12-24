@@ -6,8 +6,11 @@ import { transaction } from './transaction.js';
 
 /** Privacy requests and deletion tombstones. Every age is by the clock of the database. */
 
-// One request of a member at a time: two asked for together cannot both pass the check.
-const oneAtATime = (db: DataClient, { guildId, userId }: Person) =>
+/**
+ * The member's privacy lock, held to the end of the transaction. One request of theirs runs at a time, and nothing of
+ * theirs is stored while a deletion is being confirmed.
+ */
+export const lockPerson = (db: DataClient, { guildId, userId }: Person) =>
   db.query('SELECT pg_advisory_xact_lock(hashtextextended($1, 0))', [`privacy:${guildId}:${userId}`]);
 
 // What never became a request that was handled is not kept.
@@ -24,7 +27,7 @@ async function dropUnhandled(db: DataClient, person: Person, kind: 'export' | 'e
 export async function openExportRequest(pool: Pool, person: Person, id: string): Promise<number | null> {
   const own = personFilter(person);
   return transaction(pool, async (client) => {
-    await oneAtATime(client, person);
+    await lockPerson(client, person);
     await dropUnhandled(client, person, 'export');
     const { rows } = await client.query<{ wait: number }>(
       `SELECT ceil(extract(epoch FROM (created_at + interval '1 hour' - now())))::int AS wait
@@ -56,7 +59,7 @@ export async function closeExportRequest(db: DataClient, id: string, delivered: 
 export async function openEraseRequest(pool: Pool, person: Person, id: string): Promise<void> {
   const own = personFilter(person);
   await transaction(pool, async (client) => {
-    await oneAtATime(client, person);
+    await lockPerson(client, person);
     await dropUnhandled(client, person, 'erase');
     await client.query(
       `INSERT INTO empirebot.privacy_request (id, guild_id, user_id, kind, status)
@@ -96,7 +99,7 @@ async function eraseLimit(db: DataClient, person: Person): Promise<EraseConfirma
 export async function confirmEraseRequest(pool: Pool, person: Person, id: string): Promise<EraseConfirmation> {
   const own = personFilter(person);
   return transaction(pool, async (client) => {
-    await oneAtATime(client, person);
+    await lockPerson(client, person);
     const { rowCount } = await client.query(
       `SELECT 1 FROM empirebot.privacy_request
         WHERE ${own.where} AND id = $3 AND kind = 'erase' AND status = 'awaiting_confirmation'

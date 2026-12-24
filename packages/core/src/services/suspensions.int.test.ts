@@ -1,6 +1,6 @@
 // Staff suspension against a real PostgreSQL with the rights of bot: what authorize refuses, who may lift it, and what
 // is kept of it.
-import { NO_MEMBER_DATA, type ModuleManifest } from '@empirecommunity/bot-contracts';
+import { NO_MEMBER_DATA, type ModuleManifest, type ExportSection } from '@empirecommunity/bot-contracts';
 import { purgeByAge, transaction } from '@empirecommunity/bot-db';
 import { afterAll, beforeAll, beforeEach, describe, expect, it } from 'vitest';
 
@@ -179,7 +179,8 @@ describe('what is kept of a suspension', () => {
   });
 
   it('is exported to its person with no id of who lifted it', async () => {
-    const sections = await coreData.export(context(), person(MOD));
+    // The core answers all of them at once.
+    const sections = (await coreData.export(context(), person(MOD))) as readonly ExportSection[];
 
     const found = sections.find(({ name }) => name === 'suspension');
     expect(Object.keys(found?.records[0] ?? {}).sort()).toEqual(['liftedAt', 'suspendedAt', 'suspends']);

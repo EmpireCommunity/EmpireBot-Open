@@ -102,6 +102,17 @@ restore. Export the tombstones regularly and keep the file apart from the backup
 like a backup, and keep it outside the clone, so that it never enters an image. An export adds to the file it finds,
 drops the entries past `TOMBSTONE_RETENTION_DAYS` and never writes over one it cannot read.
 
+Leave the text of messages out of your dumps: the message log keeps it for days, not for as long as a backup lives. A
+copy of the whole server or of the database volume holds it, so count how long you keep those in what your privacy
+policy states.
+
+```sh
+# Outside the clone, readable by you alone: it holds data of people.
+(umask 077; docker compose exec -T postgres pg_dump --username=postgres --dbname=empirebot --format=custom \
+  --exclude-table-data=empirebot.message_log_message \
+  --exclude-table-data=empirebot.message_log_version >~/empirebot.dump)
+```
+
 ```sh
 # A folder the container user (uid 1000) can write to.
 sudo install -d -o 1000 -m 700 /var/lib/empirebot-tombstones
@@ -114,7 +125,7 @@ tombstones export    # regularly, for example after each backup
 
 # Restoring an older backup: pause the scheduled export until the last command below. Before the bot starts:
 docker compose up migrate    # starts postgres too
-tombstones apply
+tombstones apply             # erases what was deleted since, then removes what is past its age
 docker compose up -d
 ```
 

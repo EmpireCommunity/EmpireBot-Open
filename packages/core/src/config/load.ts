@@ -72,6 +72,8 @@ export interface MigrateConfig extends CommonConfig {
   /** Days a moderation case is kept after closing, and after its member erased their data or left. */
   readonly caseRetentionDays: number;
   readonly caseLinkDays: number;
+  /** Days a stored message is kept, from when it was posted. */
+  readonly messageLogRetentionDays: number;
 }
 
 // The table "Secrets per process" of docs/contracts/runtime.md. The database password is every process's own.
@@ -179,6 +181,16 @@ function readDays(env: Environment, key: string, fallback: number) {
   return { days, problems };
 }
 
+// Read by migrate alone: it writes it to the database, where bot reads it. At most 30 days, whatever the host.
+function readMessageLogDays(env: Environment) {
+  const key = 'MESSAGE_LOG_RETENTION_DAYS';
+  const value = isSet(env, key) ? (env[key] ?? '') : '7';
+  const days = /^[0-9]{1,2}$/.test(value) ? Number(value) : 0;
+  const problems: ConfigProblem[] =
+    days >= 1 && days <= 30 ? [] : [{ key, reason: 'must be a number of days from 1 to 30' }];
+  return { days, problems };
+}
+
 // Only migrate reads them: it writes them to the database, where bot can only read them.
 function readCaseDays(env: Environment, processName: ProcessName) {
   const of = (key: string) =>
@@ -270,6 +282,7 @@ function load(processName: ProcessName, env: Environment) {
     processName === 'bot' ? readPunishmentLimit(env) : { limit: { punishments: 10, windowMinutes: 10 }, problems: [] };
   const grace = processName === 'migrate' ? readGraceDays(env) : { days: DEFAULT_GRACE_DAYS, problems: [] };
   const cases = readCaseDays(env, processName);
+  const messages = processName === 'migrate' ? readMessageLogDays(env) : { days: 7, problems: [] };
   const tombstones =
     processName === 'bot' ? readTombstoneDays(env) : { days: DEFAULT_TOMBSTONE_DAYS, problems: [] };
   const content = processName === 'bot' ? readMessageContent(env) : { on: false, problems: [] };
@@ -288,6 +301,7 @@ function load(processName: ProcessName, env: Environment) {
     allowed.problems,
     grace.problems,
     cases.problems,
+    messages.problems,
     alerts.problems,
     punishments.problems,
     tombstones.problems,
@@ -321,6 +335,7 @@ function load(processName: ProcessName, env: Environment) {
     memberGraceDays: grace.days,
     caseRetentionDays: cases.retention,
     caseLinkDays: cases.link,
+    messageLogRetentionDays: messages.days,
     alerts: alerts.volume,
     punishments: punishments.limit,
     tombstoneDays: tombstones.days,
@@ -368,6 +383,7 @@ export function loadWebConfig(env: Environment = process.env): WebConfig {
 }
 
 export function loadMigrateConfig(env: Environment = process.env): MigrateConfig {
-  const { common, memberGraceDays, caseRetentionDays, caseLinkDays } = load('migrate', env);
-  return { ...common, memberGraceDays, caseRetentionDays, caseLinkDays };
+  const loaded = load('migrate', env);
+  const { common, memberGraceDays, caseRetentionDays, caseLinkDays, messageLogRetentionDays } = loaded;
+  return { ...common, memberGraceDays, caseRetentionDays, caseLinkDays, messageLogRetentionDays };
 }

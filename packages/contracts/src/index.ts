@@ -74,6 +74,7 @@ export type {
   MessageHandler,
   MessageLocation,
   RecordedEvent,
+  Removal,
 } from './messages.js';
 export type {
   MirrorChannel,

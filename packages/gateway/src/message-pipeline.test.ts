@@ -302,6 +302,23 @@ describe('message stages', () => {
     }
   });
 
+  it('records what an action of the guard removed, with the rule', async () => {
+    const test = setup({
+      check: async (message) => async () => ({
+        rule: 'bait',
+        messages: [{ channelId: CHANNEL, messageId: message.messageId }],
+      }),
+    });
+
+    test.send(create(1));
+    await vi.advanceTimersByTimeAsync(RECORD_DELAY_MS);
+
+    expect(test.events).toMatchObject([
+      { kind: 'created', messageId: '1' },
+      { kind: 'removed', guildId: GUILD, rule: 'bait', messageIds: ['1'] },
+    ]);
+  });
+
   it('gives the guard its place back before the consumers run, and bounds those apart', async () => {
     const test = setup({ consume: () => new Promise(() => undefined) });
     const sent = MESSAGE_LIMITS.consuming.perServer + 2;
@@ -324,6 +341,67 @@ describe('message stages', () => {
     await vi.advanceTimersByTimeAsync(RECORD_DELAY_MS);
 
     expect(test.record.mock.calls.map(([batch]) => batch.length)).toEqual([RECORD_BATCH, 1]);
+  });
+
+  it('writes a refused batch again one by one, and loses only what still fails', async () => {
+    const written: string[] = [];
+    const test = setup({
+      enabled: async ({ moduleId }) => moduleId === 'message-log',
+      record: async (batch) => {
+        const ids = batch.map((event) => (event.kind === 'created' ? event.messageId : ''));
+        if (ids.includes('2')) throw Object.assign(new Error('refused'), { severity: 'ERROR', code: '23514' });
+        written.push(...ids);
+      },
+    });
+
+    for (const id of [1, 2, 3]) test.send(create(id));
+    await test.pipeline.idle();
+
+    expect(written).toEqual(['1', '3']);
+    expect(test.dropped()).toMatchObject([{ guildId: GUILD, kind: 'record_failed', count: 1 }]);
+  });
+
+  it.each<[string, object]>([
+    ['never answered', {}],
+    ['is shutting down', { severity: 'FATAL', code: '57P01' }],
+  ])('tries a batch once when the database %s', async (_, fields) => {
+    const record = vi.fn(async () => {
+      throw Object.assign(new Error('gone'), fields);
+    });
+    const test = setup({ enabled: async ({ moduleId }) => moduleId === 'message-log', record });
+
+    for (const id of [1, 2, 3]) test.send(create(id));
+    await test.pipeline.idle();
+
+    expect(record).toHaveBeenCalledOnce();
+    expect(test.dropped()).toMatchObject([{ guildId: GUILD, kind: 'record_failed', count: 3 }]);
+  });
+
+  it('keeps a place for what a rule removed when the share of the server is full', async () => {
+    let release = () => {};
+    let stall = true;
+    const test = setup({
+      check: async (message) =>
+        message.messageId === '1'
+          ? async () => ({ rule: 'bait', messages: [{ channelId: CHANNEL, messageId: '1' }] })
+          : null,
+      record: async () => {
+        if (!stall) return;
+        stall = false;
+        await new Promise<void>((resolve) => {
+          release = resolve;
+        });
+      },
+    });
+
+    test.send(removal(0), 'MESSAGE_DELETE');
+    await vi.advanceTimersByTimeAsync(RECORD_DELAY_MS);
+    for (let id = 1; id <= MESSAGE_LIMITS.records.perServer; id += 1) test.send(create(id));
+    await settle();
+    release();
+    await test.pipeline.idle();
+
+    expect(test.events.filter((event) => event.kind === 'removed')).toHaveLength(1);
   });
 
   it.each<[string, Parameters<typeof setup>[0]]>([
@@ -454,6 +532,36 @@ describe('a flood of one server', () => {
       count: 100_000 - MESSAGE_LIMITS.handling.perServer,
     });
     expect(dropped.filter((fields) => fields['guildId'] === OTHER_GUILD)).toEqual([]);
+  });
+
+  it('keeps places for the deletes of a server whose share is full, and gives them back', async () => {
+    let release = () => {};
+    let stall = false;
+    const test = setup({
+      enabled: async ({ moduleId }) => moduleId === 'message-log',
+      record: async () => {
+        if (!stall) return;
+        stall = false;
+        await new Promise<void>((resolve) => {
+          release = resolve;
+        });
+      },
+    });
+
+    for (let round = 0; round < 2; round += 1) {
+      stall = true;
+      test.send(removal(0), 'MESSAGE_DELETE');
+      await vi.advanceTimersByTimeAsync(RECORD_DELAY_MS);
+      for (let id = 0; id < MESSAGE_LIMITS.records.perServer; id += 1) test.send(create(id));
+      for (let id = 0; id <= MESSAGE_LIMITS.deletions.perServer; id += 1) test.send(removal(id), 'MESSAGE_DELETE');
+      release();
+      await test.pipeline.idle();
+    }
+
+    // In each round one delete started the writer, and of the others one had no place.
+    const deletes = test.events.filter((event) => event.kind === 'deleted');
+    expect(deletes).toHaveLength(2 * (1 + MESSAGE_LIMITS.deletions.perServer));
+    expect(test.dropped()).toEqual([{ guildId: GUILD, kind: 'record', count: 2 }]);
   });
 
   it('writes the other server after at most the share of the flooding one', async () => {

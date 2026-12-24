@@ -76,8 +76,8 @@ export interface ReplyFile {
 export interface ReplySpec extends MessageSpec {
   /** Visible to the channel, in the language of the server. Ephemeral when absent. */
   readonly public?: boolean;
-  /** Only in an ephemeral reply. */
-  readonly files?: readonly ReplyFile[];
+  /** Only in an ephemeral reply. Each is sent before the next is asked for. */
+  readonly files?: readonly ReplyFile[] | AsyncIterable<ReplyFile>;
 }
 
 export interface ModalSpec {

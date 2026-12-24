@@ -62,8 +62,27 @@ function setUp() {
         },
       }),
     );
-  return { ports, run, use, texts: () => textsOf(discord.calls) };
+  return { ports, run, use, calls: discord.calls, texts: () => textsOf(discord.calls) };
 }
+
+describe('a reply with files made one at a time', () => {
+  it('sends each before it asks for the next', async () => {
+    const test = setUp();
+    const sentWhenMade: number[] = [];
+    async function* files() {
+      for (const name of ['1.json', '2.json', '3.json']) {
+        sentWhenMade.push(test.calls.length);
+        yield { name, content: '{}' };
+      }
+    }
+    test.run.mockImplementation((context) => context.reply({ key: 'mimic.done', files: files() } as never));
+
+    await test.use('mimic');
+
+    expect(sentWhenMade).toEqual([0, 1, 2]);
+    expect(test.calls).toHaveLength(3);
+  });
+});
 
 describe('a blocked member, with the modules switched off', () => {
   const shut = () => {

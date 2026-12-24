@@ -53,11 +53,23 @@ export interface DataField {
 /** Every hook is idempotent, and takes its time from the caller: a later run does not move a date it set. */
 export interface ModuleData {
   readonly fields: readonly DataField[];
-  export(context: DataContext, person: Person): Promise<readonly ExportSection[]>;
+  /**
+   * A hook that may hold much gives it a part at a time: the next is asked for once the one before is in a file, and
+   * sections of one name are joined.
+   */
+  export(context: DataContext, person: Person): Promise<readonly ExportSection[]> | AsyncIterable<ExportSection>;
   /** `at` is when the deletion was asked for, also when its tombstone is applied again. */
   erase(context: DataContext, person: Person, at: Date, tx: DataClient): Promise<DataReport>;
-  /** What retention removes by now: data of members whose grace has passed, and what the module keeps for a time. */
+  /**
+   * What retention removes by now: data of members whose grace has passed, and what the module keeps for a time. It is
+   * run again, each run committed, until `deleted` is 0: a run does a bounded part, and counts only rows it removed.
+   */
   purge(context: DataContext, now: Date, tx: DataClient): Promise<DataReport>;
+  /**
+   * The part of `purge` that goes by the age of the row alone, run again in the same way. It is what runs on a restored
+   * database, whose departures and settings may be out of date: a module without it removes nothing there.
+   */
+  expire?(context: DataContext, now: Date, tx: DataClient): Promise<DataReport>;
   /** Everything of a server the bot was removed from. */
   eraseGuild(context: DataContext, guildId: string, tx: DataClient): Promise<void>;
 }
@@ -83,6 +95,7 @@ export const moduleDataSchema = z.strictObject({
   export: hook<ModuleData['export']>(),
   erase: hook<ModuleData['erase']>(),
   purge: hook<ModuleData['purge']>(),
+  expire: hook<NonNullable<ModuleData['expire']>>().optional(),
   eraseGuild: hook<ModuleData['eraseGuild']>(),
 });
 
