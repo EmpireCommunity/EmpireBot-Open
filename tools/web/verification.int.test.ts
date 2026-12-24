@@ -381,11 +381,10 @@ describe('when something fails', () => {
   });
 
   it('the database fails: 500, the step logged, the token revoked', async () => {
-    const pool = database.pool('empirebot_web');
     const failing = {
       query: () => Promise.reject(new Error('no database')),
       connect: () => Promise.reject(new Error('no database')),
-    } as unknown as typeof pool;
+    } as unknown as WebAppOptions['pool'];
 
     const response = await signIn(webApp({ pool: failing }));
 

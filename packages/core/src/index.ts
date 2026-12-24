@@ -24,6 +24,7 @@ export type {
   StaffSecurity,
   WebConfig,
 } from './config/load.js';
+export type { AddressRange, EdgeAccess, ProxyTrust, WebListener } from './config/web.js';
 export { createDataService } from './data/service.js';
 export type { DataService, DataServiceOptions, ExportOutcome } from './data/service.js';
 export type { ExportFile } from './data/export-files.js';

@@ -90,7 +90,9 @@ export function createWebApp(options: WebAppOptions): FastifyInstance {
     clientErrorHandler: answerBadConnection(headers),
     // An address the router cannot read: no hook runs, so the same guard and headers are set here.
     frameworkErrors: (_error, request, reply) => {
-      void denied(request).then((refused) => reply.headers(headers).code(refused ? 403 : 404).send());
+      // The reply of this option is typed by schemas that no route here declares.
+      const answer = reply as unknown as FastifyReply;
+      void denied(request).then((refused) => answer.headers(headers).code(refused ? 403 : 404).send());
     },
   });
   app.server.maxConnections = MAX_CONNECTIONS;
