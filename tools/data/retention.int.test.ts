@@ -18,7 +18,7 @@ import {
   silentLogger,
   type TestDatabase,
 } from '../../packages/core/src/testkit/database.testkit.js';
-import { databaseNow, sharedMigrations } from '../../packages/db/src/index.js';
+import { createMirrorStore, databaseNow, sharedMigrations } from '../../packages/db/src/index.js';
 import { sampleMigrations } from '../../packages/db/src/sample.js';
 
 const HERE = '1';
@@ -66,6 +66,27 @@ const broken = (hook: keyof Omit<ModuleData, 'fields'>): readonly ModuleManifest
       ? { ...manifest, data: { ...manifest.data, [hook]: () => Promise.reject(new Error('broken hook')) } }
       : manifest,
   );
+
+/** The manifests with `meanwhile` run inside one hook, once the hook has done its work and before it commits. */
+function during(moduleId: string, hook: 'purge' | 'eraseGuild', meanwhile: () => Promise<unknown>) {
+  return manifests.map((manifest) => {
+    if (manifest.id !== moduleId) return manifest;
+    const real = manifest.data[hook] as (...args: unknown[]) => Promise<unknown>;
+    const wrapped = async (...args: unknown[]) => {
+      const result = await real(...args);
+      await meanwhile();
+      return result;
+    };
+    return { ...manifest, data: { ...manifest.data, [hook]: wrapped } };
+  });
+}
+
+/** Until one statement of this database waits for a lock. */
+const someoneWaits = () =>
+  vi.waitFor(async () => {
+    const waiting = "SELECT 1 FROM pg_stat_activity WHERE datname = current_database() AND wait_event_type = 'Lock'";
+    expect(await query(waiting)).toHaveLength(1);
+  }, 4000);
 
 /** Two servers, each with two members who left nothing out. */
 async function seed(on = database) {
@@ -324,6 +345,25 @@ describe('the daily purge', () => {
     expect(queued).toEqual(['d'.repeat(22)]);
   });
 
+  it('removes a backlog of members in batches that commit, so that a purge cut off keeps what it did', async () => {
+    await query(
+      `INSERT INTO empirebot.member (guild_id, user_id, left_at)
+       SELECT ${HERE}, n, $1 FROM generate_series(1000, 1149) AS n`,
+      [daysAgo(31)],
+    );
+    let batches = 0;
+    const cut = during('core', 'purge', async () => {
+      batches += 1;
+      if (batches === 2) throw new Error('cut off');
+    });
+
+    await expect(service({ manifests: cut }).purge()).rejects.toThrow('cut off');
+    expect(await count('member', 'left_at IS NOT NULL')).toBe(50);
+
+    await service().purge();
+    expect(await count('member', 'left_at IS NOT NULL')).toBe(0);
+  });
+
   it('keeps the members while a module fails, and runs every other part', async () => {
     await query(`UPDATE empirebot.member SET left_at = $1 WHERE ${OF_MEMBER}`, [daysAgo(31)]);
     await query(
@@ -545,5 +585,90 @@ describe('a confirmed deletion', () => {
     } finally {
       rmSync(folder, { recursive: true, force: true });
     }
+  });
+});
+
+describe('two requests of one member at once', () => {
+  it('give one export, and refuse the other', async () => {
+    const data = service();
+
+    const outcomes = await Promise.all([data.export(PERSON, MAX_BYTES), data.export(PERSON, MAX_BYTES)]);
+
+    expect(outcomes.map(({ ok }) => ok).sort()).toEqual([false, true]);
+    expect(await count('privacy_request', `kind = 'export'`)).toBe(1);
+  });
+
+  it('confirm one deletion when the button is pressed twice', async () => {
+    const data = service();
+    const requestId = await data.requestErase(PERSON);
+
+    const outcomes = await Promise.all([data.confirmErase(PERSON, requestId), data.confirmErase(PERSON, requestId)]);
+
+    expect(outcomes.map(({ status }) => status).sort()).toEqual(['confirmed', 'expired']);
+    expect(await count('deletion_tombstone')).toBe(1);
+    expect(queued).toEqual([requestId]);
+  });
+
+  it('leave one button to confirm when both ask to delete', async () => {
+    const data = service();
+
+    const requests = await Promise.all([data.requestErase(PERSON), data.requestErase(PERSON)]);
+    const outcomes = await Promise.all(requests.map((requestId) => data.confirmErase(PERSON, requestId)));
+
+    expect(outcomes.map(({ status }) => status).sort()).toEqual(['confirmed', 'expired']);
+    expect(await count('deletion_tombstone')).toBe(1);
+  });
+});
+
+describe('a purge while the mirror is written', () => {
+  const mirror = () => createMirrorStore(database.pool('empirebot_bot'));
+
+  it('keeps a member whom the sync lists again while they are being removed', async () => {
+    await query(`UPDATE empirebot.member SET left_at = now() - interval '31 days' WHERE ${OF_MEMBER}`);
+    let sync: Promise<unknown> | undefined;
+    const listed = [MEMBER, ANOTHER].map((userId) => ({ userId, joinedAt: null, roleIds: ['5'] }));
+    const rejoins = during('core', 'purge', async () => {
+      if (sync) return;
+      sync = mirror().saveMemberList(HERE, listed);
+      await someoneWaits();
+    });
+
+    await service({ manifests: rejoins }).purge();
+    await sync;
+
+    // Back as a new member: present, with their role, and nothing of what was removed.
+    expect(await query(`SELECT locale, left_at FROM empirebot.member WHERE ${OF_MEMBER}`)).toEqual([
+      { locale: null, left_at: null },
+    ]);
+    expect(await count('member_role', OF_MEMBER)).toBe(1);
+    expect(await count('sample_greeting', OF_MEMBER)).toBe(0);
+  });
+
+  it('lets a server come back: empty when it was being removed, whole when it was still waiting', async () => {
+    await departedLongAgo(HERE);
+    await departedLongAgo(THERE);
+    const waiting = await server(THERE);
+    const role = { roleId: '5', name: 'r', position: 1, permissions: '0', managed: false };
+    const back = (guildId: string) =>
+      mirror().saveGuild({ guildId, name: 'g', ownerId: '90', joinedAt: null, roles: [role], channels: [] });
+    let returned: Promise<unknown> | undefined;
+    // Inside the purge of HERE: THERE returns at once, HERE has to wait for that purge to end.
+    const returns = during('sample', 'eraseGuild', async () => {
+      if (returned) return;
+      await back(THERE);
+      returned = back(HERE);
+      await someoneWaits();
+    });
+
+    await service({ manifests: returns }).purge();
+    await returned;
+
+    expect(await query('SELECT id, left_at, purge_after FROM empirebot.guild ORDER BY id')).toEqual([
+      { id: HERE, left_at: null, purge_after: null },
+      { id: THERE, left_at: null, purge_after: null },
+    ]);
+    expect(await count('member', `guild_id = ${HERE}`)).toBe(0);
+    expect(await count('sample_greeting', `guild_id = ${HERE}`)).toBe(0);
+    expect(await server(THERE)).toEqual(waiting);
   });
 });

@@ -1,4 +1,4 @@
-import { mkdtempSync, readdirSync, readFileSync, rmSync, statSync, writeFileSync } from 'node:fs';
+import { mkdirSync, mkdtempSync, readdirSync, readFileSync, rmSync, statSync, writeFileSync } from 'node:fs';
 import { tmpdir } from 'node:os';
 import path from 'node:path';
 
@@ -9,6 +9,8 @@ import { parseTombstoneArguments, runTombstones } from './tombstone-file.js';
 
 // What reaches the disk, in order: each sync, and each rename.
 const steps = vi.hoisted((): string[] => []);
+// What another process does to the target just before the new file takes its place.
+const before = vi.hoisted((): { rename?: () => void } => ({}));
 vi.mock('node:fs/promises', async (importOriginal) => {
   const real = await importOriginal<typeof import('node:fs/promises')>();
   return {
@@ -24,6 +26,7 @@ vi.mock('node:fs/promises', async (importOriginal) => {
     },
     async rename(...args: Parameters<typeof real.rename>) {
       steps.push(`rename ${String(args[0])}`);
+      before.rename?.();
       await real.rename(...args);
     },
   };
@@ -67,7 +70,6 @@ describe('the tombstone file', () => {
     ['an id past the range', JSON.stringify({ version: 1, tombstones: [of('9223372036854775808', entry.at)] })],
     ['a day that does not exist', JSON.stringify({ version: 1, tombstones: [of('1', '2026-02-30 00:00:00+00')] })],
     ['an hour that does not exist', JSON.stringify({ version: 1, tombstones: [of('1', '2026-01-02 24:00:00+00')] })],
-    ['a time in the future', JSON.stringify({ version: 1, tombstones: [of('1', '2999-01-01 00:00:00+00')] })],
   ])('erases nothing when the file is %s, and repeats none of it', async (_, content) => {
     const file = path.join(folder, 'bad.json');
     writeFileSync(file, content);
@@ -76,6 +78,20 @@ describe('the tombstone file', () => {
     await expect(runTombstones(data, { command: 'apply', file }, options)).rejects.toThrow('not a tombstone file');
     // Nor is it written over: it may hold the only copy of a deletion.
     await expect(runTombstones(data, { command: 'export', file }, options)).rejects.toThrow('not a tombstone file');
+
+    expect(data.applyTombstones).not.toHaveBeenCalled();
+    expect(readFileSync(file, 'utf8')).toBe(content);
+  });
+
+  it('names a time in the future by a code of its own, and leaves the file as it was', async () => {
+    const file = path.join(folder, 'future.json');
+    const content = JSON.stringify({ version: 1, tombstones: [entry, of('1', '2999-01-01 00:00:00+00')] });
+    writeFileSync(file, content);
+    const data = service();
+    const refused = { code: 'tombstone_in_future' };
+
+    await expect(runTombstones(data, { command: 'apply', file }, options)).rejects.toMatchObject(refused);
+    await expect(runTombstones(data, { command: 'export', file }, options)).rejects.toMatchObject(refused);
 
     expect(data.applyTombstones).not.toHaveBeenCalled();
     expect(readFileSync(file, 'utf8')).toBe(content);
@@ -139,10 +155,28 @@ describe('the tombstone file', () => {
     const files = readdirSync(folder);
     const data = service([of('1', '2999-01-01 00:00:00+00')]);
 
-    await expect(runTombstones(data, { command: 'export', file }, options)).rejects.toThrow('not a tombstone file');
+    await expect(runTombstones(data, { command: 'export', file }, options)).rejects.toMatchObject({
+      code: 'tombstone_in_future',
+    });
 
     expect(readFileSync(file, 'utf8')).toBe(previous);
     expect(readdirSync(folder)).toEqual(files);
+  });
+
+  it('leaves nothing aside when the new file cannot take the place of the target, a folder by then', async () => {
+    const target = path.join(folder, 'a-folder.json');
+    before.rename = () => mkdirSync(target);
+    const files = readdirSync(folder);
+
+    try {
+      await expect(runTombstones(service(), { command: 'export', file: target }, options)).rejects.toMatchObject({
+        code: 'EISDIR',
+      });
+    } finally {
+      delete before.rename;
+    }
+
+    expect(readdirSync(folder).sort()).toEqual([...files, 'a-folder.json'].sort());
   });
 
   it.each([[[]], [['export']], [['drop', 'x']], [['apply', 'x', 'y']]])('refuses the arguments %o', (args) => {

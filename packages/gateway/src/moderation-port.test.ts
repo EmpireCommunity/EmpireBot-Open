@@ -1,9 +1,10 @@
 // What the moderation service asks of Discord, against the library's own REST client with a fake network.
+import { auditReason } from '@empirecommunity/bot-contracts';
 import { createTranslator } from '@empirecommunity/bot-i18n';
 import { Collection, type Guild, PermissionFlagsBits, REST } from 'discord.js';
 import { describe, expect, it, vi } from 'vitest';
 
-import { auditReason, createModerationPort, type GuildView, guildViewOf } from './moderation-port.js';
+import { createModerationPort, type GuildView, guildViewOf } from './moderation-port.js';
 
 const GUILD = '1';
 const OWNER = '2';
@@ -240,5 +241,33 @@ describe('the audit log reason', () => {
 
   it('takes a lone surrogate without failing', () => {
     expect(auditReason('a\uD800b')).toBe('a\uFFFDb');
+  });
+});
+
+describe('what the end of a temporary ban asks', () => {
+  it('asks for a page of 1000 bans above an id, and gives their ids', async () => {
+    const test = connected(() => Response.json([{ reason: null, user: { id: '7' } }]));
+
+    expect(await test.port.bans(GUILD, '6')).toEqual(['7']);
+    expect(test.sent).toMatchObject([{ method: 'GET', path: `/guilds/${GUILD}/bans` }]);
+  });
+
+  it('sends nothing for a read of a ban whose signal aborted', async () => {
+    const test = connected();
+
+    await expect(test.port.ban(person, AbortSignal.abort())).rejects.toThrow();
+    expect(test.sent).toEqual([]);
+  });
+
+  it.each([
+    ['with BanMembers', BanMembers, true],
+    ['as administrator', Administrator, true],
+    ['with neither', KickMembers, false],
+  ])('says without a request whether it may unban, %s', async (_, permissions, expected) => {
+    const view = { ...guild, roles: new Map([[GUILD, role(0)], ['bot', role(5, permissions)]]) };
+    const test = connected(done, view);
+
+    expect(await test.port.mayUnban(GUILD)).toBe(expected);
+    expect(test.attempts()).toBe(0);
   });
 });

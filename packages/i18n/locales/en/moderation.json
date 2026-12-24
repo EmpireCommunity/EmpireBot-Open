@@ -150,6 +150,13 @@
   "lifted": "Case #{{number}} lifted.",
   "already_gone": "Discord no longer showed it: case #{{number}} is closed.",
   "voided": "Warning #{{number}} voided.",
+  "alerts": {
+    "not_lifted": "#{{number}}, ID {{member}}: temporary ban ended, not lifted yet.",
+    "not_lifted_erased": "#{{number}}: temporary ban ended, not lifted yet.",
+    "replaced": "#{{number}}, ID {{member}}: another ban is in force; it stays until staff lift it.",
+    "replaced_erased": "#{{number}}: another ban is in force; it stays until staff lift it.",
+    "more": "And {{count}} more temporary bans to check."
+  },
   "errors": {
     "invalid_reason": "The reason needs 1 to 512 characters, without line breaks.",
     "limit_reached": "You reached the limit of punishments for now. Nothing was done.",
@@ -162,6 +169,7 @@
     "discord_refused": "Discord refused it. Nothing changed.",
     "unconfirmed": "Discord did not confirm it. Check the server and try again.",
     "in_progress": "Case #{{number}} is still in progress. Try again in a moment.",
+    "busy": "Something about this member's ban is still in progress. Try again in a moment.",
     "already": "That member already has case #{{number}} in force."
   },
   "notice": {

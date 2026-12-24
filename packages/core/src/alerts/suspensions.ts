@@ -36,8 +36,9 @@ export function createSuspensionAlerts(options: SuspensionAlertOptions): () => P
   // Kept in memory: after a restart a suspension that is not done is posted again, in the channel too.
   let attempts = new Map<string, Attempt>();
 
-  const lineOf = ({ userId, ownerId }: PendingSuspension): AlertLine => ({
-    key: `core.alerts.${userId === ownerId ? 'ownerLimited' : 'suspended'}`,
+  // The owner is never suspended, and neither is whoever holds a row of a refusal as owner.
+  const lineOf = ({ userId, ownerId, suspends }: PendingSuspension): AlertLine => ({
+    key: `core.alerts.${suspends && userId !== ownerId ? 'suspended' : 'ownerLimited'}`,
     params: { member: userId },
   });
 

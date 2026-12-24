@@ -21,6 +21,8 @@ export interface Circumstances {
   /** Undefined for a public request, and for a capability no manifest declares. */
   readonly capability: CapabilityRule | undefined;
   readonly botUserId: string | undefined;
+  /** For a system actor: whether a manifest declares its origin with this capability. */
+  readonly originDeclared: boolean;
   readonly requireTwoFactor: boolean;
   readonly now: Date;
 }
@@ -104,9 +106,10 @@ function recentlyVerified(verifiedAt: Date | null, now: Date): boolean {
 export function decide(
   request: AuthorizationRequest,
   facts: AuthorizationFacts,
-  { capability, botUserId, requireTwoFactor, now }: Circumstances,
+  { capability, botUserId, originDeclared, requireTwoFactor, now }: Circumstances,
 ): Refusal | null {
   if (!isWellFormed(request, capability)) return 'denied';
+  if (request.actor.kind === 'system' && !originDeclared) return 'denied';
   const sensitive = capability?.sensitive === true;
   const { guild } = facts;
   if (!guild || !mirrorAllows(request, facts, sensitive)) return 'permissions_unavailable';

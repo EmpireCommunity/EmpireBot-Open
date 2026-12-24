@@ -36,7 +36,7 @@ Sections changed for the module system are **proposed** until the maintainers ap
 | `change_notice` | table, key, server, database role, time | alerts; deleted once posted; expiry: [jobs.md](jobs.md#change-alerts) |
 | `guild_alert_channel` | server, channel | none |
 | `action_request` | created with the first action type, not in F0 ([jobs.md](jobs.md#action_request)) | execute and report; 7 days after the end |
-| `panel_session`, `oauth_flow` | hashes, user, times, two-factor flag | login; 7 days after expiry; delete |
+| `panel_session` | hashes, user, times, two-factor flag | login; 7 days after expiry; delete |
 | `outbox_event`, jobs | ids and event data (jobs: [ids only](jobs.md#pg-boss-queues)) | delivery; 7 days after completion |
 | `privacy_request` | user, server, kind, status (`awaiting_confirmation`, `pending`, `done`, `expired`), times | proof of handling; 1 year; kept |
 | `deletion_tombstone` | server, user, scope, time | reapply deletions after a restore; longer than the oldest restorable backup (host configuration, default 45 days) |
@@ -123,7 +123,9 @@ reason, author, dates): attached evidence is removed at the erase unless a punis
 the purge removes it then. Coming back cancels the timer started by leaving, not one started by an erase. A host states
 this in its privacy policy.
 
-**Purge** is one scheduled job a day, running every `purge` hook; expired blocks are removed by it.
+**Purge** is one scheduled job a day, running every `purge` hook; expired blocks are removed by it. The core's hook
+takes departed members 100 at a time and runs until it deletes none, one transaction each, so that a large backlog keeps
+its progress when the job runs out of time or is cut off.
 
 A member is purged when `left_at` plus the **current** grace is past: no purge date is stored for a member, so a change
 of `MEMBER_GRACE_DAYS` also reaches members who already left. A removed server differs: its date is fixed at departure
