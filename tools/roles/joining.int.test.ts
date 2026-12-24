@@ -71,6 +71,10 @@ let channels: readonly ChannelOverwrites[];
 let channelReads = 0;
 let added: [string, string][];
 let removed: [string, string][];
+/** What Discord says the choosing member has. */
+let memberRoles: Set<string>;
+/** What Discord answers to an add, when not what it answers to every change. */
+let addAnswer: 'refused' | undefined;
 let answer: 'done' | 'refused';
 let timeoutReads: number;
 let told: { key: string; params?: unknown }[];
@@ -115,16 +119,18 @@ function start(): Bot {
     pending: (person) => loadMemberPending(pool, person),
     botMayGive: (guildId) => botManagesRoles(pool, guildId, BOT),
     port: {
-      timedOutUntil: async () => {
+      member: async () => {
         timeoutReads += 1;
-        return timedOut;
+        return { roleIds: [...memberRoles], timedOutUntil: timedOut };
       },
       addRole: async ({ userId }, roleId) => {
         added.push([userId, roleId]);
-        return answer;
+        if ((addAnswer ?? answer) === 'done') memberRoles.add(roleId);
+        return addAnswer ?? answer;
       },
       removeRole: async ({ userId }, roleId) => {
         removed.push([userId, roleId]);
+        if (answer === 'done') memberRoles.delete(roleId);
         return answer;
       },
     },
@@ -244,7 +250,7 @@ beforeEach(async () => {
     await query(`DELETE FROM empirebot.${table}`);
   }
   [added, told, timedOut, posted, discordDown, clock] = [[], [], null, 0, false, Date.now()];
-  removed = [];
+  [removed, memberRoles, addAnswer] = [[], new Set(), undefined];
   [answer, timeoutReads] = ['done', 0];
   channels = [{ channelId: CHANNEL, overwrites: [] }];
   bot = start();
@@ -765,12 +771,13 @@ describe('panels', () => {
     expect(await bot.setup.post({ guildId: GUILD, staff: owner, panelId: 'p1' })).toMatchObject({ ok: true });
     return ((await settings())['panelMessageIds'] as Record<string, string>)['p1'] as string;
   };
-  const choose = (on: Bot, roleId: string, held: string[] = [], messageId?: string, userId = ANA) =>
+  // The click always says the member had nothing: a snapshot older than their last choice.
+  const choose = (on: Bot, roleId: string, messageId?: string, userId = ANA) =>
     on.roles.choose({
       guildId: GUILD,
       userId,
       channelId: CHANNEL,
-      interaction: { actorRoleIds: held },
+      interaction: { actorRoleIds: [] },
       panelId: 'p1',
       roleId,
       ...(messageId !== undefined && { messageId }),
@@ -780,19 +787,21 @@ describe('panels', () => {
     // A test that leaves a deny behind would refuse the roles of the next.
     await query('DELETE FROM empirebot.permission_grant');
     await bot.send('GUILD_MEMBER_ADD', member(ANA));
+    // Without the join role that came with it.
     added.length = 0;
+    memberRoles.clear();
   });
 
   it('gives, replaces and takes off what a member chooses, also after a restart', async () => {
     const message = await posted_();
 
-    expect(await choose(bot, JOIN, [], message)).toEqual({ ok: true, change: 'added' });
+    expect(await choose(bot, JOIN, message)).toEqual({ ok: true, change: 'added' });
     const again = start();
     await again.sync(everyone(member(ANA)));
     added.length = 0;
-    expect(await choose(again, HOBBY, [JOIN], message)).toEqual({ ok: true, change: 'added' });
+    expect(await choose(again, HOBBY, message)).toEqual({ ok: true, change: 'added' });
     expect([removed, added]).toEqual([[[ANA, JOIN]], [[ANA, HOBBY]]]);
-    expect(await choose(again, HOBBY, [HOBBY], message)).toEqual({ ok: true, change: 'removed' });
+    expect(await choose(again, HOBBY, message)).toEqual({ ok: true, change: 'removed' });
     expect(removed.at(-1)).toEqual([ANA, HOBBY]);
   });
 
@@ -801,18 +810,18 @@ describe('panels', () => {
     await bot.send('GUILD_MEMBER_ADD', member(id(30), { pending: true }));
     added.length = 0;
 
-    expect(await choose(bot, JOIN, [], id(999))).toEqual(no('errors.role_not_offered'));
-    expect(await choose(bot, MODS, [], message)).toEqual(no('errors.role_not_offered'));
-    expect(await choose(bot, JOIN, [], message, id(30))).toEqual(no('roles.pick.pending'));
+    expect(await choose(bot, JOIN, id(999))).toEqual(no('errors.role_not_offered'));
+    expect(await choose(bot, MODS, message)).toEqual(no('errors.role_not_offered'));
+    expect(await choose(bot, JOIN, message, id(30))).toEqual(no('roles.pick.pending'));
     const elsewhere = { guildId: id(2), userId: ANA, channelId: CHANNEL, interaction: { actorRoleIds: [] } };
     expect(await bot.roles.choose({ ...elsewhere, panelId: 'p1', roleId: JOIN, messageId: message })).toMatchObject({
       ok: false,
     });
     // Taken out of the panel, then the panel gone: the old message stays in Discord.
     await save(bot, { panels: [{ ...panel, roleIds: [JOIN] }] });
-    expect(await choose(bot, HOBBY, [], message)).toEqual(no('errors.role_not_offered'));
+    expect(await choose(bot, HOBBY, message)).toEqual(no('errors.role_not_offered'));
     await save(bot, { panels: [] });
-    expect(await choose(bot, JOIN, [], message)).toEqual(no('errors.role_not_offered'));
+    expect(await choose(bot, JOIN, message)).toEqual(no('errors.role_not_offered'));
     expect(added).toEqual([]);
   });
 
@@ -820,21 +829,73 @@ describe('panels', () => {
     const message = await posted_();
     await query('UPDATE empirebot.guild_role SET permissions = $1 WHERE role_id = $2', [String(BAN), HOBBY]);
 
-    expect(await choose(bot, HOBBY, [JOIN], message)).toEqual(no('errors.role_permissions'));
+    memberRoles.add(JOIN);
+    expect(await choose(bot, HOBBY, message)).toEqual(no('errors.role_permissions'));
     expect([removed, added]).toEqual([[], []]);
     expect(told).toEqual([{ key: 'roles.alerts.unsafe', params: { role: HOBBY } }]);
   });
 
   it('adds nothing when a removal is refused, and takes one choice of a member at a time', async () => {
     const message = await posted_();
-    const both = await Promise.all([choose(bot, JOIN, [], message), choose(bot, HOBBY, [], message)]);
+    const both = await Promise.all([choose(bot, JOIN, message), choose(bot, HOBBY, message)]);
     expect(both.filter(({ ok }) => ok)).toHaveLength(1);
     expect(both).toContainEqual({ ok: false, reasonKey: 'roles.pick.inProgress' });
     added.length = 0;
+    removed.length = 0;
 
+    memberRoles = new Set([JOIN]);
     answer = 'refused';
-    expect(await choose(bot, HOBBY, [JOIN], message)).toEqual(no('errors.role_not_given'));
+    expect(await choose(bot, HOBBY, message)).toEqual(no('errors.role_not_given'));
     expect([removed, added]).toEqual([[[ANA, JOIN]], []]);
+  });
+
+  it('tells who switched and got nothing that the other role is gone', async () => {
+    const message = await posted_();
+    memberRoles.add(JOIN);
+    addAnswer = 'refused';
+
+    expect(await choose(bot, HOBBY, message)).toEqual(no('roles.pick.lostOther'));
+    expect(removed).toEqual([[ANA, JOIN]]);
+  });
+
+  it('asks which panel when /roles pick has more than one', async () => {
+    await posted_();
+    await save(bot, { panels: [panel, { ...panel, id: 'p2', roleIds: [HOBBY], exclusive: false }] });
+    expect(await bot.setup.post({ guildId: GUILD, staff: owner, panelId: 'p2' })).toMatchObject({ ok: true });
+    const hers = part(bot, ANA);
+
+    const [asked] = await hers.command('roles.pick');
+    expect([asked?.key, asked?.selects?.[0]?.action]).toEqual(['roles.pick.which', 'pick']);
+    const [own] = await hers.press('pick', 'p', ['p2']);
+    expect(own?.selects?.[0]).toMatchObject({ action: 'mine', shortId: 'p2' });
+    expect(keys(await hers.press('pick', 'p', ['gone']))).toEqual(['errors.role_not_offered']);
+  });
+
+  it('takes a channel only from who can write there, and no eleventh panel', async () => {
+    channels = [];
+    expect(await save(bot, { panels: [panel] })).toEqual(no('roles.settings.errors.botChannel'));
+
+    const empty = { ...panel, channelId: null, roleIds: [] };
+    await save(bot, { panels: Array.from({ length: 10 }, (_, at) => ({ ...empty, id: `p${at}` })) });
+    const refused = refusedWith(await part(bot).press('panel-new', await revision()));
+    expect(refused).toEqual(['roles.settings.panel.screen', 'roles.settings.errors.panelLimit']);
+  });
+
+  it('offers with /roles pick only posted panels in channels the member sees', async () => {
+    await save(bot, { panels: [panel] });
+    const hers = part(bot, ANA);
+    expect(keys(await hers.command('roles.pick'))).toEqual(['roles.pick.none']);
+    expect(await choose(bot, JOIN)).toEqual(no('errors.role_not_offered'));
+
+    const message = await posted_();
+    channels = [{ channelId: CHANNEL, overwrites: [{ id: GUILD, type: 'role', allow: '0', deny: String(VIEW) }] }];
+    expect(keys(await hers.command('roles.pick'))).toEqual(['roles.pick.none']);
+    expect(keys(await hers.press('mine', 'p1', [JOIN]))).toEqual(['errors.role_not_offered']);
+    expect(added).toEqual([]);
+    // An older message is not drawn again with what the panel offers now.
+    channels = [{ channelId: CHANNEL, overwrites: [] }];
+    expect(keys(await hers.press('chosen', 'p1', [JOIN], id(999)))).toEqual(['errors.role_not_offered']);
+    expect(message).not.toBe(id(999));
   });
 
   it('offers no role that is unsafe, restricts or verifies', async () => {
@@ -848,7 +909,7 @@ describe('panels', () => {
       `INSERT INTO empirebot.permission_grant (guild_id, role_id, capability, effect) VALUES ($1, $2, 'roles.assign', 'deny')`,
       [GUILD, HOBBY],
     );
-    expect(await choose(bot, HOBBY, [], message)).toEqual(no('errors.role_restricts'));
+    expect(await choose(bot, HOBBY, message)).toEqual(no('errors.role_restricts'));
     await save(bot, { panels: [] });
     expect(await offer_(HOBBY)).toEqual(no('errors.role_restricts'));
   });
@@ -866,16 +927,22 @@ describe('panels', () => {
     expect(keys(await hers.press('choose', `p1-${JOIN}`, [], message))).toEqual(['roles.pick.added']);
     const [own] = await hers.command('roles.pick');
     expect(own?.selects?.[0]).toMatchObject({ action: 'mine', shortId: 'p1' });
-    expect(keys(await hers.press('mine', 'p1', [JOIN]))).toEqual(['roles.panel.any', 'roles.pick.added']);
-    expect(added.map(([, roleId]) => roleId)).toEqual([HOBBY, JOIN, JOIN]);
+    expect(keys(await hers.press('mine', 'p1', [JOIN]))).toEqual(['roles.panel.any', 'roles.pick.removed']);
+    expect([added.map(([, roleId]) => roleId), removed]).toEqual([[HOBBY, JOIN], [[ANA, JOIN]]]);
   });
 
   it('is set up from its screen, and only by who may', async () => {
     const staffed = part(bot);
+    expect(keys(await staffed.press('panels', await revision()))).toEqual(['roles.settings.panel.none']);
     await staffed.press('panel-new', await revision());
     const [created] = (await settings())['panels'] as { id: string }[];
     const made = created?.id ?? '';
     const on = async () => `${made}-${await revision()}`;
+    const unready = refusedWith(await staffed.press('panel-post', await on()));
+    expect(unready).toEqual(['roles.settings.panel.screen', 'roles.settings.errors.panelNotConfigured']);
+    await staffed.press('panel-menu', await on());
+    await staffed.press('panel-menu', await on());
+    expect(keys(await staffed.press('panel-list', await revision(), [made]))).toEqual(['roles.settings.panel.screen']);
     await staffed.press('panel-roles', await on(), [JOIN, HOBBY]);
     await staffed.press('panel-channel', await on(), [CHANNEL]);
     await staffed.press('panel-one', await on());

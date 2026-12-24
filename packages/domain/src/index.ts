@@ -19,6 +19,7 @@ export type {
   RolesView,
   RoleWarning,
   ShownPanel,
+  Viewer,
 } from './roles/setup.js';
 export { createGreeter, GREETING_INTERVAL_MS, GREETINGS_NAMED } from './welcome/greeter.js';
 export type { Greeter, GreeterOptions, Greeting, WelcomeSettings } from './welcome/greeter.js';

@@ -94,7 +94,7 @@
       "pickRoles": "Roles offered (up to 25)",
       "pickChannel": "Channel for the panel",
       "option": "Panel {{number}} (roles: {{length}})",
-      "help": "-# Post again after a change: the old message keeps its list, and offers only what is still in the panel."
+      "help": "-# Post again after a change: until then the posted message keeps its list, unless someone uses its menu. It offers only what is still in the panel."
     },
     "panelsButton": "Panels",
     "errors": {
@@ -117,6 +117,7 @@
     "button": "{{name}}"
   },
   "pick": {
+    "lostOther": "Your other role was taken off, but the new one was not given. Choose it again.",
     "added": "You now have <@&{{role}}>.",
     "removed": "<@&{{role}}> was taken off.",
     "pending": "Accept the server rules first, then try again.",

@@ -81,6 +81,8 @@ export interface RoleServices {
 
 type Staffed = CommandContext | ComponentContext;
 
+const viewerOf = ({ actor, interaction }: Staffed) => ({ userId: actor.userId, roleIds: interaction.actorRoleIds });
+
 const answered = (outcome: Chosen, roleId: string) =>
   outcome.ok ? { key: `roles.pick.${outcome.change}`, params: { role: roleId } } : { key: outcome.reasonKey };
 
@@ -92,8 +94,8 @@ const chosenBy = ({ guildId, channelId, actor, interaction }: ComponentContext) 
 });
 
 function memberComponents({ roles, setup }: RoleServices): NonNullable<BotPart['components']> {
-  const panelOf = async (guildId: string, panelId: string) =>
-    (await setup.panels(guildId)).find(({ panel }) => panel.id === panelId);
+  const panelOf = async (context: ComponentContext, panelId: string) =>
+    (await setup.panels(context.guildId, viewerOf(context))).find(({ panel }) => panel.id === panelId);
   const own = (shown: ShownPanel): MessageSpec => ({ ...offering(shown), selects: [menuOf(shown, 'mine')] });
 
   return {
@@ -106,22 +108,23 @@ function memberComponents({ roles, setup }: RoleServices): NonNullable<BotPart['
       const [roleId = ''] = context.values;
       const panelId = context.shortId;
       const outcome = await roles.choose({ ...chosenBy(context), panelId, roleId, messageId: context.messageId });
-      // Drawn again, or Discord would keep the choice and send nothing when it is made again.
-      const shown = await panelOf(context.guildId, panelId);
-      if (shown) await context.update(panelMessage(shown));
+      // Drawn again, or Discord would keep the choice and send nothing when it is made again. Never an older message.
+      const shown = await panelOf(context, panelId);
+      if (shown && shown.messageId === context.messageId) await context.update(panelMessage(shown));
       await context.reply(answered(outcome, roleId));
     },
     pick: async (context) => {
-      const shown = await panelOf(context.guildId, context.values[0] ?? '');
+      const shown = await panelOf(context, context.values[0] ?? '');
       if (!shown) return context.reply({ key: 'errors.role_not_offered' });
       await context.update(own(shown));
     },
     mine: async (context) => {
       const [roleId = ''] = context.values;
       const panelId = context.shortId;
+      const shown = await panelOf(context, panelId);
+      if (!shown) return context.reply({ key: 'errors.role_not_offered' });
       const outcome = await roles.choose({ ...chosenBy(context), panelId, roleId });
-      const shown = await panelOf(context.guildId, panelId);
-      if (shown) await context.update(own(shown));
+      await context.update(own(shown));
       await context.reply(answered(outcome, roleId));
     },
   };
@@ -129,7 +132,7 @@ function memberComponents({ roles, setup }: RoleServices): NonNullable<BotPart['
 
 /** `/roles pick`: the menu of the only panel, or first which panel. */
 async function pickReply({ setup }: RoleServices, context: CommandContext): Promise<void> {
-  const panels = await setup.panels(context.guildId);
+  const panels = await setup.panels(context.guildId, viewerOf(context));
   const [first] = panels;
   if (!first) return context.reply({ key: 'roles.pick.none' });
   if (panels.length === 1) return context.reply({ ...offering(first), selects: [menuOf(first, 'mine')] });

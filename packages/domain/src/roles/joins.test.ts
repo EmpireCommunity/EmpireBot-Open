@@ -244,7 +244,7 @@ describe('the join queue', () => {
       pending: async () => false,
       botMayGive: async () => true,
       port: {
-        timedOutUntil: async () => null,
+        member: async () => ({ roleIds: [], timedOutUntil: null }),
         removeRole: async () => 'done',
         addRole: async () => {
           calls += 1;

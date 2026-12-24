@@ -60,9 +60,13 @@ export function createRolePort(restOf: (guildId: string) => REST): RolePort {
         })),
       }));
     },
-    async timedOutUntil({ guildId, userId }, signal) {
+    async member({ guildId, userId }, signal) {
       const found = await until(signal, restOf(guildId).get(Routes.guildMember(guildId, userId), { signal }));
-      return (found as { readonly communication_disabled_until?: string | null }).communication_disabled_until ?? null;
+      const { roles, communication_disabled_until: timedOut } = found as {
+        readonly roles?: readonly string[];
+        readonly communication_disabled_until?: string | null;
+      };
+      return { roleIds: roles ?? [], timedOutUntil: timedOut ?? null };
     },
     addRole: (person, roleId, options) => change('put', person, roleId, options),
     removeRole: (person, roleId, options) => change('delete', person, roleId, options),

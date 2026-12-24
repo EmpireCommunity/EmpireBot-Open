@@ -103,11 +103,18 @@ interface Asking {
 export interface ShownPanel {
   readonly panel: Panel;
   readonly roles: readonly { readonly roleId: string; readonly name: string }[];
+  /** The message posted for it; absent while it is being posted. */
+  readonly messageId?: string | undefined;
+}
+
+export interface Viewer {
+  readonly userId: string;
+  readonly roleIds: readonly string[];
 }
 
 export interface RoleSetup {
-  /** The panels that offer something, for whoever asks: what a panel offers is no secret. None while the module is off. */
-  panels(guildId: string): Promise<readonly ShownPanel[]>;
+  /** The posted panels in a channel this member can view, as their message would offer. None while the module is off. */
+  panels(guildId: string, viewer: Viewer): Promise<readonly ShownPanel[]>;
   view(request: Asking): Promise<Outcome<RolesView>>;
   save(request: Asking & { revision: number; patch: RolesPatch; confirmed?: boolean }): Promise<Outcome>;
   /** Posts the verification message, or a panel's, again: what was on an earlier one then does nothing. */
@@ -277,11 +284,25 @@ export function createRoleSetup(options: RoleSetupOptions): RoleSetup {
   }
 
   return {
-    async panels(guildId) {
+    async panels(guildId, { userId, roleIds }) {
       if (!(await configuration.isModuleEnabled({ guildId, moduleId: MODULE }))) return [];
       const { value } = await configuration.readSettings({ guildId, moduleId: MODULE });
-      const shown = await shownOf(guildId, (value as unknown as RolesSettings).panels);
-      return shown.filter(({ roles }) => roles.length > 0);
+      const { panels, panelMessageIds } = value as unknown as RolesSettings;
+      const found = await serverOf(guildId);
+      if (!found) return [];
+      const channels = await channelsOf(guildId);
+      // What a panel's channel keeps from a member, `/roles pick` does not hand them.
+      const views = (channelId: string | null) => {
+        const channel = channels.find((one) => one.channelId === channelId);
+        if (!channel) return false;
+        if (userId === found.server.ownerId) return true;
+        return (inChannel(found.server, guildId, userId, roleIds, channel) & ViewChannel) !== 0n;
+      };
+      const posted = panels.filter(({ id, channelId }) => id in panelMessageIds && views(channelId));
+      const shown = await shownOf(guildId, posted);
+      return shown
+        .filter(({ roles }) => roles.length > 0)
+        .map((one) => ({ ...one, messageId: panelMessageIds[one.panel.id] }));
     },
 
     async view(request) {

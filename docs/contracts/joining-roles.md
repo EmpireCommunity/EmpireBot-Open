@@ -134,8 +134,9 @@ are listed beside them in the settings (`panelRoleIds`), by which they are check
 members get by themselves; a role that another panel offers already is not checked again against who saves. A role that
 restricts is refused both when offered and at the click, taken on or off. In an exclusive panel the bot first asks
 whether the new role would be given, then removes the others, then adds; an add that Discord then fails leaves the member
-without. What the member holds is what Discord said with the click. `/roles pick` offers the same roles in a reply only
-the member sees.
+without, and is told. What the member holds is read from Discord at each choice, since a click still says what they had
+before a change of a moment ago. `/roles pick` offers, in a reply only the member sees, the **posted** panels in channels
+the member can view: the same as their messages.
 
 ## Members under punishment
 

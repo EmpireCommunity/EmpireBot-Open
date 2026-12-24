@@ -25,7 +25,7 @@ export function composeRoles(options: {
   };
   const port: RolePort = {
     channels: async (guildId, signal) => app().roles.channels(guildId, signal),
-    timedOutUntil: async (person, signal) => app().roles.timedOutUntil(person, signal),
+    member: async (person, signal) => app().roles.member(person, signal),
     addRole: async (person, roleId, call) => app().roles.addRole(person, roleId, call),
     removeRole: async (person, roleId, call) => app().roles.removeRole(person, roleId, call),
   };

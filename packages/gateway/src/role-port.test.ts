@@ -50,9 +50,10 @@ describe('the role port', () => {
     const until = '2030-01-01T00:00:00.000Z';
     const signal = new AbortController().signal;
 
-    expect(await port(async () => ({ communication_disabled_until: until })).roles.timedOutUntil(person, signal)).toBe(until);
+    const muted = port(async () => ({ roles: ['5'], communication_disabled_until: until }));
+    expect(await muted.roles.member(person, signal)).toEqual({ roleIds: ['5'], timedOutUntil: until });
     const { rest, roles } = port(async () => ({}));
-    expect(await roles.timedOutUntil(person, signal)).toBeNull();
+    expect(await roles.member(person, signal)).toEqual({ roleIds: [], timedOutUntil: null });
     expect(rest.get).toHaveBeenCalledWith(`/guilds/${GUILD}/members/${USER}`, expect.anything());
   });
 

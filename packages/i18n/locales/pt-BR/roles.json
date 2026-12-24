@@ -96,7 +96,7 @@
       "pickRoles": "Cargos oferecidos (até 25)",
       "pickChannel": "Canal do painel",
       "option": "Painel {{number}} (cargos: {{length}})",
-      "help": "-# Publique de novo depois de mudar: a mensagem antiga mantém a lista e só oferece o que ainda está no painel."
+      "help": "-# Publique de novo depois de mudar: até lá a mensagem publicada mantém a lista, a não ser que alguém use o menu dela. Ela só oferece o que ainda está no painel."
     },
     "panelsButton": "Painéis",
     "errors": {
@@ -121,6 +121,7 @@
     "button": "{{name}}"
   },
   "pick": {
+    "lostOther": "Seu outro cargo foi removido, mas o novo não foi dado. Escolha de novo.",
     "added": "Agora você tem <@&{{role}}>.",
     "removed": "<@&{{role}}> foi removido.",
     "pending": "Aceite as regras do servidor primeiro e tente de novo.",

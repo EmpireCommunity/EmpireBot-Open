@@ -25,7 +25,7 @@ const UNSAFE: ReadonlySet<string> = new Set(['errors.role_permissions', 'errors.
 
 export interface RoleServiceOptions {
   readonly authorizer: Pick<Authorizer, 'authorize'>;
-  readonly port: Pick<RolePort, 'addRole' | 'removeRole' | 'timedOutUntil'>;
+  readonly port: Pick<RolePort, 'addRole' | 'removeRole' | 'member'>;
   /** What the mirror knows of rules screening; null when it does not. */
   readonly pending: (person: Person) => Promise<boolean | null>;
   /** Whether the bot holds Manage Roles: without it Discord refuses every call, and counts each. */
@@ -119,15 +119,16 @@ export function createRoleService(options: RoleServiceOptions): RoleService {
     }
   }
 
-  // Why this member may not verify yet, or null.
-  async function notYet(person: Person, minAccountAgeDays: number) {
+  // Why this member may not take a role by their own doing, or the roles they have now.
+  async function standingOf(person: Person, minAccountAgeDays: number) {
     // Unknown counts as still on the rules screening.
-    if ((await options.pending(person)) !== false) return unverified('pending');
-    // Before the timeout, which costs a request to Discord.
+    if ((await options.pending(person)) !== false) return { refusal: unverified('pending') };
+    // Before the member is read, which costs a request to Discord.
     const young = minAccountAgeDays > 0 && now() - createdAt(person.userId) < minAccountAgeDays * DAY_MS;
-    if (young) return unverified('tooNew', { count: minAccountAgeDays });
-    const until = await port.timedOutUntil(person, AbortSignal.timeout(callLimitMs));
-    return until !== null && Date.parse(until) > now() ? unverified('timedOut') : null;
+    if (young) return { refusal: unverified('tooNew', { count: minAccountAgeDays }) };
+    const { roleIds, timedOutUntil } = await port.member(person, AbortSignal.timeout(callLimitMs));
+    const out = timedOutUntil !== null && Date.parse(timedOutUntil) > now();
+    return out ? { refusal: unverified('timedOut') } : { roleIds };
   }
 
   async function change(
@@ -194,7 +195,7 @@ export function createRoleService(options: RoleServiceOptions): RoleService {
       target: { roleId, userId, purpose: 'verification' },
     } as const;
     const person = { guildId, userId };
-    const refusal = await notYet(person, (settings['minAccountAgeDays'] as number | undefined) ?? 0);
+    const { refusal } = await standingOf(person, (settings['minAccountAgeDays'] as number | undefined) ?? 0);
     return refusal ?? (await change(person, roleId, request, 'verification'));
   }
 
@@ -202,16 +203,18 @@ export function createRoleService(options: RoleServiceOptions): RoleService {
     const settings = await settingsOf(guildId);
     if (!settings) return refuse('module_disabled');
     const panel = (settings['panels'] as Panel[]).find(({ id }) => id === panelId);
-    // Only the message the bot posted for this panel and staff have not replaced since.
-    const messages = settings['panelMessageIds'] as Record<string, string>;
-    const replaced = messageId !== undefined && messageId !== messages[panelId];
+    // Only a posted panel, and only the message the bot posted for it and staff have not replaced since.
+    const posted = (settings['panelMessageIds'] as Record<string, string>)[panelId];
+    const replaced = posted === undefined || (messageId !== undefined && messageId !== posted);
     const offered = panel?.roleIds.includes(roleId) && roleId !== settings['verificationRoleId'];
     if (!panel || replaced || !offered) return refuse('role_not_offered');
     const person = { guildId, userId };
-    const refusal = await notYet(person, 0);
-    if (refusal) return { ok: false, reasonKey: refusal.reasonKey.replace('roles.verify.', 'roles.pick.') };
-
-    const held = interaction.actorRoleIds;
+    const standing = await standingOf(person, 0);
+    if (standing.refusal) {
+      return { ok: false, reasonKey: standing.refusal.reasonKey.replace('roles.verify.', 'roles.pick.') };
+    }
+    // As Discord has them now: the click says what they were, before a change of a moment ago.
+    const held = standing.roleIds;
     const asking = (target: string, kind: 'add' | 'remove') =>
       ({
         guildId,
@@ -239,7 +242,10 @@ export function createRoleService(options: RoleServiceOptions): RoleService {
       const outcome = await apply(other, 'remove');
       if (!outcome.ok) return outcome;
     }
-    return told(await apply(roleId, 'add'), 'added');
+    const added = await apply(roleId, 'add');
+    // The other is gone already: the member is told so.
+    if (!added.ok && !refused && others.length > 0) return { ok: false, reasonKey: 'roles.pick.lostOther' };
+    return told(added, 'added');
   }
 
   return {
