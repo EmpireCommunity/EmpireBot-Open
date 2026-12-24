@@ -43,6 +43,8 @@ interface Waiting {
   readonly userId: string;
   /** Since when they could not be judged. */
   since?: number;
+  /** Their own change failed: what goes well for others says nothing of it. */
+  own?: boolean;
   /** The join roles still to give, fixed at the first try: one that staff take off meanwhile does not come back. */
   roleIds?: string[];
 }
@@ -111,12 +113,11 @@ export function createJoinQueue(options: JoinQueueOptions): JoinQueue {
   }
 
   // False while nothing can be judged, such as before the mirror is up to date again.
-  async function give(guildId: string, member: Waiting): Promise<boolean> {
-    member.roleIds ??= [...((await settingsOf(guildId))?.joinRoleIds ?? [])];
-    for (let [roleId] = member.roleIds; roleId !== undefined; [roleId] = member.roleIds) {
-      const outcome = await roles.join({ guildId, userId: member.userId }, roleId);
+  async function give(guildId: string, { userId }: Waiting, roleIds: string[]): Promise<boolean> {
+    for (let [roleId] = roleIds; roleId !== undefined; [roleId] = roleIds) {
+      const outcome = await roles.join({ guildId, userId }, roleId);
       if (!outcome.ok && outcome.reasonKey === 'errors.permissions_unavailable') return false;
-      member.roleIds.shift();
+      roleIds.shift();
     }
     return true;
   }
@@ -143,16 +144,21 @@ export function createJoinQueue(options: JoinQueueOptions): JoinQueue {
       // A join that waited into a pause would get its role during it.
       if (now() < server.pausedUntil) continue;
       let failed = false;
+      let read = false;
       try {
-        if (await give(guildId, member)) {
-          // Judged again: an earlier spell counts against nobody.
-          for (const other of server.waiting) delete other.since;
+        const settings = await settingsOf(guildId);
+        read = true;
+        member.roleIds ??= [...(settings?.joinRoleIds ?? [])];
+        if (await give(guildId, member, member.roleIds)) {
+          // The server is judged again: an earlier spell counts against nobody who only waited through it.
+          for (const other of server.waiting) if (!other.own) delete other.since;
           continue;
         }
       } catch (error) {
-        // A settings or screening read that fails is one more way not to be able to judge.
+        // A read that fails is one more way not to be able to judge: of the server, or past its settings of the member.
         logger.error('roles.join_failed', { guildId, ...errorSummary(error) });
         failed = true;
+        if (read) member.own = true;
       }
       if (stopped) return;
       // A read that may fail for this member alone goes to the tail, so that another is tried next.

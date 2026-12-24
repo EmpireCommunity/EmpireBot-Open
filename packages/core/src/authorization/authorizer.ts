@@ -119,16 +119,16 @@ export function createAuthorizer(options: AuthorizerOptions): Authorizer {
     ),
   );
   const powered = powerModulesOf(options.manifests);
-  // Gone with the object that keys them: nothing read is used for a later request.
-  const batches = new WeakMap<object, ReturnType<RolePort['channels']>>();
+  // By object and server, gone with the object: nothing read for one save is used for another.
+  const batches = new WeakMap<object, Map<string, ReturnType<RolePort['channels']>>>();
   const { channels } = options;
   const channelsFor = ({ batch }: AuthorizationRequest) =>
     channels &&
     ((guildId: string) => {
-      const found = batch && batches.get(batch);
-      if (found) return found;
-      const read = channels(guildId, AbortSignal.timeout(CHANNEL_READ_MS));
-      if (batch) batches.set(batch, read);
+      const reads = (batch && batches.get(batch)) ?? new Map<string, ReturnType<RolePort['channels']>>();
+      if (batch) batches.set(batch, reads);
+      const read = reads.get(guildId) ?? channels(guildId, AbortSignal.timeout(CHANNEL_READ_MS));
+      reads.set(guildId, read);
       return read;
     });
   const denials = createDenialLog({ write: (attempt) => insertDeniedAttempt(pool, attempt), now, logger });

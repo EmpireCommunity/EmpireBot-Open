@@ -320,6 +320,45 @@ describe('the join queue', () => {
     await queue.stop();
   });
 
+  it('drops once a member whose read always fails, while the others get their roles', async () => {
+    vi.useFakeTimers();
+    let fresh = true;
+    const given: string[] = [];
+    const told: unknown[] = [];
+    const queue = createJoinQueue({
+      logger,
+      configuration: settings(false),
+      roles: {
+        join: async ({ userId }) => {
+          if (userId === guild(1000)) throw new Error('unreadable');
+          if (!fresh) return { ok: false, reasonKey: 'errors.permissions_unavailable' };
+          given.push(userId);
+          return { ok: true };
+        },
+      },
+      alerts: {
+        tell: async (_, line) => {
+          told.push(line);
+          return true;
+        },
+      },
+    });
+    const healthy = Array.from({ length: 15 }, (_, at) => guild(1001 + at));
+
+    await queue.arrived(guild(1), arrivals(1));
+    for (const [minute, userId] of healthy.entries()) {
+      // The server cannot be judged for a while too: nobody else is dropped for it.
+      fresh = minute < 3 || minute > 6;
+      await queue.arrived(guild(1), [{ userId, joinedAt: null, kind: 'screened', pending: false, bot: false }]);
+      await vi.advanceTimersByTimeAsync(60_000);
+    }
+    await queue.idle();
+
+    expect(given.sort()).toEqual(healthy);
+    expect(told).toEqual([{ key: 'roles.alerts.dropped', params: { count: 1 } }]);
+    await queue.stop();
+  });
+
   it('counts a member once towards the raid pause, however often they return', async () => {
     const told: unknown[] = [];
     const queue = createJoinQueue({

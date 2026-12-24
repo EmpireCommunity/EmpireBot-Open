@@ -532,6 +532,9 @@ describe('the setup', () => {
       ok: true,
     });
     expect(channelReads).toBe(1);
+    // A later save reads them as they are then.
+    expect(await save(bot, { joinRoleIds: [VERIFIED, JOIN] }, staff)).toMatchObject({ ok: true });
+    expect(channelReads).toBe(2);
     await query('DELETE FROM empirebot.permission_grant');
   });
 
