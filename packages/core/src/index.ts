@@ -67,6 +67,7 @@ export type {
 export { createPreferenceService } from './services/preferences.js';
 export type { LocaleQuery, Locales, PreferenceService } from './services/preferences.js';
 export type { Failure, Outcome, Staff } from './services/staff.js';
+export { requestFor } from './services/staff.js';
 export {
   connectionSettings,
   exitCodeFor,

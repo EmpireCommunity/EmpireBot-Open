@@ -15,6 +15,7 @@ import { createMirrorStore, pingDatabase } from '@empirecommunity/bot-db';
 import { createModerationService } from '@empirecommunity/bot-domain';
 import { type BotApp, createBotApp } from '@empirecommunity/bot-gateway';
 import { createTranslator, readCatalogs } from '@empirecommunity/bot-i18n';
+import { composeAutomod } from './automod.js';
 
 import { composeBot } from './compose.js';
 import { startDataJobs } from './data-jobs.js';
@@ -83,12 +84,26 @@ await runProcess('bot', async () => {
       logger,
       app: () => app,
     });
+    const translator = withPanelAddress(
+      createTranslator(readCatalogs(catalogTrees), (key) => logger.warn('i18n.missing', { key })),
+      config.publicUrl,
+    );
+    const automod = composeAutomod({
+      pool,
+      authorizer,
+      configuration,
+      moderation,
+      alerts: composed.alerts,
+      translator,
+      manifests,
+      messageContent: config.messageContent,
+      windowMinutes: config.punishments.windowMinutes,
+      logger,
+      app: () => app,
+    });
     app = createBotApp({
-      modules: installedModules(moderation, roles),
-      translator: withPanelAddress(
-        createTranslator(readCatalogs(catalogTrees), (key) => logger.warn('i18n.missing', { key })),
-        config.publicUrl,
-      ),
+      modules: installedModules(moderation, roles, automod),
+      translator,
       ...composed,
       logger,
       token: config.discordBotToken,
@@ -114,6 +129,7 @@ await runProcess('bot', async () => {
       logger.info('process.stopping');
     } finally {
       giveUpRecovery();
+      automod.stop();
       await connected.stop();
       await health.close();
     }

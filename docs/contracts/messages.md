@@ -123,7 +123,8 @@ an author, and the origins `automod.flood`, `automod.repeated` and `automod.bait
 - **A late action is not taken:** an action not started within 60 s of its message is dropped and counted. A member
   whose case staff undid is not punished again for messages from before the undo.
 - **Bans stop at the limit.** When automatic bans reach the limit, `automod` stops banning in that server and mutes
-  instead (for 1 day), until someone who may choose the ban sets it again; the owner is told by direct message too.
+  instead (for 1 day), until someone who may choose the ban sets it again or presses **Resume** on the settings screen
+  (both need `moderation.ban`); the owner is told by direct message too.
 - **Saving a ban action** needs `moderation.ban` as well and the recent two-factor, is a sensitive change in the change
   alerts, and records who saved it: every alert of that rule names that member.
 

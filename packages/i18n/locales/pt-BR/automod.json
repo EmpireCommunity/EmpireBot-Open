@@ -1,0 +1,105 @@
+{
+  "commands": {
+    "name": "automod",
+    "description": "Canal-isca, floods e mensagens repetidas",
+    "settings": {
+      "name": "settings",
+      "description": "Configurar as regras automáticas"
+    }
+  },
+  "settings": {
+    "screen": "Automod",
+    "back": "Voltar",
+    "confirm": "Confirmar",
+    "resume": "Retomar banimentos automáticos",
+    "section": {
+      "flood": "Flood",
+      "repeated": "Mensagens repetidas",
+      "bait": "Canal-isca",
+      "exempt": "Cargos e canais isentos"
+    },
+    "flood": {
+      "off": "Flood: desligado",
+      "on": "Flood: {{messages}} mensagens em {{seconds}} s"
+    },
+    "repeated": {
+      "off": "Mensagens repetidas: desligado",
+      "on": "Mensagens repetidas: {{messages}} iguais em {{seconds}} s"
+    },
+    "bait": {
+      "off": "Canal-isca: desligado",
+      "on": "Canal-isca: <#{{id}}>",
+      "notice": "Publique um aviso no canal pedindo que ninguém escreva nele."
+    },
+    "does": {
+      "delete": "→ apagar",
+      "mute_10m": "→ apagar e silenciar por 10 minutos",
+      "mute_1h": "→ apagar e silenciar por 1 hora",
+      "mute_1d": "→ apagar e silenciar por 1 dia",
+      "mute_1w": "→ apagar e silenciar por 1 semana",
+      "ban_1d": "→ apagar e banir por 1 dia",
+      "ban_3d": "→ apagar e banir por 3 dias",
+      "ban_1w": "→ apagar e banir por 1 semana",
+      "ban_2w": "→ apagar e banir por 2 semanas",
+      "ban_30d": "→ apagar e banir por 30 dias"
+    },
+    "exempt": "Isentos: {{roles}} cargos e {{channels}} canais",
+    "staffExempt": "Cargos da equipe, em que nenhuma regra age ({{count}}):",
+    "hidden": "Canais ocultos para o bot, que nenhuma regra cobre ({{count}}):",
+    "named": {
+      "role": "• <@&{{id}}>",
+      "channel": "• <#{{id}}>",
+      "more": "e mais {{count}}"
+    },
+    "needsModeration": "⚠ O módulo de moderação está desligado: as mensagens são apagadas, mas ninguém é silenciado nem banido.",
+    "noContent": "⚠ Este bot não lê o conteúdo das mensagens, então mensagens repetidas não são detectadas.",
+    "missingPermissions": "⚠ Faltam ao bot estas permissões: {{permissions}}",
+    "bansStopped": "⚠ Os banimentos automáticos atingiram o limite: os membros são silenciados até os banimentos serem retomados.",
+    "level": {
+      "off": "Desligado",
+      "strict": "Rígido: {{messages}} em {{seconds}} s",
+      "normal": "Normal: {{messages}} em {{seconds}} s",
+      "relaxed": "Tolerante: {{messages}} em {{seconds}} s"
+    },
+    "action": {
+      "delete": "Apagar",
+      "mute": "Apagar e silenciar",
+      "ban": "Apagar e banir"
+    },
+    "time": {
+      "10m": "10 minutos",
+      "1h": "1 hora",
+      "1d": "1 dia",
+      "1w": "1 semana",
+      "3d": "3 dias",
+      "2w": "2 semanas",
+      "30d": "30 dias"
+    },
+    "pick": {
+      "section": "O que configurar",
+      "level": "Nível",
+      "action": "Ação",
+      "time": "Tempo de silêncio",
+      "ban": "Tempo de banimento",
+      "channel": "Canal-isca",
+      "roles": "Cargos isentos",
+      "channels": "Canais isentos"
+    },
+    "errors": {
+      "unavailable": "Não foi possível ler o servidor agora. Tente de novo em instantes.",
+      "confirm_bait": "Quem escrever neste canal será punido. Publique um aviso nele antes e confirme.",
+      "bait_not_text": "O canal-isca precisa ser um canal de texto.",
+      "bait_system": "O canal de mensagens do sistema não pode ser o canal-isca.",
+      "bait_rules": "O canal de regras não pode ser o canal-isca.",
+      "bait_alert": "O canal de alertas do bot não pode ser o canal-isca.",
+      "bait_exempt": "Um canal isento não pode ser o canal-isca.",
+      "bait_threads": "Um canal com tópicos em uso não pode ser o canal-isca.",
+      "bait_busy": "Este canal recebeu mensagem nas últimas 24 horas. Escolha um em que ninguém escreva."
+    }
+  },
+  "reason": {
+    "bait": "Publicou no canal-isca",
+    "flood": "Muitas mensagens de uma vez",
+    "repeated": "A mesma mensagem várias vezes"
+  }
+}

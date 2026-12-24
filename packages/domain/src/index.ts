@@ -14,3 +14,4 @@ export type { RoleSetup, RoleSetupOptions, RolesPatch, RolesSettings, RolesView,
 export * from './automod/rules.js';
 export * from './automod/bait.js';
 export * from './automod/stage.js';
+export * from './automod/setup.js';
