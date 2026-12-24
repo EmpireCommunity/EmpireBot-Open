@@ -9,6 +9,8 @@ export const SERVER_OPTIONS = {
   http: { maxHeaderSize: 16 * 1024, headersTimeout: 10_000, connectionsCheckingInterval: 1000 },
   requestTimeout: 60_000,
   connectionTimeout: 60_000,
+  // Fastify's own answer while stopping carries no headers: a request on a connection still open is served as any other.
+  return503OnClosing: false,
 } as const;
 
 export const MAX_CONNECTIONS = 512;
@@ -44,15 +46,15 @@ export function answerBadConnection(headers: Readonly<Record<string, string>>) {
   };
 }
 
-/** How many were refused for going over a limit, written at most once a minute: whose they were is not. */
-export function createRateLog(logger: Logger, clock: () => number) {
+/** How many were refused, written at most once a minute under `event`: whose they were is not. */
+export function createCountedLog(logger: Logger, event: string, clock: () => number) {
   let count = 0;
   let written = Number.NEGATIVE_INFINITY;
   return (): void => {
     count += 1;
     const now = clock();
     if (now - written < 60_000) return;
-    logger.warn('verify.rate_limited', { count });
+    logger.warn(event, { count });
     count = 0;
     written = now;
   };

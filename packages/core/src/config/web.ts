@@ -91,6 +91,10 @@ function readProxyTrust(env: Environment) {
   if (proxies.includes(null)) {
     problems.push({ key: 'TRUSTED_PROXIES', reason: 'must be addresses or CIDR ranges separated by commas' });
   }
+  // Every address a trusted proxy would let any visitor say who they are.
+  if (proxies.some((range) => range?.prefix === 0)) {
+    problems.push({ key: 'TRUSTED_PROXIES', reason: 'must not hold a /0 range' });
+  }
   if (!HEADER_NAME.test(header)) problems.push({ key: 'CLIENT_ADDRESS_HEADER', reason: 'must be the name of a header' });
   return { trust: { proxies: proxies.filter((range) => range !== null), header: header.toLowerCase() }, problems };
 }

@@ -112,7 +112,8 @@ The database role of `web` needs no other write until the panel exists ([runtime
 
 ### What the person sees
 
-Language: the first `Accept-Language` preference starting with `pt` gives pt-BR, anything else en. The text lives in the
+Language: the highest-weighted preference of `Accept-Language` decides: one starting with `pt` gives pt-BR, anything
+else en. The text lives in the
 `panel` namespace of the catalogs. No page shows a name, a server, a role or an internal detail.
 
 | Case | Status | pt-BR | en |
@@ -175,7 +176,7 @@ Read by the config module, with the [rules for configuration](runtime.md#configu
 | `DISCORD_CLIENT_SECRET[_FILE]` | required |
 | `SESSION_KEY[_FILE]` | required; derives the flow values. Changing it only ends logins in progress |
 | `WEB_HOST`, `WEB_PORT` | listener; `127.0.0.1` and `8080` by default. A container sets `WEB_HOST` |
-| `TRUSTED_PROXIES`, `CLIENT_ADDRESS_HEADER` | both or neither: addresses or CIDR ranges, and the one header read from them. With a list in the header, the right-most address that is not a trusted proxy. Missing, repeated or invalid from a trusted proxy: the connection address |
+| `TRUSTED_PROXIES`, `CLIENT_ADDRESS_HEADER` | both or neither: addresses or CIDR ranges, and the one header read from them. With a list in the header, the right-most address that is not a trusted proxy. Missing, repeated or invalid from a trusted proxy: the connection address. A `/0` range is refused |
 | `ACCESS_TEAM_DOMAIN`, `ACCESS_AUDIENCE` | both or neither: turns the edge access check on. Only RS256; keys only from `https://<team domain>/cdn-cgi/access/certs`, 5 s timeout, at most one refetch in 30 s for unknown key ids; no usable key: 403 |
 
 `bot` also reads `PUBLIC_URL`, optional: when set, the `two_factor_required` refusal includes it.
@@ -215,8 +216,9 @@ variable changes where those calls go.
 
 When configured, every request needs a valid `Cf-Access-Jwt-Assertion`: signature against the team's
 `/cdn-cgi/access/certs`, `iss` equal to the team domain, `aud` containing this application's tag, `exp` and `nbf`.
-Keys are cached and fetched again on an unknown key id (they rotate; the previous one stays valid for a while). Missing
-or invalid: 403 before anything else. It is a second gate, never an identity: Discord login still applies.
+Keys are cached and fetched again on an unknown key id (they rotate; the previous one stays valid for a while). They are
+also fetched again once they are 10 minutes old: while the team's address does not answer then, every request gets 403
+(the check fails closed). Missing or invalid: 403 before anything else. It is a second gate, never an identity: Discord login still applies.
 
 ## Login
 

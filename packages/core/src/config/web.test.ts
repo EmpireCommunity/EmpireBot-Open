@@ -115,6 +115,8 @@ describe('the configuration of web', () => {
     ['TRUSTED_PROXIES', { TRUSTED_PROXIES: '10.0.0.0/33', CLIENT_ADDRESS_HEADER: 'x-real-ip' }],
     ['TRUSTED_PROXIES', { TRUSTED_PROXIES: 'proxy.local', CLIENT_ADDRESS_HEADER: 'x-real-ip' }],
     ['TRUSTED_PROXIES', { TRUSTED_PROXIES: '10.0.0.1,', CLIENT_ADDRESS_HEADER: 'x-real-ip' }],
+    ['TRUSTED_PROXIES', { TRUSTED_PROXIES: '10.0.0.1, 0.0.0.0/0', CLIENT_ADDRESS_HEADER: 'x-real-ip' }],
+    ['TRUSTED_PROXIES', { TRUSTED_PROXIES: '::/0', CLIENT_ADDRESS_HEADER: 'x-real-ip' }],
     ['CLIENT_ADDRESS_HEADER', { TRUSTED_PROXIES: '10.0.0.1', CLIENT_ADDRESS_HEADER: 'x real' }],
     ['ACCESS_AUDIENCE', { ACCESS_TEAM_DOMAIN: 'team.cloudflareaccess.com' }],
     ['ACCESS_TEAM_DOMAIN', { ACCESS_AUDIENCE: 'f00d' }],
