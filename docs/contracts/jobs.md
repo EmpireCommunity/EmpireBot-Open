@@ -132,6 +132,9 @@ switches, settings keys a module declares sensitive, and a change of the alert c
 - With no channel configured, or when posting fails, the `bot` sends the server owner a direct message and the setup
   diagnostics report it.
 - Alerts are part of the core, not a module: no switch turns them off. Ids and capability names only, no mentions.
+- Other contracts post on this route too ([temporary bans](moderation.md#telling-staff),
+  [automod](messages.md#automatic-punishment), the [read limit](messages.md#reading) of the message log). Those messages neither count for the volume below nor close its window,
+  so a change of grants is still posted alone.
 - Only the database trigger writes notices: no application role can insert one, so every alert reflects a change that
   happened.
 - One alert comes from the role mirror and not from a notice: deleting a role or channel left a command with

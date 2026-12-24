@@ -33,6 +33,8 @@ export { healthReport, startHealthServer } from './health.js';
 export type { HealthCheck, HealthServer } from './health.js';
 export { createLogger, errorSummary } from './logger.js';
 export type { LogFields, Logger } from './logger.js';
+export { createMemberWindows, MEMBER_WINDOW_LIMITS } from './member-windows.js';
+export type { MemberWindowLimits, MemberWindows } from './member-windows.js';
 export { BLOCK_DURATIONS, coreManifest, coreSettingsSchema } from './manifest.js';
 export { createBlockService } from './services/blocking.js';
 export type { BlockRequest, BlockService } from './services/blocking.js';

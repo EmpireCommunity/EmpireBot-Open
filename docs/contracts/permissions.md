@@ -38,6 +38,29 @@ origin is declared in its module's manifest with the capabilities it may use (`s
 A `system` actor is made only by code of the `bot`, **never from data**: an actor read from a row, a job, an interaction
 or a request of another process is `member` or `panel`.
 
+### System origins
+
+An origin starts with its module's id; a capability of another module is allowed there only if that module is installed,
+else the boot fails.
+
+| Origin | May use |
+|---|---|
+| `moderation.expiry` | `moderation.ban` |
+| `automod.flood`, `automod.repeated` | `moderation.mute` |
+| `automod.bait` | `moderation.mute`, `moderation.ban` |
+
+### Staff roles
+
+Where a rule asks **who is staff** (today, who [automod](messages.md) never acts on), a member is staff who holds a role
+**other than `@everyone`** with `Administrator`, `ManageGuild`, `ManageRoles`, `ManageChannels`, `KickMembers`,
+`BanMembers`, `ModerateMembers` or `ManageMessages`, or with a grant (`allow`) of a sensitive capability. The server owner
+is staff. A [suspended](moderation.md#limit-and-suspension) member is not. Settings screens that exempt staff list the
+roles exempt this way. Every contract that says "staff role" means this list.
+
+**Two lists, never one.** This list answers **who is staff**, so it is narrow and `@everyone` never counts. The
+[dangerous permissions](#role-contents) answer **what a role the bot gives may carry**, so they are broad: they hold
+permissions that a role for everybody or a cosmetic one often has. A change to one does not change the other.
+
 A downstream host may add an actor kind; it must say how its capabilities resolve and how it meets the two-factor
 rule below, and nothing is granted by default. `system` is only for work the bot starts itself (expiry, automod) and
 records which rule started it.

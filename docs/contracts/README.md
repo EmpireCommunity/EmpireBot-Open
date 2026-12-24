@@ -15,6 +15,7 @@ security before code and **approved by the maintainers on 2026-12-08**. Threat m
 | [panel.md](panel.md) | panel login, session and API | T-22 | PN-1 to PN-5 |
 | [runtime.md](runtime.md) | configuration, secrets and database roles | T-22 | RT-1 to RT-3 |
 | [moderation.md](moderation.md) (**proposed**) | punishments, cases, staff limit | F1 | punishments, staff powers, personal data |
+| [messages.md](messages.md) (**proposed**) | message events: automod, message log and later consumers | F1 | message content, automatic punishment, bot output |
 
 A change to a contract is announced to those who build on it and states the migration path.
 

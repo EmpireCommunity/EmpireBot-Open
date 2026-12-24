@@ -208,6 +208,20 @@ describe('configuration', () => {
     expect(loadBotConfig({ ...bot, TOMBSTONE_RETENTION_DAYS: value }).tombstoneDays).toBe(days);
   });
 
+  it.each([
+    [undefined, false],
+    ['false', false],
+    ['true', true],
+  ])('asks for message content only when the host says so: %s', (value, expected) => {
+    expect(loadBotConfig({ ...bot, MESSAGE_CONTENT_INTENT: value }).messageContent).toBe(expected);
+  });
+
+  it('refuses anything else as the message content key', () => {
+    const refused = failure(() => loadBotConfig({ ...bot, MESSAGE_CONTENT_INTENT: 'yes' }));
+
+    expect(keys(refused)).toEqual(['MESSAGE_CONTENT_INTENT']);
+  });
+
   it.each(['0', '-1', '45d', '3651'])('refuses a tombstone retention of %s days', (value) => {
     const refused = failure(() => loadBotConfig({ ...bot, TOMBSTONE_RETENTION_DAYS: value }));
 

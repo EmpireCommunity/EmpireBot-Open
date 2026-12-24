@@ -6,8 +6,8 @@ suspension, no staff name in messages). Discord facts checked 2026-12-24.
 Points marked *(proposed)* wait for the maintainers.
 
 **In:** ban (permanent or temporary), kick, mute (Discord timeout), warn, their undo, numbered cases, member history, a
-limit per staff member.
-**Out:** changing the end of a ban, mass actions, votekick, appeals, automatic punishment, notes, evidence, public
+limit per staff member, and [punishment by a rule](#punishment-by-a-rule) for [automod](messages.md).
+**Out:** changing the end of a ban, mass actions, votekick, appeals, escalation by warnings, notes, evidence, public
 notice, voice moderation, a settings panel. The contract that adds a mass action sets an absolute maximum of targets.
 
 The module is `moderation`, off until turned on. No new gateway intent. Bot permissions: `BanMembers`, `KickMembers`,
@@ -98,6 +98,31 @@ the process. A command that meets one running answers "in progress"; the expiry 
 **Case numbers** start at 1 per server. The counter row is updated in the reservation transaction, so two requests wait
 for each other, a rollback leaves no gap and a number is never reused. No transaction is held across a Discord call.
 
+## Punishment by a rule
+
+A rule of the bot ([automod](messages.md#automatic-punishment)) punishes through this service, never around it, with a
+mute or a temporary ban, and only while this module is on. It follows the [order of a punishment](#order-of-a-punishment),
+with these differences:
+
+| Point | Rule |
+|---|---|
+| Actor | `{ kind: 'system', origin: <the rule> }` ([system origins](permissions.md#system-origins)), with the member as target in both `authorize` calls, so never the owner or the bot; a mirror that is not fresh refuses. No two-factor, no staff limit, no suspension |
+| Case | **a rule and no author**: the new column `rule` holds the origin. It is not an erased author. History shows "by automod"; the reason is a fixed text per rule in the server's language, **never any message content** |
+| Audit log reason | `#<case> <rule> <reason>`, cut as any other |
+| Audit rows | actor `system`, the rule, also when recovery or expiry writes them |
+| Idempotency | the interaction id is `automod:<message id>`: an event delivered again answers with the same case. An open mute or ban of the member refuses a second one |
+| Undo | `/moderation unmute` and `unban`, as for any case. A message posted before the member's last undo starts no new punishment |
+| Member | the same direct message as a staff punishment |
+
+**Limits**, counted over the cases with a rule, per server, in `PUNISHMENT_WINDOW_MINUTES`, under the case counter's lock,
+apart from those of staff, and for cases of every state:
+
+- **bans:** at most `AUTOMOD_LIMIT` (default 10, the number of OD-43). When automatic bans reach it, no rule bans in that
+  server any more and a mute is given instead, until someone who may choose the ban sets it again
+  ([automod](messages.md#automatic-punishment)). A new window does not bring bans back, nor does a restart.
+- **mutes:** at most `AUTOMOD_LIMIT` too, counted apart, so that stopped bans still leave mutes. Past it nobody is
+  punished; the messages are still deleted.
+
 ## Temporary bans
 
 Discord has no end for a ban: the bot keeps it in the case (`ends_at`) and lifts the ban then. A ban with no `ends_at`
@@ -141,7 +166,9 @@ attempt: an open case is tried until it closes.
 ### Which ban is lifted
 
 A ban is **the case's** when its reason is exactly what the bot sends for that case: `#<case> <author id> <reason>`,
-[cut the same way](#what-each-person-sees). Only when the author was erased from the case may the id be any user id.
+[cut the same way](#what-each-person-sees), or, for a [case by a rule](#punishment-by-a-rule), `#<case> <rule> <reason>`
+and nothing else. Only when the author was erased from the case may the id be any user id; **a case with no author
+because of a rule is not an erased one**.
 Recovery uses the same test. A ban made again by hand, or by another tool, carries another reason or none, so it stays.
 **When the bot cannot say that the ban is the case's, it leaves it** and tells staff. A ban replaced between the read and
 the removal, at most 10 s, is removed with it. Staff who copy the bot's whole reason into a ban of their own get it lifted
@@ -274,7 +301,8 @@ History checks the capability only, not hierarchy, and hides the author when sta
 and members as `ID <number>`, never as a mention.
 
 Reasons and names are member text: escaped in replies and messages, sent with `allowedMentions: { parse: [] }` and no
-link previews. The audit log reason is `#<case> <actor id> <reason>`, cut so that its **URL-encoded** form is at most
+link previews. The audit log reason is `#<case> <actor id> <reason>` (`#<case> <rule> <reason>` for a case by a rule),
+cut so that its **URL-encoded** form is at most
 512 characters. Reason and other text are never logged or put in a job. What was sent to Discord, the reason and the
 staff id, stays in its audit log for 45 days, beyond an erase: a host says so in its privacy policy.
 
@@ -284,7 +312,7 @@ Migrations of the `shared` series. `bot` reads and writes them; `web` gets no ri
 
 | Table | Fields |
 |---|---|
-| `moderation_case` (server, number) | kind; member; author; reason; interaction id; state `pending`, `applied`, `failed`, `unknown`; message outcome; created, ends (mute, temporary ban; empty for a permanent one); undo asked by whom and why; closed time, how (`expired`, `lifted`, `lifted_by_hand`, `replaced`, `voided`, `not_found`); when staff were told about its expiry; author erasure mark; link end and its origin (`erase`, `leave`) |
+| `moderation_case` (server, number) | kind; member; author **or** rule, never both (neither once an author is erased); reason; interaction id; state `pending`, `applied`, `failed`, `unknown`; message outcome; created, ends (mute, temporary ban; empty for a permanent one); undo asked by whom and why; closed time, how (`expired`, `lifted`, `lifted_by_hand`, `replaced`, `voided`, `not_found`); when staff were told about its expiry; author erasure mark; link end and its origin (`erase`, `leave`) |
 | `moderation_counter` | server, last number |
 | `staff_suspension` (core: `authorize` reads it) | server, user, when, whether it suspends, when lifted and by whom, when announced |
 
@@ -342,6 +370,7 @@ anything was asked of it (`discord_unavailable`), so nothing was written or sent
 | [runtime.md](runtime.md) | the configuration keys above; grants; two columns in `retention_setting` with range checks. A future `web` that runs `authorize` needs `SELECT` on `staff_suspension` |
 | [data.md](data.md) | the three tables; "my data" holds the person's suspension and the cases they made |
 | [jobs.md](jobs.md#scheduled-work) | an expiry may be a scheduled job over the due rows instead of one job per row; queue `moderation.expire` |
+| [messages.md](messages.md) | automod punishes through this service; the column `rule` comes with that change, in its own migration |
 
 ## Discord facts used
 

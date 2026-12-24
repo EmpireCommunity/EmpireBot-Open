@@ -35,9 +35,23 @@ Sections changed for the module system are **proposed** until the maintainers ap
 - `CASE_RETENTION_DAYS` and `CASE_LINK_DAYS` (default 365, each from 1 to 3650) are read by `migrate`, which writes them
   to two columns of `retention_setting`, `case_retention_days` and `case_link_days`, each with a range check
   ([moderation.md](moderation.md#tables)).
+- `MESSAGE_CONTENT_INTENT` (`true` or `false`, default `false`) is read by `bot`: whether it asks Discord for message
+  content ([messages.md](messages.md#intents-and-permissions)).
+- `MESSAGE_LOG_RETENTION_DAYS` (default 7, from 1 to 30) is read by `migrate`, which writes it to
+  `retention_setting.message_log_retention_days`. `bot` reads that column and **refuses to start** (exit 78) when
+  `TOMBSTONE_RETENTION_DAYS` is less than it plus 1 day: an erase has to outlast every message it covers.
+- `AUTOMOD_LIMIT` (default 10, from 1 to 100) is read by `bot`: the
+  [limits of automatic bans and mutes](moderation.md#punishment-by-a-rule).
 - The keys of the web listener and login are in [panel.md](panel.md#configuration).
 - Per-server settings live in the database, never in the environment.
 - Development and production use different Discord applications, databases and secrets.
+
+## Database logs
+
+The database logs **no error detail, statement value or parameter**: `log_error_verbosity=terse`,
+`log_min_error_statement=panic`, `log_parameter_max_length=0`, `log_parameter_max_length_on_error=0`. The Compose file
+sets them, and a host with its own PostgreSQL sets the same: an error quoting a row would put text in a log that no erase
+reaches.
 
 ## Secrets per process
 
@@ -125,6 +139,7 @@ the panel needs; its migration grants those rights again.
 | Blocks, outbox, privacy requests, tombstones | read, write | none |
 | Module tables with member data | per module | none, unless a panel page declares it |
 | `staff_suspension`, `moderation_case`, `moderation_counter` ([moderation.md](moderation.md#tables)) | read, write | none |
+| `message_log_message`, `message_log_version`, `automod_state` ([messages.md](messages.md#tables)) | read, write | none; no other role either on the message tables |
 
 A future `web` that runs `authorize` needs `SELECT` on `staff_suspension`.
 

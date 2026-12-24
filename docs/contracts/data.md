@@ -54,6 +54,31 @@ Rules and fields: [moderation.md](moderation.md#tables).
 | `moderation_counter` | server, last number | none |
 | `staff_suspension` (core) | server, user, when, whether it suspends, when lifted and by whom, when announced | stops a misused account; while it stands, 1 day after a lift (a row that suspends nothing, 1 day after it was written); kept while it stands. Who lifted: removed |
 
+## Tables of messages
+
+Rules: [messages.md](messages.md#message-log). `bot` alone has rights on the two message tables.
+
+| Table | Personal data: purpose, retention, on erase |
+|---|---|
+| `message_log_message`, `message_log_version` | author and content: let staff see what a removed or edited message said; `MESSAGE_LOG_RETENTION_DAYS` from posting, at most 30; **deleted** on erase |
+| `automod_state` | who saved the ban action: accountability; while that action stands; removed on erase, in "my data" |
+
+- **Erase** removes every stored message of the member in that server and drops those still queued. Every write of
+  content, an edit's too, takes the member's privacy lock; the insert compares the time in the message id with the
+  tombstone **in the same statement**, so nothing posted before a deletion the member asked for is stored again. What
+  they post afterwards is recorded.
+- **Export:** the member's own stored messages (channel, times, versions), nobody else's, read in pages and written in
+  files under the upload limit.
+- **Purge:** messages past the retention, those of channels now ignored, and those of members gone longer than the member
+  grace. Until then, staff can read what a member who left or was banned had removed. It **deletes in batches** of at most
+  1,000 messages, each committed: the daily purge runs the hook again, in a transaction of its own, until a run deletes
+  none, so a backlog keeps its progress. One delete over a whole backlog could pass the statement timeout and fail every
+  day: nothing past its retention would be removed, and, as the core purges only after every module has, members who left
+  would stop being purged in every server.
+- A removed server loses all three tables' rows. Turning the module off stops new rows; old ones expire.
+- **Members are told:** the replies of `/bot data` link the server's privacy policy address
+  ([messages.md](messages.md#harmful-content-and-members-under-age)).
+
 ## Data hooks
 
 ```ts
@@ -125,6 +150,10 @@ export that is killed can leave the partial file, which holds the same ids: dele
 first and skips an entry whose tombstone the database already holds, so that what the member created after that deletion
 is not deleted again. Every other entry of the file is run, also one past `TOMBSTONE_RETENTION_DAYS`: only `export`
 drops those.
+
+**After a restore**, the tombstones are applied **and one purge runs** before the bot starts: a full image of a server
+holds the message tables, whose dumps leave their data out (`pg_dump --exclude-table-data`, as the backup instructions
+say). A host who keeps them counts its backup retention into what its privacy policy states.
 
 **Only an explicit erase writes a tombstone**; what the retention purge removed is not replayed. Restoring a backup can
 therefore bring such data back. The bot sees the departure again and purges it after at most one more grace period, which

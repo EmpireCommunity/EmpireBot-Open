@@ -1,4 +1,5 @@
 import type { InteractionContext, MemberActor } from './authorization.js';
+import type { MessageHandler } from './messages.js';
 import type { Gender } from './records.js';
 
 /**
@@ -152,4 +153,6 @@ export interface BotPart {
   /** Buttons and select menus. */
   readonly components?: Readonly<Record<string, ComponentHandler>>;
   readonly modals?: Readonly<Record<string, ModalHandler>>;
+  /** The manifest then declares the `GuildMessages` intent. */
+  readonly messages?: MessageHandler;
 }
