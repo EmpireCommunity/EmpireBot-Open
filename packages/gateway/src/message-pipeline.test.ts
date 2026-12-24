@@ -349,7 +349,7 @@ describe('message stages', () => {
       enabled: async ({ moduleId }) => moduleId === 'message-log',
       record: async (batch) => {
         const ids = batch.map((event) => (event.kind === 'created' ? event.messageId : ''));
-        if (ids.includes('2')) throw new Error('refused');
+        if (ids.includes('2')) throw Object.assign(new Error('refused'), { severity: 'ERROR', code: '23514' });
         written.push(...ids);
       },
     });
@@ -359,6 +359,49 @@ describe('message stages', () => {
 
     expect(written).toEqual(['1', '3']);
     expect(test.dropped()).toMatchObject([{ guildId: GUILD, kind: 'record_failed', count: 1 }]);
+  });
+
+  it.each<[string, object]>([
+    ['never answered', {}],
+    ['is shutting down', { severity: 'FATAL', code: '57P01' }],
+  ])('tries a batch once when the database %s', async (_, fields) => {
+    const record = vi.fn(async () => {
+      throw Object.assign(new Error('gone'), fields);
+    });
+    const test = setup({ enabled: async ({ moduleId }) => moduleId === 'message-log', record });
+
+    for (const id of [1, 2, 3]) test.send(create(id));
+    await test.pipeline.idle();
+
+    expect(record).toHaveBeenCalledOnce();
+    expect(test.dropped()).toMatchObject([{ guildId: GUILD, kind: 'record_failed', count: 3 }]);
+  });
+
+  it('keeps a place for what a rule removed when the share of the server is full', async () => {
+    let release = () => {};
+    let stall = true;
+    const test = setup({
+      check: async (message) =>
+        message.messageId === '1'
+          ? async () => ({ rule: 'bait', messages: [{ channelId: CHANNEL, messageId: '1' }] })
+          : null,
+      record: async () => {
+        if (!stall) return;
+        stall = false;
+        await new Promise<void>((resolve) => {
+          release = resolve;
+        });
+      },
+    });
+
+    test.send(removal(0), 'MESSAGE_DELETE');
+    await vi.advanceTimersByTimeAsync(RECORD_DELAY_MS);
+    for (let id = 1; id <= MESSAGE_LIMITS.records.perServer; id += 1) test.send(create(id));
+    await settle();
+    release();
+    await test.pipeline.idle();
+
+    expect(test.events.filter((event) => event.kind === 'removed')).toHaveLength(1);
   });
 
   it.each<[string, Parameters<typeof setup>[0]]>([

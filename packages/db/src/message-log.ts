@@ -41,6 +41,9 @@ type Edited = Extract<RecordedEvent, { kind: 'edited' }>;
 type Deleted = Extract<RecordedEvent, { kind: 'deleted' }>;
 type Removed = Extract<RecordedEvent, { kind: 'removed' }>;
 
+// The writer, erase and purge take message rows in no common order: PostgreSQL may end one side of a deadlock, and each
+// of the three tries again.
+//
 // Under the member's privacy lock, and checked against the tombstone by the same statement: a deletion confirmed while
 // this waits for the lock is seen.
 async function insert(tx: DataClient, event: Created): Promise<void> {

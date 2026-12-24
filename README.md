@@ -107,9 +107,10 @@ copy of the whole server or of the database volume holds it, so count how long y
 policy states.
 
 ```sh
-docker compose exec -T postgres pg_dump --username=postgres --dbname=empirebot --format=custom \
+# Outside the clone, readable by you alone: it holds data of people.
+(umask 077; docker compose exec -T postgres pg_dump --username=postgres --dbname=empirebot --format=custom \
   --exclude-table-data=empirebot.message_log_message \
-  --exclude-table-data=empirebot.message_log_version >empirebot.dump
+  --exclude-table-data=empirebot.message_log_version >~/empirebot.dump)
 ```
 
 ```sh

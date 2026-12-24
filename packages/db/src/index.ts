@@ -106,7 +106,7 @@ export {
   sampleMigrations,
 } from './sample.js';
 export { transaction } from './transaction.js';
-export { assertApplicationRole, BOT_ROLE, ElevatedRoleError, OWNER_ROLE } from './roles.js';
+export { assertApplicationRole, BOT_ROLE, ElevatedRoleError, loudLogSettings, OWNER_ROLE } from './roles.js';
 export { loadStaffFacts, recordStaffVerification, removeStaffVerification } from './staff-verification.js';
 export type { StaffFacts, StaffServer } from './staff-verification.js';
 export {

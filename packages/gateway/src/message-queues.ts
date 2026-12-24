@@ -89,6 +89,15 @@ export function createDropCounter(logger: Logger) {
 
 export type DropCounter = ReturnType<typeof createDropCounter>;
 
+/** Ids only, and each takes text away from a log or says why it went. */
+const isDeletion = (kind: RecordedEvent['kind']) => kind === 'deleted' || kind === 'removed';
+
+/** An error the database itself sent about the statement: not a lost or refused connection (class 08, 57P). */
+function answered(error: unknown): boolean {
+  const { severity, code } = error as { severity?: unknown; code?: unknown };
+  return typeof severity === 'string' && !/^(08|57P)/.test(String(code));
+}
+
 /** One writer, in order of arrival, in batches of up to RECORD_BATCH or what RECORD_DELAY_MS gathered. */
 export function createRecordQueue(write: (events: readonly RecordedEvent[]) => Promise<void>, drops: DropCounter) {
   const shares = createShares(MESSAGE_LIMITS.records);
@@ -102,19 +111,25 @@ export function createRecordQueue(write: (events: readonly RecordedEvent[]) => P
     do {
       const batch = queue.splice(0, RECORD_BATCH);
       for (const { guildId, kind } of batch) {
-        if (kind === 'deleted' && reserve.held(guildId)) reserve.release(guildId);
+        if (isDeletion(kind) && reserve.held(guildId)) reserve.release(guildId);
         else shares.release(guildId);
       }
       try {
         await write(batch);
-      } catch {
-        // Written again one by one: what cannot be written loses nobody else's.
+      } catch (refused) {
+        // Written again one by one: what cannot be written loses nobody else's. Not once the database stops answering:
+        // each try would wait for a connection of its own.
+        let failure: unknown = refused;
         for (const event of batch) {
-          try {
-            await write([event]);
-          } catch (error) {
-            drops.add(event.guildId, 'record_failed', error);
+          if (answered(failure)) {
+            try {
+              await write([event]);
+              continue;
+            } catch (error) {
+              failure = error;
+            }
           }
+          drops.add(event.guildId, 'record_failed', failure);
         }
       }
     } while (queue.length >= RECORD_BATCH);
@@ -138,7 +153,7 @@ export function createRecordQueue(write: (events: readonly RecordedEvent[]) => P
   return {
     push(event: RecordedEvent): void {
       const { guildId, kind } = event;
-      if (!shares.take(guildId) && !(kind === 'deleted' && reserve.take(guildId))) return drops.add(guildId, 'record');
+      if (!shares.take(guildId) && !(isDeletion(kind) && reserve.take(guildId))) return drops.add(guildId, 'record');
       queue.push(event);
       if (queue.length >= RECORD_BATCH) void flush();
       else arm();

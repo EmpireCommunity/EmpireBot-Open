@@ -19,7 +19,9 @@ All notable changes to this project are documented here. The format follows
 - **Storage of the message log** (migration 0010): its tables, the writer, export, erase and retention purge. No server
   can turn the log or automod on yet, so nothing is recorded; only what they hold about people is installed. A host with
   a database of its own sets `log_error_verbosity=terse`, `log_min_error_statement=panic`,
-  `log_parameter_max_length=0` and `log_parameter_max_length_on_error=0`; the Compose file sets them.
+  `log_parameter_max_length=0` and `log_parameter_max_length_on_error=0`; the Compose file sets them. `bot` and `web` warn at start when one differs. Once the log has
+  been on, **do not roll back below this release**: an older bot neither purges nor erases these rows, and fails to
+  remove a server that has them.
 - **`MESSAGE_LOG_RETENTION_DAYS`** (1 to 30, default 7). `bot` does not start when `TOMBSTONE_RETENTION_DAYS` is less
   than this plus 1.
 - **Temporary bans.** `/moderation ban` takes an optional `duration` (1 hour to 90 days); the bot lifts the ban at its

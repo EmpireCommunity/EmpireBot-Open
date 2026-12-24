@@ -240,6 +240,19 @@ describe('what the log stores', () => {
     expect(await count('message_log_message')).toBe(0);
   });
 
+  it.each<[string, string]>([
+    ['turned on', 'guild_module'],
+    ['set up', 'guild_setting'],
+  ])('stores nothing posted before the log was last %s', async (_, table) => {
+    await query(`UPDATE empirebot.${table} SET updated_at = now()`);
+    const before = created({ postedAt: Date.now() - 60_000 });
+    const after = created({ postedAt: Date.now() + 1000 });
+
+    await write(before, after);
+
+    expect(await query('SELECT message_id AS id FROM empirebot.message_log_message')).toEqual([{ id: after.messageId }]);
+  });
+
   it('keeps no new text of a channel that became ignored, its category as the mirror holds it', async () => {
     const message = created();
     await write(message);
