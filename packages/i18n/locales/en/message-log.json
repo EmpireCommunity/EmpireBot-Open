@@ -88,7 +88,8 @@
     "lost_other": "{{count}} message events were not recorded"
   },
   "alerts": {
-    "limit": "<@{{member}}> reached the limit of reads of the message log: 30 in 10 minutes."
+    "limit": "<@{{member}}> reached the limit of reads of the message log: 30 in 10 minutes.",
+    "notices": "A notice of the message log could not be posted in <#{{channel}}>. Check that the bot can see the channel and send messages there."
   },
   "errors": {
     "not_found": "No edited or deleted message of that id can be shown to you.",

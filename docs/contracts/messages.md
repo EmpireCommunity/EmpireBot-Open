@@ -172,7 +172,8 @@ message of a recorded channel for the retention period: Discord does not send it
 
 Optional, a channel of the same server: checked when it is saved and again when it is posted to. At most one message
 every 10 seconds per server, at most 20 lines, then a count; counts of bulk deletes, hidden changes and lost events
-follow.
+follow. When a notice cannot be posted there, or the bot no longer sees the channel, staff are told in the alert
+channel, once until a notice arrives again.
 A line has **no member id and no content**: channel, message id, edited or deleted; `show` names the author to who may
 read it. Changes in channels that `@everyone` cannot view are only counted, as are bulk deletes and dropped events. The
 screen warns when `@everyone` can view the notice channel. So content stays in the database, where the retention and an
@@ -267,7 +268,7 @@ screens list those the mirror holds as hidden.
 ## Settings
 
 As [module settings](module.md#settings-and-switches): one service, a validated schema with a version, the revision the
-screen read, the actor's audit row, and every key announced to staff. Screens use select menus, and one modal for the
+screen read, the actor's audit row, and every key staff choose announced to staff. Screens use select menus, and one modal for the
 policy address.
 
 | Screen | Sets |
@@ -293,7 +294,8 @@ nothing posted before it, or before the log was switched on. Any other save leav
 kept.
 
 The module can be switched on without the address or the intent: it records nothing until it has both, and the screen
-says which is missing. An ignored channel hidden from the bot cannot be shown in the menu and stays ignored.
+says which is missing. An ignored channel that is hidden from the bot, or that the one who saves cannot
+read, may be missing from their menu and stays ignored.
 
 ## Under a flood
 

@@ -12,7 +12,7 @@ All notable changes to this project are documented here. The format follows
   `/bot modules`, and it records nothing until `/message-log settings` has the address of the privacy policy, which
   `/bot data` then links. `/message-log show` and `list` read edited and deleted messages: the reader is checked against
   Discord at that moment, each read is audited, and past 30 in 10 minutes it is refused and staff are told. A notice
-  channel can be told which messages changed, with no text and no member. `bot` now asks the `GuildMessages` intent;
+  channel can be told which messages changed, with no text and no member; staff are told when it takes none. `bot` now asks the `GuildMessages` intent;
   with `MESSAGE_CONTENT_INTENT=true` it also asks Message Content, without which no text is stored. Run `migrate`, then
   `command deploy`. `createBotApp` answers `view`, the record stage may declare `dropped`, and `writeMessageLog` answers
   what it changed.

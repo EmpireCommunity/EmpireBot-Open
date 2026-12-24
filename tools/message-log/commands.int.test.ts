@@ -3,6 +3,7 @@
 import { afterAll, beforeAll, describe, expect, it, vi } from 'vitest';
 
 import { composeBot } from '../../apps/bot/src/compose.js';
+import { composeMessageLog } from '../../apps/bot/src/message-log.js';
 import { catalogTrees } from '../../apps/bot/src/modules.js';
 import { createAuthorizer } from '../../packages/core/src/authorization/authorizer.js';
 import { VIEW_AND_SPEAK_PERMISSIONS } from '../../packages/core/src/authorization/permissions.js';
@@ -16,7 +17,7 @@ import {
 import { sharedMigrations } from '../../packages/db/src/index.js';
 import { createMirrorStore } from '../../packages/db/src/mirror.js';
 import { sampleMigrations } from '../../packages/db/src/sample.js';
-import { createMessageLogService, type MessageLogService } from '../../packages/domain/src/index.js';
+import type { MessageLogService } from '../../packages/domain/src/index.js';
 import { type BotApp, createBotApp } from '../../packages/gateway/src/app.js';
 import {
   APPLICATION,
@@ -226,19 +227,18 @@ beforeAll(async () => {
     memberData: { pseudonymKey: new Secret('synthetic-key'.repeat(3)), tombstoneDays: 45, enqueueErase: async () => undefined },
     alerts: { threshold: 30, windowMinutes: 10, sender: { send: (...alert) => app.sendAlert(...alert) } },
   });
-  service = createMessageLogService({
-    pool,
-    authorize: authorizer.authorize,
-    configuration: composed.configuration,
-    alerts: composed.alerts,
-    view: {
-      view: (guildId, signal) => app.view.view(guildId, signal),
-      threadExists: (guildId, threadId, signal) => app.view.threadExists(guildId, threadId, signal),
+  // As the bot process composes it.
+  service = composeMessageLog(
+    {
+      pool,
+      authorize: authorizer.authorize,
+      configuration: composed.configuration,
+      alerts: composed.alerts,
+      messageContent: true,
+      logger,
     },
-    post: (guildId, channelId, lines) => app.sendAlert(guildId, { channelId }, lines, new AbortController().signal),
-    messageContent: true,
-    logger,
-  });
+    () => app,
+  );
   app = createBotApp({
     modules: [{ manifest: sampleDataManifest }, { manifest: messageLogManifest, bot: messageLogBotPart(service) }],
     translator,

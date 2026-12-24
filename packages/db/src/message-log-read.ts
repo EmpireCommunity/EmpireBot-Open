@@ -20,10 +20,13 @@ export interface LogRead {
   readonly target: { readonly kind: 'message' | 'channel' | 'member' | 'server'; readonly id: string };
 }
 
-export type Audited<Result> =
-  | { readonly limited: false; readonly result: Result }
-  /** `first` is true once in ten minutes: when staff are to be told. */
-  | { readonly limited: true; readonly first: boolean };
+/** `first` is true once in ten minutes: when staff are to be told. */
+export interface Limited {
+  readonly limited: true;
+  readonly first: boolean;
+}
+
+export type Audited<Result> = { readonly limited: false; readonly result: Result } | Limited;
 
 /**
  * The audit row, the limit and what `load` reads, in one transaction under one lock of the reader, so that parallel
@@ -31,35 +34,54 @@ export type Audited<Result> =
  */
 export function auditedRead<Result>(
   pool: Pool,
-  { guildId, readerId, target }: LogRead,
+  read: LogRead,
   load: (tx: DataClient) => Promise<Result>,
   refused?: 'channel',
 ): Promise<Audited<Result>> {
   return transaction(pool, async (tx): Promise<Audited<Result>> => {
-    await tx.query(`SELECT pg_advisory_xact_lock(hashtextextended('log-read:' || $1 || ':' || $2, 0))`, [
-      guildId,
-      readerId,
-    ]);
-    const { rows } = await tx.query<{ reads: number; told: boolean | null }>(
-      `SELECT count(*) FILTER (WHERE reason IS DISTINCT FROM $4)::int AS reads, bool_or(reason = $4) AS told
-         FROM empirebot.audit_event
-        WHERE guild_id = $1 AND actor_id = $2 AND actor_kind = 'member' AND action = $3
-          AND at > now() - interval '10 minutes'`,
-      [guildId, readerId, ACTION, LIMIT_REASON],
-    );
-    const [{ reads, told } = { reads: 0, told: false }] = rows;
-    const limited = reads >= LOG_READS;
-    // Past the limit one row says so, and no more: a flood of refused commands writes nothing.
-    if (limited && told) return { limited, first: false };
-    const reason = limited ? LIMIT_REASON : (refused ?? null);
-    await tx.query(
-      `INSERT INTO empirebot.audit_event
-         (guild_id, actor_kind, actor_id, action, target_kind, target_id, outcome, reason)
-       VALUES ($1, 'member', $2, $3, $4, $5, $6, $7)`,
-      [guildId, readerId, ACTION, target.kind, target.id, reason === null ? 'success' : 'denied', reason],
-    );
-    return limited ? { limited, first: true } : { limited, result: await load(tx) };
+    const over = await overLimit(tx, read);
+    if (over) return over;
+    await record(tx, read, refused ?? null);
+    return { limited: false, result: await load(tx) };
   });
+}
+
+/**
+ * The refusal of a reader already past the limit, recorded as above, or null. Asked before anything is spent on the
+ * read; the count of `auditedRead` stays the authority.
+ */
+export function refusedForLimit(pool: Pool, read: LogRead): Promise<Limited | null> {
+  return transaction(pool, (tx) => overLimit(tx, read));
+}
+
+// Takes the lock of the reader until the transaction ends.
+async function overLimit(tx: DataClient, read: LogRead): Promise<Limited | null> {
+  const { guildId, readerId } = read;
+  await tx.query(`SELECT pg_advisory_xact_lock(hashtextextended('log-read:' || $1 || ':' || $2, 0))`, [
+    guildId,
+    readerId,
+  ]);
+  const { rows } = await tx.query<{ reads: number; told: boolean | null }>(
+    `SELECT count(*) FILTER (WHERE reason IS DISTINCT FROM $4)::int AS reads, bool_or(reason = $4) AS told
+       FROM empirebot.audit_event
+      WHERE guild_id = $1 AND actor_id = $2 AND actor_kind = 'member' AND action = $3
+        AND at > now() - interval '10 minutes'`,
+    [guildId, readerId, ACTION, LIMIT_REASON],
+  );
+  const [{ reads, told } = { reads: 0, told: false }] = rows;
+  if (reads < LOG_READS) return null;
+  // Past the limit one row says so, and no more: a flood of refused commands writes nothing.
+  if (!told) await record(tx, read, LIMIT_REASON);
+  return { limited: true, first: !told };
+}
+
+async function record(tx: DataClient, { guildId, readerId, target }: LogRead, reason: string | null): Promise<void> {
+  await tx.query(
+    `INSERT INTO empirebot.audit_event
+       (guild_id, actor_kind, actor_id, action, target_kind, target_id, outcome, reason)
+     VALUES ($1, 'member', $2, $3, $4, $5, $6, $7)`,
+    [guildId, readerId, ACTION, target.kind, target.id, reason === null ? 'success' : 'denied', reason],
+  );
 }
 
 // $1 is the server and $2 the time it is now.

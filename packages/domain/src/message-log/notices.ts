@@ -28,12 +28,21 @@ export interface NoticeOptions {
   readonly settingsOf: (guildId: string) => Promise<Skipped | null>;
   /** One message of these lines in a channel, mentioning nobody. */
   readonly post: (guildId: string, channelId: string, lines: readonly AlertLine[]) => Promise<void>;
+  /** Tells staff that a notice could not be posted there. False when they may not have heard it. */
+  readonly unposted: (guildId: string, channelId: string) => Promise<boolean>;
   readonly logger: Logger;
 }
 
-export function createNotices({ view, settingsOf, post, logger }: NoticeOptions) {
+export function createNotices({ view, settingsOf, post, unposted, logger }: NoticeOptions) {
   const waiting = new Map<string, Waiting>();
+  // Servers whose staff know that their notice channel takes no notice.
+  const told = new Set<string>();
   let sending: Promise<void> | null = null;
+
+  // Once, until a notice arrives again.
+  async function failed(guildId: string, channelId: string): Promise<void> {
+    if (!told.has(guildId) && (await unposted(guildId, channelId))) told.add(guildId);
+  }
 
   const of = (guildId: string): Waiting => {
     const found = waiting.get(guildId) ?? { changes: [], more: 0, bulk: 0, lost: 0 };
@@ -46,8 +55,8 @@ export function createNotices({ view, settingsOf, post, logger }: NoticeOptions)
     if (!settings?.noticeChannelId) return;
     const { noticeChannelId } = settings;
     const now = await view.view(guildId, AbortSignal.timeout(READ_MS));
-    // Never a channel of elsewhere, whatever is stored.
-    if (!now.channels.some(({ channelId }) => channelId === noticeChannelId)) return;
+    // Never a channel of elsewhere, whatever is stored. One that is not in the list is deleted or hidden from the bot.
+    if (!now.channels.some(({ channelId }) => channelId === noticeChannelId)) return failed(guildId, noticeChannelId);
     const lines: AlertLine[] = [];
     let hidden = 0;
     for (const { channelId, parentChannelId, messageId, kind } of changes) {
@@ -59,7 +68,14 @@ export function createNotices({ view, settingsOf, post, logger }: NoticeOptions)
     for (const [name, count] of [['more', more], ['hidden', hidden], ['bulk', bulk], ['lost', lost]] as const) {
       if (count > 0) lines.push({ key: `message-log.notice.${name}`, params: { count } });
     }
-    if (lines.length > 0) await post(guildId, noticeChannelId, lines);
+    if (lines.length === 0) return;
+    try {
+      await post(guildId, noticeChannelId, lines);
+    } catch (error) {
+      await failed(guildId, noticeChannelId);
+      throw error;
+    }
+    told.delete(guildId);
   }
 
   async function round(): Promise<void> {

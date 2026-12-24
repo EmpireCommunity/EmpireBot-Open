@@ -15,6 +15,7 @@ import {
   loggedPlaces,
   type LogRead,
   type Pool,
+  refusedForLimit,
   writeMessageLog,
 } from '@empirecommunity/bot-db';
 
@@ -94,6 +95,12 @@ export interface MessageLogOptions {
 }
 
 const fail = (reasonKey: string) => ({ ok: false, reasonKey }) as const;
+
+// Only a member reads the log: `refusal` turns anyone else away first.
+function readerOf({ actor }: Pick<Staff, 'actor'>): string {
+  if (actor.kind !== 'member') throw new Error('a read of the log is by a member');
+  return actor.userId;
+}
 const NOT_FOUND = fail('message-log.errors.not_found');
 
 export function createMessageLogService(options: MessageLogOptions): MessageLogService {
@@ -106,6 +113,8 @@ export function createMessageLogService(options: MessageLogOptions): MessageLogS
     view,
     logger,
     post: options.post,
+    unposted: (guildId, channelId) =>
+      alerts.tell(guildId, { key: 'message-log.alerts.notices', params: { channel: channelId } }),
     settingsOf: async (guildId) =>
       (await configuration.isModuleEnabled({ guildId, moduleId: MODULE })) ? settingsOf(guildId) : null,
   });
@@ -117,16 +126,18 @@ export function createMessageLogService(options: MessageLogOptions): MessageLogS
     return decision.allowed ? null : fail(decision.reasonKey);
   };
 
-  // What the reader may see of the server now, from their roles as the command delivered them.
-  async function reading(guildId: string, { actor, interaction }: Staff) {
+  const serverOf = (guildId: string) => view.view(guildId, AbortSignal.timeout(DISCORD_MS));
+
+  // What a member may read of the server, from their roles as Discord delivered them with what they did.
+  function accessFor(guildId: string, server: ServerView, { actor, interaction }: Staff) {
     if (!interaction) throw new Error('a read of the log comes from Discord');
-    const [now, server, settings] = await Promise.all([
-      databaseNow(pool),
-      view.view(guildId, AbortSignal.timeout(DISCORD_MS)),
-      settingsOf(guildId),
-    ]);
-    const access = accessOf(server, { guildId, userId: actor.userId, roleIds: interaction.actorRoleIds });
-    return { now, server, settings, access, readerId: actor.userId };
+    return accessOf(server, { guildId, userId: readerOf({ actor }), roleIds: interaction.actorRoleIds });
+  }
+
+  // What the reader may see of the server now.
+  async function reading(guildId: string, staff: Staff) {
+    const [now, server, settings] = await Promise.all([databaseNow(pool), serverOf(guildId), settingsOf(guildId)]);
+    return { now, server, settings, access: accessFor(guildId, server, staff) };
   }
 
   const threadThere = (guildId: string, threadId: string) =>
@@ -139,30 +150,34 @@ export function createMessageLogService(options: MessageLogOptions): MessageLogS
     return parentChannelId === null || access.everything || threadThere(guildId, channelId);
   }
 
+  async function limited({ guildId, readerId }: LogRead, first: boolean) {
+    if (first) await alerts.tell(guildId, { key: 'message-log.alerts.limit', params: { member: readerId } });
+    return fail('message-log.errors.limit');
+  }
+
   async function audited<Result>(
     read: LogRead,
     load: Parameters<typeof auditedRead<Result>>[2],
     refused?: 'channel',
   ) {
     const outcome = await auditedRead(pool, read, load, refused);
-    if (!outcome.limited) return { ok: true, result: outcome.result } as const;
-    const { guildId, readerId } = read;
-    if (outcome.first) {
-      await alerts.tell(guildId, { key: 'message-log.alerts.limit', params: { member: readerId } });
-    }
-    return fail('message-log.errors.limit');
+    return outcome.limited ? limited(read, outcome.first) : ({ ok: true, result: outcome.result } as const);
   }
 
   return {
     async show({ guildId, staff, messageId }) {
       const denied = await refusal(guildId, staff, READ);
       if (denied) return denied;
-      const { now, server, settings, access, readerId } = await reading(guildId, staff);
+      const read: LogRead = { guildId, readerId: readerOf(staff), target: { kind: 'message', id: messageId } };
+      // Before Discord is asked, so that a refused reader costs it nothing.
+      const over = await refusedForLimit(pool, read);
+      if (over) return limited(read, over.first);
+      const { now, server, settings, access } = await reading(guildId, staff);
       const place = await findLoggedMessage(pool, guildId, messageId, now);
       // Audited and counted also when there is nothing: the limit would otherwise tell which ids are there.
       const may = place !== null && (await readable(guildId, server, settings, access, place));
       const outcome = await audited(
-        { guildId, readerId, target: { kind: 'message', id: messageId } },
+        read,
         async (tx) => (may ? loadLoggedMessage(tx, guildId, messageId, now) : null),
         place && !may ? 'channel' : undefined,
       );
@@ -174,7 +189,15 @@ export function createMessageLogService(options: MessageLogOptions): MessageLogS
     async list({ guildId, staff, userId, channelId, page }) {
       const denied = await refusal(guildId, staff, READ);
       if (denied) return denied;
-      const { now, server, settings, access, readerId } = await reading(guildId, staff);
+      const target: LogRead['target'] = userId
+        ? { kind: 'member', id: userId }
+        : channelId
+          ? { kind: 'channel', id: channelId }
+          : { kind: 'server', id: guildId };
+      const read: LogRead = { guildId, readerId: readerOf(staff), target };
+      const over = await refusedForLimit(pool, read);
+      if (over) return limited(read, over.first);
+      const { now, server, settings, access } = await reading(guildId, staff);
       const filter: LogFilter = { authorId: userId, channelId };
       const places = await loggedPlaces(pool, guildId, filter, now);
       const open = places.filter(
@@ -197,13 +220,8 @@ export function createMessageLogService(options: MessageLogOptions): MessageLogS
         asked !== undefined &&
         (places.length > 0 || server.channels.some((one) => one.channelId === asked)) &&
         !access.may(asked);
-      const target: LogRead['target'] = userId
-        ? { kind: 'member', id: userId }
-        : channelId
-          ? { kind: 'channel', id: channelId }
-          : { kind: 'server', id: guildId };
       const outcome = await audited(
-        { guildId, readerId, target },
+        read,
         (tx) => listLogged(tx, guildId, { ...filter, channelIds }, { page, size: LOG_PAGE_SIZE }, now),
         refused ? 'channel' : undefined,
       );
@@ -215,7 +233,7 @@ export function createMessageLogService(options: MessageLogOptions): MessageLogS
       if (!stored.ok) return stored;
       const settings = stored.value as unknown as LogSettings;
       const [server, hidden, retentionDays] = await Promise.all([
-        view.view(guildId, AbortSignal.timeout(DISCORD_MS)),
+        serverOf(guildId),
         loadHiddenChannels(pool, guildId),
         loadMessageLogRetentionDays(pool),
       ]);
@@ -239,14 +257,19 @@ export function createMessageLogService(options: MessageLogOptions): MessageLogS
       const before = stored.value as unknown as LogSettings;
       const after = { ...before, ...change };
       if (change.ignoredChannelIds) {
-        // A menu cannot show a channel hidden from the bot: it stays ignored.
-        const hidden = new Set(await loadHiddenChannels(pool, guildId));
         const chosen = change.ignoredChannelIds;
-        const kept = before.ignoredChannelIds.filter((id) => hidden.has(id) && !chosen.includes(id));
-        after.ignoredChannelIds = [...chosen, ...kept];
+        const unchosen = before.ignoredChannelIds.filter((id) => !chosen.includes(id));
+        if (unchosen.length > 0) {
+          // A menu may not offer a channel hidden from the bot or from who saves: unchosen there is not taken off.
+          const [hidden, server] = await Promise.all([loadHiddenChannels(pool, guildId), serverOf(guildId)]);
+          const access = accessFor(guildId, server, staff);
+          const there = new Set(server.channels.map((channel) => channel.channelId));
+          const kept = unchosen.filter((id) => hidden.includes(id) || (there.has(id) && !access.may(id)));
+          after.ignoredChannelIds = [...chosen, ...kept];
+        }
       }
       if (change.noticeChannelId) {
-        const server = await view.view(guildId, AbortSignal.timeout(DISCORD_MS));
+        const server = await serverOf(guildId);
         // Never a channel of elsewhere.
         if (!server.channels.some(({ channelId }) => channelId === change.noticeChannelId)) {
           return fail('errors.invalid_input');

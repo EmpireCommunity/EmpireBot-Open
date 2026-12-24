@@ -67,6 +67,8 @@ let database: TestDatabase;
 let server = serverView();
 let threads = new Set([THREAD]);
 let service: MessageLogService;
+let discordReads = 0;
+let postRefused = false;
 const lines: string[] = [];
 const posted: { guildId: string; channelId: string; lines: readonly { key: string; params?: object }[] }[] = [];
 const tell = vi.fn<(guildId: string, line: object) => Promise<boolean>>(async () => true);
@@ -120,10 +122,10 @@ async function removed(channelId = OPEN, parent: string | null = null) {
   return message.messageId;
 }
 
-async function configure(change: Parameters<MessageLogService['configure']>[0]['change']) {
-  const view = await service.settings(asStaff());
+async function configure(change: Parameters<MessageLogService['configure']>[0]['change'], as = asStaff()) {
+  const view = await service.settings(as);
   if (!view.ok) throw new Error(view.reasonKey);
-  return service.configure({ ...asStaff(), revision: view.revision, change });
+  return service.configure({ ...as, revision: view.revision, change });
 }
 
 const settings = async () => {
@@ -161,6 +163,7 @@ beforeEach(async () => {
   threads = new Set([THREAD]);
   lines.length = 0;
   posted.length = 0;
+  postRefused = false;
   tell.mockClear();
   const pool = database.pool('empirebot_bot');
   const authorize = async () => ({ allowed: true as const });
@@ -169,9 +172,18 @@ beforeEach(async () => {
     pool,
     authorize,
     configuration: createConfigurationService({ pool, authorize, manifests, logger }),
-    view: { view: async () => server, threadExists: async (_guild, threadId) => threads.has(threadId) },
+    view: {
+      view: async () => {
+        discordReads += 1;
+        return server;
+      },
+      threadExists: async (_guild, threadId) => threads.has(threadId),
+    },
     alerts: { tell },
-    post: async (guildId, channelId, sent) => void posted.push({ guildId, channelId, lines: sent }),
+    post: async (guildId, channelId, sent) => {
+      if (postRefused) throw new Error('Missing Permissions');
+      posted.push({ guildId, channelId, lines: sent });
+    },
     messageContent: true,
     logger,
   });
@@ -216,6 +228,17 @@ describe('the settings', () => {
 
     expect((await settings()).ignoredChannelIds).toEqual([VOICE, OTHER]);
     await query('DELETE FROM empirebot.guild_channel');
+  });
+
+  it('keep ignoring a channel the one who saves cannot read, until someone who can takes it off', async () => {
+    await configure({ ignoredChannelIds: [OTHER] });
+    server = serverView([channel(OTHER, 0, [deny(STAFF, ViewChannel, 'member')])]);
+
+    await configure({ ignoredChannelIds: [VOICE] });
+    expect((await settings()).ignoredChannelIds).toEqual([VOICE, OTHER]);
+
+    await configure({ ignoredChannelIds: [VOICE] }, asStaff(OWNER, []));
+    expect((await settings()).ignoredChannelIds).toEqual([VOICE]);
   });
 
   it.each(['http://example.org', 'example.org', 'https://a b'])('refuse %s as the policy address', async (url) => {
@@ -324,6 +347,11 @@ describe('a reader', () => {
     expect(await list()).toEqual({ ok: false, reasonKey: 'message-log.errors.limit' });
     // Nor does the refusal tell whether a message is there.
     expect(await show(idAt(Date.now()))).toEqual({ ok: false, reasonKey: 'message-log.errors.limit' });
+    // One past the limit costs Discord nothing.
+    discordReads = 0;
+    await show(messageId);
+    await list();
+    expect(discordReads).toBe(0);
     expect(tell.mock.calls).toEqual([[GUILD, { key: 'message-log.alerts.limit', params: { member: STAFF } }]]);
     expect((await reads()).filter(({ reason }) => reason === 'read_limit')).toHaveLength(1);
     // Of each reader by itself.
@@ -377,6 +405,31 @@ describe('the notice channel', () => {
 
     expect(posted[0]?.lines).toHaveLength(21);
     expect(posted[0]?.lines.at(-1)).toEqual({ key: 'message-log.notice.more', params: { count: 3 } });
+  });
+
+  it('is reported to staff once when it cannot be posted to, and again after it worked', async () => {
+    const report = [GUILD, { key: 'message-log.alerts.notices', params: { channel: NOTICES } }];
+    const change = async () => {
+      await removed();
+      await service.flushNotices();
+    };
+    postRefused = true;
+    tell.mockResolvedValueOnce(false);
+
+    // Not heard the first time: told again, and then no more.
+    await change();
+    await change();
+    await change();
+    expect(tell.mock.calls).toEqual([report, report]);
+
+    postRefused = false;
+    await change();
+    // Hidden from the bot, it is not in the list.
+    server = serverView([], [NOTICES]);
+    await change();
+    await change();
+
+    expect(tell.mock.calls).toEqual([report, report, report]);
   });
 
   it('gets nothing once it is gone, or the module is off', async () => {

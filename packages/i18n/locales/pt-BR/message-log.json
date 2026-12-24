@@ -95,7 +95,8 @@
     "lost_many": "{{count}} eventos de mensagem não foram registrados"
   },
   "alerts": {
-    "limit": "<@{{member}}> atingiu o limite de leituras do registro de mensagens: 30 em 10 minutos."
+    "limit": "<@{{member}}> atingiu o limite de leituras do registro de mensagens: 30 em 10 minutos.",
+    "notices": "Não foi possível publicar um aviso do registro de mensagens em <#{{channel}}>. Confira se o bot vê o canal e pode enviar mensagens nele."
   },
   "errors": {
     "not_found": "Nenhuma mensagem editada ou apagada com esse id pode ser mostrada para você.",

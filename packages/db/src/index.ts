@@ -86,6 +86,8 @@ export {
 export {
   auditedRead,
   type Audited,
+  type Limited,
+  refusedForLimit,
   findLoggedMessage,
   type ListedMessage,
   listLogged,

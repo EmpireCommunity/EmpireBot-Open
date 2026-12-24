@@ -80,6 +80,7 @@ describe.each(['en', 'pt-BR'])('the lines the log posts in %s', (locale) => {
     'message-log.notice.bulk',
     'message-log.notice.lost',
     'message-log.alerts.limit',
+    'message-log.alerts.notices',
     'core.data.policy',
   ])('fill %s', (key) => {
     expect(translator.translate(locale, key, params)).not.toMatch(/[{}]/);
