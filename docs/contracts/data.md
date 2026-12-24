@@ -36,7 +36,7 @@ Sections changed for the module system are **proposed** until the maintainers ap
 | `change_notice` | table, key, server, database role, time | alerts; deleted once posted; expiry: [jobs.md](jobs.md#change-alerts) |
 | `guild_alert_channel` | server, channel | none |
 | `action_request` | created with the first action type, not in F0 ([jobs.md](jobs.md#action_request)) | execute and report; 7 days after the end |
-| `panel_session`, `oauth_flow` | hashes, user, times, two-factor flag | login; 7 days after expiry; delete |
+| `panel_session` | hashes, user, times, two-factor flag | login; 7 days after expiry; delete |
 | `outbox_event`, jobs | ids and event data (jobs: [ids only](jobs.md#pg-boss-queues)) | delivery; 7 days after completion |
 | `privacy_request` | user, server, kind, status (`awaiting_confirmation`, `pending`, `done`, `expired`), times | proof of handling; 1 year; kept |
 | `deletion_tombstone` | server, user, scope, time | reapply deletions after a restore; longer than the oldest restorable backup (host configuration, default 45 days) |

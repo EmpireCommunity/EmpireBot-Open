@@ -222,11 +222,13 @@ also fetched again once they are 10 minutes old: while the team's address does n
 
 ## Login
 
-1. `GET /auth/login`: create `state` and a PKCE verifier (S256), store them server-side in `oauth_flow` (single use,
-   10 minutes), tie them to the **flow cookie**, redirect to Discord with scope **`identify` only**.
-2. `GET /auth/callback`: stop on `error`; compare `state` (constant time); require `iss` = `https://discord.com`;
-   exchange the code on the server with the verifier and client secret; read the current user (id, name, `mfa_enabled`);
-   delete the flow and the flow cookie.
+1. `GET /auth/login`: start a [flow](#flow), which stores nothing on the server: the **flow cookie** holds the flow
+   value, and `state` and the PKCE verifier (S256) are derived from it. Redirect to Discord with scope **`identify`
+   only**.
+2. `GET /auth/callback`: stop on `error`; require the flow cookie, not expired, and compare `state` with the one derived
+   from it (constant time); require `iss` = `https://discord.com`; use the flow once, its nonce remembered in memory
+   until it expires; exchange the code on the server with the verifier and client secret; read the current user (id,
+   name, `mfa_enabled`); delete the flow cookie.
 3. Without `mfa_enabled`, delete any `staff_verification` of this user, whatever happens next.
 4. The mirror must be fresh (503 otherwise). Refuse without two-factor when required, or when the mirror shows no server
    where the user holds `core.panel.access` or a sensitive capability. The refusal does not say which servers exist.
@@ -242,10 +244,11 @@ The redirect URI comes from configuration, never from request headers, and no `n
 |---|---|
 | Name | `__Host-` prefix, different from the session cookie |
 | Attributes | `Secure`, `HttpOnly`, `SameSite=Lax`, `Path=/`, no `Domain` |
-| Lifetime | 10 minutes, deleted at the callback |
+| Contents | the flow value only |
+| Lifetime | 10 minutes, checked by the server too; deleted by a callback whose `state` matched |
 
-**Limits on starting a login** (it needs no session): a limit per client address and a cap on pending flows; over either,
-429 and no row. Expired flows are purged.
+**Limits on starting a login** (it needs no session): a limit per client address ([limits](#limits)); over it, 429.
+A start stores nothing, so there are no pending flows to cap or purge.
 
 ## Session
 
@@ -330,4 +333,4 @@ audited.
 - A member who loses the role loses access on the next request.
 - With the bot stopped (injected clock): writes and personal-data reads answer 503 after 60 s, other reads after 10 min.
 - Login without panel access records the verification and creates no session; a login without two-factor removes it.
-- A forwarded-address header from an unlisted peer is ignored; over the limits no flow row is created.
+- A forwarded-address header from an unlisted peer is ignored; over the limits no flow is started.
