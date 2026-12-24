@@ -170,7 +170,7 @@ these texts, the verification message or a panel, must hold `ViewChannel` and `S
   two-factor, and is announced to staff. Removing a text or a channel asks for no right in the channel.
 - Welcome is sent after screening, and only for who has just arrived: a join told more than 24 hours late is not
   welcomed, nor is a screening that the member list shows to have ended on such a join, nor a member whose screening state
-  was only now learned (`learned`). Screening that ends while the bot watches has no age limit.
+  was only now learned (`learned`). Screening that ends while the bot watches has no age limit, except what is held while the member list is read.
 - **The farewell names whoever leaves, kicked and banned members too**; not who is still on the screening or is blocked
   from the bot.
 - A member is welcomed, and named in a farewell, once in 10 minutes.

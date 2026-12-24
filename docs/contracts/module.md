@@ -227,7 +227,7 @@ A bot part may declare `members`; its handlers run where its module is on, with 
 
 `kind` is `joined` (a membership not seen before), `screened` (screening ended) or `learned` (a member who was there
 already, whose screening state the mirror did not know: **not a newcomer**). `listed` says that the arrival was found in the member
-list rather than told as it happened, so it may be long past. `username` is the account name from the
+list, or held until it was read, so it may be long past. `username` is the account name from the
 leave event, never a display name or nickname, and neither it nor `bot` is stored. A leave that happens while the bot is
 not connected tells no handler. Of `rolesChanged`, one runs and one waits per server.
 

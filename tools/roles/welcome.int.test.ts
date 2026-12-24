@@ -275,6 +275,7 @@ beforeEach(async () => {
     'guild_setting',
     'guild_module',
     'permission_grant',
+    'member_block',
   ]) {
     await query(`DELETE FROM empirebot.${table}`);
   }
@@ -382,6 +383,24 @@ describe('welcome and farewell', () => {
       'farewellText',
       'welcomeChannelId',
       'welcomeText',
+    ]);
+  });
+
+  it('neither welcomes nor names who is blocked from the bot, until the block ends', async () => {
+    await setUp();
+    await query(
+      `INSERT INTO empirebot.member_block (guild_id, user_id, reason, expires_at)
+       VALUES ($1, $2, 'r', NULL), ($1, $3, 'r', now() - interval '1 minute')`,
+      [GUILD, ANA, BIA],
+    );
+
+    for (const userId of [ANA, BIA]) await bot.send('GUILD_MEMBER_ADD', member(userId));
+    await bot.send('GUILD_MEMBER_REMOVE', gone(ANA, 'blocked'));
+    await bot.send('GUILD_MEMBER_REMOVE', gone(BIA, 'free'));
+
+    expect(posts).toEqual([
+      expect.objectContaining({ users: [BIA] }),
+      { content: expect.stringMatching(/^free left/), users: [] },
     ]);
   });
 

@@ -359,6 +359,47 @@ describe('the join queue', () => {
     await queue.stop();
   });
 
+  it('drops nobody for one failure that passed, when another fails much later', async () => {
+    vi.useFakeTimers();
+    const [first, second] = [guild(1001), guild(1002)];
+    const tried = new Set<string>();
+    const given: string[] = [];
+    const told: unknown[] = [];
+    const queue = createJoinQueue({
+      logger,
+      configuration: settings(false),
+      roles: {
+        join: async ({ userId }) => {
+          if (tried.has(userId)) {
+            given.push(userId);
+            return { ok: true };
+          }
+          tried.add(userId);
+          // The second is slow to fail: by then the failure of the first is 11 minutes old.
+          if (userId === second) await new Promise((resolve) => setTimeout(resolve, 11 * 60_000));
+          throw new Error('once');
+        },
+      },
+      alerts: {
+        tell: async (_, line) => {
+          told.push(line);
+          return true;
+        },
+      },
+    });
+
+    // In one batch: both wait when the first fails.
+    await queue.arrived(
+      guild(1),
+      [first, second].map((userId) => ({ userId, joinedAt: null, kind: 'screened', pending: false, bot: false })),
+    );
+    await vi.advanceTimersByTimeAsync(13 * 60_000);
+    await queue.idle();
+
+    expect([given.sort(), told]).toEqual([[first, second], []]);
+    await queue.stop();
+  });
+
   it('counts a member once towards the raid pause, however often they return', async () => {
     const told: unknown[] = [];
     const queue = createJoinQueue({

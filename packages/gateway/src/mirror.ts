@@ -331,8 +331,8 @@ function createSync(context: Context): MemberSync {
         // Never fresh over a write that failed or a server that is gone.
         if (server.dirty || server.broken || server.presence !== 'present') return;
         const written = await store.saveMemberList(guildId, members);
-        // What waited for the list goes with what the list found.
-        const arrivals = [...(server.held ?? []), ...written.map((arrival) => ({ ...arrival, listed: true }))];
+        // What waited for the list goes with what the list found, and may be as old: it may tell of an outage.
+        const arrivals = [...(server.held ?? []), ...written].map((arrival) => ({ ...arrival, listed: true }));
         server.held = null;
         if (arrivals.length > 0) deps.arrived?.(guildId, arrivals);
         context.sync.saved(guildId);

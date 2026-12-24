@@ -123,10 +123,13 @@ export function createJoinQueue(options: JoinQueueOptions): JoinQueue {
   }
 
   // Nobody behind the first can be judged either. Who has waited too long goes; for the rest, it tries again later.
-  async function wait(guildId: string, server: Server): Promise<void> {
+  // Who fails on their own goes only when it is their try that just failed.
+  async function wait(guildId: string, server: Server, tried: Waiting): Promise<void> {
     const at = now();
     for (const member of server.waiting) member.since ??= at;
-    const kept = server.waiting.filter(({ since = at }) => at - since < UNJUDGED_MAX_MS);
+    const kept = server.waiting.filter(
+      (member) => (member.own && member !== tried) || at - (member.since ?? at) < UNJUDGED_MAX_MS,
+    );
     const gone = server.waiting.length - kept.length;
     server.waiting.splice(0, server.waiting.length, ...kept);
     total -= gone;
@@ -158,14 +161,18 @@ export function createJoinQueue(options: JoinQueueOptions): JoinQueue {
         // A read that fails is one more way not to be able to judge: of the server, or past its settings of the member.
         logger.error('roles.join_failed', { guildId, ...errorSummary(error) });
         failed = true;
-        if (read) member.own = true;
+        // Their clock starts at their own first failure: only a try of theirs after it can end them.
+        if (read && !member.own) {
+          member.own = true;
+          delete member.since;
+        }
       }
       if (stopped) return;
       // A read that may fail for this member alone goes to the tail, so that another is tried next.
       if (failed) server.waiting.push(member);
       else server.waiting.unshift(member);
       total += 1;
-      return wait(guildId, server);
+      return wait(guildId, server, member);
     }
   }
 
