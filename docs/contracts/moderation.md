@@ -110,6 +110,8 @@ at a time in the process; it stops taking cases when its time runs out. In norma
 
 **No server holds up another.** The read and the removal are each aborted after 10 s, and at the job's own signal. A run
 takes at most 20 cases of a server before it has served the others, and starts after the last server served.
+Within a server, the cases that never failed, or failed longest ago, go first, so that one that always fails does not hold
+the others.
 
 For each due case, after taking the member ([one at a time](#order-of-a-punishment)) and reading the case again:
 
