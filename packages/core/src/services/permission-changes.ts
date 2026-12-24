@@ -117,7 +117,25 @@ const ruleAudit = ({ change, entry }: Edit<CommandRuleEntry>): AuditEntry => ({
   detail: { change, commandKey: entry.commandKey, effect: entry.effect, cooldownSeconds: entry.cooldownSeconds },
 });
 
-/** What to write, or the first entry the actor may not touch, and why: then nothing is written. */
+// These two come after the role or channel was found. Any other refused id is whatever was sent.
+export const namesRealEntry = (refusal: ChangeRefusal | null): boolean =>
+  refusal === 'denied' || refusal === 'role_above_you';
+
+// An audit detail holds flat values only: the ids go in one string, at most about 2 KB of it.
+const MAX_REFUSED_IDS = 100;
+
+// The first refused entry, with the ids of the roles and channels of all that were refused and how many they are.
+function withRefusedIds(first: AuditEntry, judged: readonly (readonly [ChangeRefusal | null, AuditEntry])[]) {
+  const ids = [...new Set(judged.filter(([refusal]) => namesRealEntry(refusal)).map(([, entry]) => entry.targetId))];
+  if (ids.length === 0) return first;
+  const refusedIds = ids.slice(0, MAX_REFUSED_IDS).join(' ');
+  return { ...first, detail: { ...first.detail, refusedIds, refusedIdCount: ids.length } };
+}
+
+/**
+ * What to write, or why nothing is written: the first entry the actor may not touch, its refusal, and the ids of every
+ * one refused.
+ */
 export function planPermissionChange(request: ChangeRequest): PermissionPlan<ChangeRefusal> {
   const { snapshot, wanted } = request;
   const grants = diff(snapshot.stored.grants, wanted.grants, grantKey, (a, b) => a.effect === b.effect);
@@ -132,7 +150,7 @@ export function planPermissionChange(request: ChangeRequest): PermissionPlan<Cha
     ...grants.map((edit) => [check.grant(edit), grantAudit(edit)] as const),
     ...rules.map((edit) => [check.rule(edit), ruleAudit(edit)] as const),
   ];
-  for (const [refusal, refused] of judged) if (refusal) return { refusal, refused };
+  for (const [refusal, refused] of judged) if (refusal) return { refusal, refused: withRefusedIds(refused, judged) };
   const split = <Entry>(edits: readonly Edit<Entry>[]) => ({
     removed: edits.filter(({ change }) => change === 'removed').map(({ entry }) => entry),
     saved: edits.filter(({ change }) => change !== 'removed').map(({ entry }) => entry),

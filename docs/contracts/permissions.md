@@ -273,8 +273,10 @@ The bot keeps `guild`, `guild_role`, `guild_channel`, `member`, `member_role` an
 
 Every grant change, block and staff action writes `audit_event` in the same transaction as the change: actor,
 capability, target, outcome, reason, time. Denied sensitive attempts are recorded too, **with a limit per actor and
-capability**: the first is written, repeats within 10 minutes are only counted, and one row with the count follows. No
-message content. Changes to grants,
+capability**: the first is written, repeats within 10 minutes are only counted, and one row with the count follows. The
+row of a refused change of grants or command rules names the first refused entry, and its `detail` holds the ids of the
+roles and channels of all refused ones (`refusedIds`, the first 100, separated by spaces) and how many there are
+(`refusedIdCount`); an id that matched no role or channel stays out. No message content. Changes to grants,
 command rules, settings and module switches are also recorded by the database itself
 ([runtime.md](runtime.md#change-records)) and the sensitive ones are announced ([jobs.md](jobs.md#change-alerts)).
 
