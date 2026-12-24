@@ -607,7 +607,7 @@ describe('an undo', () => {
   it('is asked of Discord once at a time', async () => {
     await banned();
     let release: () => void = () => undefined;
-    say.beforeAnswer = () => new Promise<void>((resolve) => (release = resolve));
+    say.beforeAnswer = () => new Promise((resolve) => (release = () => resolve(null)));
     const one = service();
     const undoing = () => one.undo({ staff: staff(), kind: 'ban', targetId: MEMBER, reason: 'why' });
     const first = undoing();
