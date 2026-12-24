@@ -152,6 +152,18 @@ describe('the alert of a suspension', () => {
     expect(await announced()).toEqual([true]);
   });
 
+  it.each(['SELECT', 'UPDATE'])('waits, without failing the round, while the database refuses %s', async (right) => {
+    await suspend();
+    await query(`REVOKE ${right} ON empirebot.staff_suspension FROM empirebot_bot`);
+    try {
+      await service().deliver();
+    } finally {
+      await query(`GRANT ${right} ON empirebot.staff_suspension TO empirebot_bot`);
+    }
+
+    expect(await announced()).toEqual([false]);
+  });
+
   it.each([
     ['that was lifted', 'UPDATE empirebot.staff_suspension SET lifted_at = now()'],
     ['of a server the bot left', 'UPDATE empirebot.guild SET left_at = now()'],

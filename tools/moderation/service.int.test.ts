@@ -404,6 +404,58 @@ describe('a punishment', () => {
   });
 });
 
+describe('a failure', () => {
+  const thrown = () => Promise.reject(new Error('unreadable'));
+
+  it('takes a call that throws as one with no answer', async () => {
+    const throwing = service({ port: { ...port, addBan: thrown } });
+
+    expect(await throwing.punish(request('ban'))).toMatchObject({ state: 'unknown' });
+    expect(await cases('state, closed_as')).toEqual([{ state: 'unknown', closed_as: 'not_found' }]);
+  });
+
+  it('to read the ban refuses a second one and its undo, and closes nothing', async () => {
+    await service().punish(request('ban'));
+    const unreadable = service({ port: { ...port, ban: thrown } });
+
+    expect(await unreadable.punish(request('ban'))).toEqual(refusedWith('discord_unavailable'));
+    expect(await unreadable.undo({ staff: staff(), kind: 'ban', targetId: MEMBER, reason: 'why' })).toEqual(
+      refusedWith('discord_unavailable'),
+    );
+    expect(await cases('closed_as')).toEqual([{ closed_as: null }]);
+  });
+
+  it('closes a mute whose end passed as expired, before a new one', async () => {
+    await service().punish(request('mute'));
+    now += 2 * 3_600_000;
+
+    expect(await service().punish(request('mute'))).toMatchObject({ ok: true, number: 2 });
+    expect(await cases('closed_as')).toEqual([{ closed_as: 'expired' }, { closed_as: null }]);
+  });
+
+  it('to settle one case is logged, and the next recovery tries it again', async () => {
+    await pending('ban');
+    await query('REVOKE UPDATE ON empirebot.moderation_case FROM empirebot_bot');
+    try {
+      await service().recover(0);
+    } finally {
+      await query('GRANT UPDATE ON empirebot.moderation_case TO empirebot_bot');
+    }
+
+    expect(lines.join('')).toContain('moderation.case_not_checked');
+    expect(await cases('state')).toEqual([{ state: 'pending' }]);
+  });
+
+  it('leaves the audit row of a case whose author was erased to the bot', async () => {
+    await pending('ban');
+    await query('UPDATE empirebot.moderation_case SET author_id = NULL, author_erased = true');
+
+    await service().recover(0);
+
+    expect(await audit()).toEqual([{ actor_id: 'moderation.recovery', action: 'moderation.ban', outcome: 'failure' }]);
+  });
+});
+
 describe('the limit', () => {
   const kicks = async (count: number, actor = MOD, options = {}) => {
     const outcomes = [];
@@ -539,6 +591,39 @@ describe('an undo', () => {
     expect(calls).toEqual(['removeBan']);
     expect(await closing()).toEqual([{ closed_as: 'lifted', undo_by: PEER }]);
     expect((await audit()).at(-1)).toEqual({ actor_id: PEER, action: 'moderation.ban', outcome: 'success' });
+  });
+
+  it.each<[string, () => void, string]>([
+    ['the bot may not act', () => (say.may = false), 'bot_cannot'],
+    ['Discord cannot be read', () => (say.readable = false), 'discord_unavailable'],
+  ])('is not asked of Discord when %s', async (_, change, error) => {
+    await banned();
+    change();
+
+    expect(await unban()).toEqual(refusedWith(error));
+    expect([calls, await closing()]).toEqual([[], [{ closed_as: null, undo_by: null }]]);
+  });
+
+  it('is asked of Discord once at a time', async () => {
+    await banned();
+    let release: () => void = () => undefined;
+    say.beforeAnswer = () => new Promise<void>((resolve) => (release = resolve));
+    const one = service();
+    const undoing = () => one.undo({ staff: staff(), kind: 'ban', targetId: MEMBER, reason: 'why' });
+    const first = undoing();
+    await expect.poll(() => calls).toEqual(['removeBan']);
+
+    expect(await undoing()).toEqual(refusedWith('in_progress', { caseNumber: 1 }));
+    release();
+    expect(await first).toMatchObject({ ok: true });
+  });
+
+  it('of an old pending case settles it first', async () => {
+    await pending('ban');
+    now += 120_000;
+
+    expect(await unban()).toEqual(refusedWith('no_open_case'));
+    expect(await cases('state, closed_as')).toEqual([{ state: 'unknown', closed_as: 'not_found' }]);
   });
 
   it('needs an open case', async () => {
