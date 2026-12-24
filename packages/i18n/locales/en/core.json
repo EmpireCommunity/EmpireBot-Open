@@ -2,11 +2,14 @@
   "commands": {
     "description": "This bot and your settings in it",
     "data": {
+      "name": "data",
       "description": "Your own data in this server",
       "export": {
+        "name": "export",
         "description": "Get a file with what the bot holds about you here"
       },
       "delete": {
+        "name": "delete",
         "description": "Delete what the bot holds about you here"
       }
     },
