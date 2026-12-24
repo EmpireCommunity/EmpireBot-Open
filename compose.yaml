@@ -113,6 +113,8 @@ services:
       # Sensitive configuration changes in one server before the alerts become one summary, and in how long.
       ALERT_SUMMARY_THRESHOLD: ${ALERT_SUMMARY_THRESHOLD:-10}
       ALERT_WINDOW_MINUTES: ${ALERT_WINDOW_MINUTES:-10}
+      # Optional: the address of the web page below, said to staff who have to verify two-factor.
+      PUBLIC_URL: ${PUBLIC_URL:-}
     secrets:
       - source: db_bot_password
         target: database_password
@@ -146,6 +148,18 @@ services:
       DISCORD_CLIENT_SECRET_FILE: /run/secrets/discord_client_secret
       SESSION_KEY_FILE: /run/secrets/session_key
       HEALTH_PORT: '8082'
+      # Required: the https address browsers use, without a trailing slash, and the application id (not a secret).
+      PUBLIC_URL: ${PUBLIC_URL:-}
+      DISCORD_CLIENT_ID: ${DISCORD_CLIENT_ID:-}
+      # Inside the container; what may reach it is decided by what is published below.
+      WEB_HOST: 0.0.0.0
+      WEB_PORT: '8080'
+      # Optional, both or neither: the reverse proxy whose word about a visitor's address is taken, and its header.
+      TRUSTED_PROXIES: ${TRUSTED_PROXIES:-}
+      CLIENT_ADDRESS_HEADER: ${CLIENT_ADDRESS_HEADER:-}
+      # Optional, both or neither: require a Cloudflare Access token on every request.
+      ACCESS_TEAM_DOMAIN: ${ACCESS_TEAM_DOMAIN:-}
+      ACCESS_AUDIENCE: ${ACCESS_AUDIENCE:-}
     secrets:
       - source: db_web_password
         target: database_password
