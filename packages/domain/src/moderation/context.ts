@@ -135,15 +135,19 @@ export async function authorizeStaff(
   return outcome.allowed ? null : refuse({ error: 'not_allowed', reasonKey: outcome.reasonKey });
 }
 
-/** Whether Discord still shows the ban or timeout of a case; null when it cannot be read. */
-export async function isInForce(context: Context, theCase: ModerationCase): Promise<boolean | null> {
+/**
+ * Whether Discord still shows the ban or timeout of a case; null when it cannot be read. `absent`: the muted member left
+ * and the end has not passed. Discord keeps a timeout across a rejoin, so nobody can say, and the case stays open.
+ */
+export async function isInForce(context: Context, theCase: ModerationCase): Promise<boolean | 'absent' | null> {
   const { port } = context;
   const person = personOf(theCase);
   try {
     if (theCase.kind === 'ban') return (await port.ban(person)) !== null;
     const member = await port.member(person);
-    const until = member?.timeoutUntil;
-    return until !== null && until !== undefined && until > (await context.clock());
+    const now = await context.clock();
+    if (!member) return theCase.endsAt !== null && theCase.endsAt <= now ? false : 'absent';
+    return member.timeoutUntil !== null && member.timeoutUntil > now;
   } catch {
     return null;
   }

@@ -71,6 +71,7 @@ A warning has no Discord call: step 4 inserts it `applied` with its audit row, t
 module is on or off. It reads Discord and **never calls an action again**. A ban whose reason starts with `#<case> `, or
 a timeout ending within 1 s of the case's end: `applied`. Anything else: `unknown`, shown as such in history; a kick is
 always this. An `unknown` ban or mute that is not in force is closed at once as `not_found`; one that is in force stays
+open. A mute whose member left is `unknown` and stays
 open. When Discord cannot be read, the case waits. Recovery writes the audit row and sends no message.
 
 **Idempotency:** the case stores the interaction id, unique per server, so a redelivered interaction answers with the
@@ -89,8 +90,11 @@ for each other, a rollback leaves no gap and a number is never reused. No transa
 case's member as the target (nobody voids their own warning). For `unban` and `unmute`, one transaction records who asked
 and why; then the Discord call, aborted after 60 s like a punishment; then the case is closed as `lifted` with its audit
 row. A ban or timeout already gone before the call closes the case as `lifted by hand`. "Unknown ban" in answer to the
-call closes it as `lifted`, since we asked for it; "unknown member" as `lifted by hand`. A refused call leaves the case
-open and clears the recorded request; an unknown result keeps it. An open case with a recorded undo request whose
+call closes it as `lifted`, since we asked for it. A refused call leaves the case
+open and clears the recorded request; an unknown result keeps it. Discord keeps a timeout across a rejoin, so a member
+who left is no answer about a mute: its case stays open until its end, when the daily purge closes it. Until then
+`unmute` and a new `mute` answer that the target is not in the server, also when it is the call that says "unknown
+member", which clears the recorded request. An open case with a recorded undo request whose
 punishment is gone closes as `lifted`, with the audit row naming who asked. No message to the member. Undo is not counted
 by the limits. A case is otherwise never edited or deleted by a command.
 
@@ -100,7 +104,7 @@ Discord is the truth about what is in force, and **nothing is ever applied again
 reads the state before it refuses a second ban or mute, when an undo runs, and in a daily job (`moderation.reconcile`)
 over the open bans and mutes of the servers where the module is on. Only an `applied` or `unknown` case whose ban or
 timeout is gone is closed as `lifted by hand`, never a `pending` one. Only a definite answer closes a case: a missing
-permission or an unreachable Discord changes nothing. A mute also closes when its end passes: the daily purge does it,
+permission or an unreachable Discord changes nothing, and neither does a muted member who left. A mute also closes when its end passes: the daily purge does it,
 module on or off. Punishments made by hand create no case.
 
 ## Limit and suspension

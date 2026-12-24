@@ -66,6 +66,7 @@ async function standing(context: Context, request: PunishRequest): Promise<Refus
   if (!open) return null;
   const inForce = await isInForce(context, open);
   if (inForce === null) return refuse({ error: 'discord_unavailable' });
+  if (inForce === 'absent') return refuse({ error: 'not_in_server' });
   if (inForce) return refuse({ error: 'already', caseNumber: open.number });
   await closeGone(context, open);
   return null;

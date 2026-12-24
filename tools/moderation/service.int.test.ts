@@ -695,15 +695,6 @@ describe('an undo', () => {
     expect(await closing()).toEqual([row]);
   });
 
-  it('of a mute takes "unknown member" as lifted by hand', async () => {
-    await service().punish(request('mute'));
-    say.result = 'not_found';
-
-    await service().undo({ staff: staff(), kind: 'mute', targetId: MEMBER, reason: 'why' });
-
-    expect(await cases('closed_as')).toEqual([{ closed_as: 'lifted_by_hand' }]);
-  });
-
   it('that stopped half way names who asked, once the ban is found gone', async () => {
     await banned();
     Object.assign(say, { result: 'unknown' });
@@ -715,6 +706,63 @@ describe('an undo', () => {
 
     expect(await closing()).toEqual([{ closed_as: 'lifted', undo_by: PEER }]);
     expect((await audit()).at(-1)).toMatchObject({ actor_id: PEER, outcome: 'success' });
+  });
+});
+
+describe('a muted member who left', () => {
+  const unmute = () => service().undo({ staff: staff(), kind: 'mute', targetId: MEMBER, reason: 'why' });
+  const standing = () => cases('state, closed_as, undo_by');
+  const open = [{ state: 'applied', closed_as: null, undo_by: null }];
+  const mutedAndGone = async () => {
+    await service().punish(request('mute'));
+    members.delete(MEMBER);
+    await moduleOn(true);
+    calls = [];
+  };
+  /** As Discord has them on return: still timed out. */
+  const back = () => members.set(MEMBER, new Date(now + 3_600_000));
+
+  it('keeps the case through the reconciliation, an unmute and a new mute, and can be unmuted on return', async () => {
+    await mutedAndGone();
+
+    await service().reconcile();
+    expect(await unmute()).toEqual(refusedWith('not_in_server'));
+    expect(await service().punish(request('mute'))).toEqual(refusedWith('not_in_server'));
+    expect([calls, await standing()]).toEqual([[], open]);
+
+    back();
+    expect(await service().punish(request('mute'))).toEqual(refusedWith('already', { caseNumber: 1 }));
+    expect(await unmute()).toEqual({ ok: true, number: 1, alreadyGone: false });
+    expect(calls).toEqual(['untimeout']);
+  });
+
+  it('keeps the case when they leave just before the call to unmute', async () => {
+    await service().punish(request('mute'));
+    say.result = 'not_found';
+
+    expect(await unmute()).toEqual(refusedWith('not_in_server'));
+
+    expect(await standing()).toEqual(open);
+  });
+
+  it('keeps a pending case open as unknown, for when they are back', async () => {
+    await pending('mute');
+    members.delete(MEMBER);
+
+    await service().recover(0);
+
+    expect(await cases('state, closed_as')).toEqual([{ state: 'unknown', closed_as: null }]);
+    back();
+    expect(await service().punish(request('mute'))).toEqual(refusedWith('already', { caseNumber: 1 }));
+  });
+
+  it('has the case closed as expired once its end passed', async () => {
+    await mutedAndGone();
+    now += 3_600_000;
+
+    await service().reconcile();
+
+    expect(await cases('closed_as')).toEqual([{ closed_as: 'expired' }]);
   });
 });
 

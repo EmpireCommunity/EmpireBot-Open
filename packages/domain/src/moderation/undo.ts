@@ -78,15 +78,17 @@ async function lift(context: Context, theCase: ModerationCase, staff: Staff, rea
   if (!(await requestUndo(pool, theCase, { by, reason }))) return refuse({ error: 'no_open_case' });
   const result = await call(context, theCase, `#${theCase.number} ${by} ${reason}`);
   const capability = CAPABILITIES[theCase.kind];
-  if (result === 'refused' || result === 'unknown') {
+  // "Unknown member": they left, and Discord keeps the timeout for when they are back. "Unknown ban": we asked for it.
+  const left = result === 'not_found' && theCase.kind === 'mute';
+  if (result === 'refused' || result === 'unknown' || left) {
     // An unknown result keeps the request: whoever finds the punishment gone names who asked.
-    if (result === 'refused') await clearUndo(pool, theCase);
+    if (result !== 'unknown') await clearUndo(pool, theCase);
     await recordUndoFailure(pool, theCase, staffAudit(by, capability, reason, 'failure'));
+    if (left) return refuse({ error: 'not_in_server' });
     return refuse({ error: result === 'refused' ? 'discord_refused' : 'unconfirmed' });
   }
-  // "Unknown ban": we asked for it. "Unknown member": they are gone, and not by us.
-  const as = result === 'not_found' && theCase.kind === 'mute' ? 'lifted_by_hand' : 'lifted';
-  await closeCase(pool, theCase, { at: await context.clock(), as, audit: staffAudit(by, capability, reason) });
+  const at = await context.clock();
+  await closeCase(pool, theCase, { at, as: 'lifted', audit: staffAudit(by, capability, reason) });
   return undone(theCase);
 }
 
@@ -112,6 +114,7 @@ export async function undo(context: Context, request: UndoRequest, running: Set<
     if (!allowed) return refuse({ error: 'bot_cannot' });
     const inForce = await isInForce(context, open);
     if (inForce === null) return refuse({ error: 'discord_unavailable' });
+    if (inForce === 'absent') return refuse({ error: 'not_in_server' });
     if (!inForce) {
       await closeGone(context, open);
       return undone(open, true);
