@@ -1,0 +1,451 @@
+// The retention purge, the requests and the tombstones, on a real PostgreSQL with the rights of bot and a clock the
+// test sets. It lives here because it joins the core, a module and the tombstone command of the bot.
+import { mkdtempSync, rmSync, statSync } from 'node:fs';
+import { tmpdir } from 'node:os';
+import path from 'node:path';
+
+import { afterAll, beforeAll, beforeEach, describe, expect, it, vi } from 'vitest';
+
+import { installedManifests } from '../../apps/bot/src/modules.js';
+import { runTombstones } from '../../apps/bot/src/tombstone-file.js';
+import type { ModuleData, ModuleManifest } from '../../packages/contracts/src/index.js';
+import { createDataService, type DataServiceOptions } from '../../packages/core/src/data/service.js';
+import { coreManifest } from '../../packages/core/src/manifest.js';
+import { Secret } from '../../packages/core/src/secret.js';
+import {
+  createTestDatabase,
+  runMigrate,
+  silentLogger,
+  type TestDatabase,
+} from '../../packages/core/src/testkit/database.testkit.js';
+import { sharedMigrations } from '../../packages/db/src/index.js';
+import { sampleMigrations } from '../../packages/db/src/sample.js';
+
+const HERE = '1';
+const THERE = '2';
+const MEMBER = '10';
+const ANOTHER = '11';
+const PERSON = { guildId: HERE, userId: MEMBER };
+const DAY = 86_400_000;
+const MAX_BYTES = 1024 * 1024;
+
+const manifests: readonly ModuleManifest[] = [coreManifest, ...installedManifests];
+const lines: string[] = [];
+const databases: TestDatabase[] = [];
+let database: TestDatabase;
+
+async function open(): Promise<TestDatabase> {
+  const created = await createTestDatabase();
+  databases.push(created);
+  await runMigrate(created, { series: [sharedMigrations, sampleMigrations], manifests: [...manifests] });
+  return created;
+}
+
+async function query(sql: string, values: unknown[] = [], on = database) {
+  const { rows } = await on.pool('postgres').query(sql, values);
+  return rows as Record<string, unknown>[];
+}
+
+const queued: string[] = [];
+function service(overrides: Partial<DataServiceOptions> = {}, on = database) {
+  return createDataService({
+    pool: on.pool('empirebot_bot'),
+    manifests,
+    pseudonymKey: new Secret('synthetic-key'.repeat(3)),
+    tombstoneDays: 45,
+    enqueueErase: async (requestId) => void queued.push(requestId),
+    logger: silentLogger(lines),
+    ...overrides,
+  });
+}
+
+/** The installed manifests with one hook of the sample module replaced. */
+const broken = (hook: keyof Omit<ModuleData, 'fields'>): readonly ModuleManifest[] =>
+  manifests.map((manifest) =>
+    manifest.id === 'sample'
+      ? { ...manifest, data: { ...manifest.data, [hook]: () => Promise.reject(new Error('broken hook')) } }
+      : manifest,
+  );
+
+/** Two servers, each with two members who left nothing out. */
+async function seed(on = database) {
+  for (const guildId of [HERE, THERE]) {
+    await query(`INSERT INTO empirebot.guild (id, name, owner_id) VALUES ($1, 'g', 90)`, [guildId], on);
+    for (const userId of [MEMBER, ANOTHER]) {
+      const both = [guildId, userId];
+      await query(
+        `INSERT INTO empirebot.member (guild_id, user_id, locale, gender) VALUES ($1, $2, 'en', 'male')`,
+        both,
+        on,
+      );
+      await query('INSERT INTO empirebot.member_role (guild_id, user_id, role_id) VALUES ($1, $2, 5)', both, on);
+      await query('INSERT INTO empirebot.sample_greeting (guild_id, user_id) VALUES ($1, $2)', both, on);
+      await query(
+        `INSERT INTO empirebot.audit_event (guild_id, actor_kind, actor_id, action, outcome, reason)
+         VALUES ($1, 'member', $2, 'test.action', 'success', 'a reason')`,
+        both,
+        on,
+      );
+    }
+  }
+}
+
+beforeAll(async () => {
+  database = await open();
+});
+afterAll(async () => {
+  for (const one of databases) await one.drop();
+});
+
+beforeEach(async () => {
+  for (const table of [
+    'sample_greeting',
+    'member_role',
+    'member',
+    'member_block',
+    'guild_setting',
+    'guild_module',
+    'privacy_request',
+    'deletion_tombstone',
+    'staff_verification',
+    'audit_event',
+    'change_notice',
+    'guild',
+  ]) {
+    await query(`DELETE FROM empirebot.${table}`);
+  }
+  await query('UPDATE empirebot.retention_setting SET member_grace_days = 30');
+  await seed();
+  queued.length = 0;
+  lines.length = 0;
+});
+
+const count = async (table: string, where = 'true', values: unknown[] = []) =>
+  Number((await query(`SELECT count(*) AS n FROM empirebot.${table} WHERE ${where}`, values))[0]?.['n']);
+const OF_MEMBER = `guild_id = ${HERE} AND user_id = ${MEMBER}`;
+
+/** Everything about one server, to compare before and after. */
+async function server(guildId: string, on = database) {
+  const found: Record<string, unknown[]> = {};
+  for (const table of ['member', 'member_role', 'sample_greeting', 'audit_event', 'member_block']) {
+    found[table] = await query(
+      `SELECT * FROM empirebot.${table} t WHERE guild_id = $1 ORDER BY to_jsonb(t)::text`,
+      [guildId],
+      on,
+    );
+  }
+  return found;
+}
+
+describe('the member grace', () => {
+  const LEFT = Date.parse('2026-01-01T00:00:00.000Z');
+  const purgeAfter = (days: number, ms = 0) => service({ now: () => new Date(LEFT + days * DAY + ms) }).purge();
+
+  beforeEach(async () => {
+    await query(`UPDATE empirebot.member SET left_at = $1 WHERE ${OF_MEMBER}`, [new Date(LEFT)]);
+    await query(`INSERT INTO empirebot.member_block (guild_id, user_id, reason) VALUES (${HERE}, ${MEMBER}, 'r')`);
+    await query('INSERT INTO empirebot.staff_verification VALUES ($1, $2)', [MEMBER, new Date(LEFT + 29 * DAY)]);
+  });
+
+  it('keeps everything of a member until the grace has passed', async () => {
+    const before = await server(HERE);
+
+    await purgeAfter(30, -1000);
+
+    expect(await server(HERE)).toEqual(before);
+  });
+
+  it('removes a member from then on, keeps an active block and the two-factor record, and no other member', async () => {
+    const other = await server(THERE);
+
+    await purgeAfter(30);
+    await purgeAfter(30);
+
+    for (const table of ['member', 'member_role', 'sample_greeting']) {
+      expect(await count(table, OF_MEMBER)).toBe(0);
+      expect(await count(table, `guild_id = ${HERE}`)).toBe(1);
+    }
+    expect(await count('member_block', OF_MEMBER)).toBe(1);
+    expect(await count('staff_verification')).toBe(1);
+    expect(await count('audit_event', `guild_id = ${HERE} AND (actor_id = '${MEMBER}' OR reason IS NULL)`)).toBe(1);
+    expect(await count('audit_event', `actor_id LIKE 'p:%' AND reason IS NULL`)).toBe(1);
+    expect(await server(THERE)).toEqual(other);
+    // What retention removes is not replayed after a restore.
+    expect(await count('deletion_tombstone')).toBe(0);
+  });
+
+  it('is the current one, also for who had already left', async () => {
+    await purgeAfter(20);
+    expect(await count('member', OF_MEMBER)).toBe(1);
+
+    await query('UPDATE empirebot.retention_setting SET member_grace_days = 10');
+    await purgeAfter(20);
+
+    expect(await count('member', OF_MEMBER)).toBe(0);
+  });
+});
+
+/** The database dates a departure itself; its trigger is off only while the test puts the dates in the past. */
+async function departedLongAgo(guildId: string) {
+  await query('ALTER TABLE empirebot.guild DISABLE TRIGGER set_departure_dates');
+  try {
+    await query(
+      `UPDATE empirebot.guild SET left_at = now() - interval '31 days', purge_after = now() - interval '1 day'
+        WHERE id = $1`,
+      [guildId],
+    );
+  } finally {
+    await query('ALTER TABLE empirebot.guild ENABLE TRIGGER set_departure_dates');
+  }
+}
+
+const dueAt = async () =>
+  ((await query('SELECT purge_after FROM empirebot.guild WHERE id = $1', [HERE]))[0]?.['purge_after'] as Date).getTime();
+
+describe('the purge of a server the bot was removed from', () => {
+  beforeEach(async () => {
+    await query(`INSERT INTO empirebot.member_block (guild_id, user_id, reason) VALUES (${HERE}, ${MEMBER}, 'r')`);
+    await query(
+      `INSERT INTO empirebot.guild_setting (guild_id, module_id, schema_version, data) VALUES (${HERE}, 'core', 1, '{}')`,
+    );
+  });
+
+  it('leaves it whole before its term', async () => {
+    await departedLongAgo(HERE);
+    const due = await dueAt();
+    const before = await server(HERE);
+
+    await service({ now: () => new Date(due - 1000) }).purge();
+
+    expect(await server(HERE)).toEqual(before);
+    expect(await count('guild')).toBe(2);
+  });
+
+  it('removes every row of it after its term, audit included, and nothing of another', async () => {
+    await query(`INSERT INTO empirebot.deletion_tombstone (guild_id, user_id) VALUES (${HERE}, ${MEMBER})`);
+    await departedLongAgo(HERE);
+    const other = await server(THERE);
+
+    await service().purge();
+    await service().purge();
+
+    const { rows } = await database.pool('postgres').query(
+      `SELECT table_name FROM information_schema.columns
+        WHERE table_schema = 'empirebot' AND column_name = 'guild_id' AND table_name <> 'deletion_tombstone'`,
+    );
+    expect(rows.length).toBeGreaterThan(10);
+    for (const { table_name: table } of rows) {
+      expect({ table, left: await count(table as string, `guild_id = ${HERE}`) }).toEqual({ table, left: 0 });
+    }
+    expect(await count('guild', `id = ${HERE}`)).toBe(0);
+    expect(await count('deletion_tombstone')).toBe(1);
+    expect(await server(THERE)).toEqual(other);
+  });
+
+  it('removes nothing when the clock of the application is ahead of the database', async () => {
+    await query('UPDATE empirebot.guild SET left_at = now() WHERE id = $1', [HERE]);
+    const before = await server(HERE);
+
+    await expect(service({ now: () => new Date(Date.now() + 31 * DAY) }).purge()).rejects.toMatchObject({
+      code: '55000',
+    });
+
+    expect((await server(HERE))['audit_event']).toEqual(before['audit_event']);
+    expect((await server(HERE))['member']).toEqual(before['member']);
+    expect((await server(HERE))['sample_greeting']).toEqual(before['sample_greeting']);
+    expect(await count('guild')).toBe(2);
+  });
+
+  it('removes nothing of it when a module fails', async () => {
+    await departedLongAgo(HERE);
+    const before = await server(HERE);
+
+    await expect(service({ manifests: broken('eraseGuild') }).purge()).rejects.toThrow('broken hook');
+
+    expect(await server(HERE)).toEqual(before);
+    expect(await count('guild')).toBe(2);
+  });
+});
+
+describe('the daily purge', () => {
+  const daysAgo = (days: number) => new Date(Date.now() - days * DAY);
+
+  it('removes by age what has passed its time, and keeps what has not', async () => {
+    await query(
+      `INSERT INTO empirebot.deletion_tombstone (guild_id, user_id, at) VALUES (1, 20, $1), (1, 21, $2)`,
+      [daysAgo(46), daysAgo(44)],
+    );
+    await query('INSERT INTO empirebot.staff_verification VALUES (20, $1), (21, $2)', [daysAgo(31), daysAgo(29)]);
+    await query(
+      `INSERT INTO empirebot.member_block (guild_id, user_id, reason, expires_at)
+       VALUES (1, 20, 'r', $1), (1, 21, 'r', $2), (1, 22, 'r', NULL)`,
+      [daysAgo(1), daysAgo(-1)],
+    );
+    const request = (letter: string, kind: string, status: string, days: number) =>
+      query(
+        `INSERT INTO empirebot.privacy_request (id, guild_id, user_id, kind, status, created_at)
+         VALUES ($1, 1, 20, $2, $3, $4)`,
+        [letter.repeat(22), kind, status, daysAgo(days)],
+      );
+    await request('a', 'erase', 'awaiting_confirmation', 0.01);
+    await request('b', 'export', 'pending', 0.1);
+    await request('c', 'export', 'done', 366);
+    await request('d', 'erase', 'pending', 366);
+    await request('e', 'erase', 'done', 364);
+
+    await service().purge();
+
+    expect(await query('SELECT user_id FROM empirebot.deletion_tombstone')).toEqual([{ user_id: '21' }]);
+    expect(await query('SELECT user_id FROM empirebot.staff_verification')).toEqual([{ user_id: '21' }]);
+    expect(await query('SELECT user_id FROM empirebot.member_block ORDER BY 1')).toEqual([
+      { user_id: '21' },
+      { user_id: '22' },
+    ]);
+    expect(await query('SELECT left(id, 1) AS id, status FROM empirebot.privacy_request ORDER BY 1')).toEqual([
+      { id: 'a', status: 'expired' },
+      { id: 'b', status: 'expired' },
+      // A confirmed deletion that has not run is never dropped, and is queued again.
+      { id: 'd', status: 'pending' },
+      { id: 'e', status: 'done' },
+    ]);
+    expect(queued).toEqual(['d'.repeat(22)]);
+  });
+
+  it('keeps the members while a module fails, and runs every other part', async () => {
+    await query(`UPDATE empirebot.member SET left_at = $1 WHERE ${OF_MEMBER}`, [daysAgo(31)]);
+    await query(
+      `INSERT INTO empirebot.member_block (guild_id, user_id, reason, expires_at) VALUES (2, 20, 'r', $1)`,
+      [daysAgo(1)],
+    );
+
+    await expect(service({ manifests: broken('purge') }).purge()).rejects.toThrow('broken hook');
+
+    expect(await count('member', OF_MEMBER)).toBe(1);
+    expect(await count('member_block')).toBe(0);
+    expect(lines.join('')).toContain('data.purge_failed');
+  });
+});
+
+describe('an export', () => {
+  it('is given once an hour, and one that did not arrive does not count', async () => {
+    const data = service();
+    const first = await data.export(PERSON, MAX_BYTES);
+    if (!first.ok) throw new Error('refused');
+
+    // Still on its way: it counts.
+    expect(await data.export(PERSON, MAX_BYTES)).toMatchObject({ ok: false });
+    await data.exportDelivered(first.requestId, false);
+    const second = await data.export(PERSON, MAX_BYTES);
+    if (!second.ok) throw new Error('refused');
+    await data.exportDelivered(second.requestId, true);
+
+    const refused = await data.export(PERSON, MAX_BYTES);
+    expect(refused.ok).toBe(false);
+    if (!refused.ok) expect(refused.retryAfterSeconds).toBeGreaterThan(3500);
+    // Of each member and server by itself.
+    expect((await data.export({ guildId: THERE, userId: MEMBER }, MAX_BYTES)).ok).toBe(true);
+    expect((await data.export({ guildId: HERE, userId: ANOTHER }, MAX_BYTES)).ok).toBe(true);
+  });
+
+  it('does not count when a module fails to give its part', async () => {
+    await expect(service({ manifests: broken('export') }).export(PERSON, MAX_BYTES)).rejects.toThrow('broken hook');
+
+    expect((await service().export(PERSON, MAX_BYTES)).ok).toBe(true);
+  });
+});
+
+describe('a confirmation', () => {
+  it('is good for the member, the server and the request it was asked for, once', async () => {
+    const data = service();
+    const requestId = await data.requestErase(PERSON);
+
+    expect(await data.confirmErase({ guildId: THERE, userId: MEMBER }, requestId)).toBe(false);
+    expect(await data.confirmErase({ guildId: HERE, userId: ANOTHER }, requestId)).toBe(false);
+    expect(await data.confirmErase(PERSON, 'x'.repeat(22))).toBe(false);
+    expect(await count('deletion_tombstone')).toBe(0);
+    expect(queued).toEqual([]);
+
+    expect(await data.confirmErase(PERSON, requestId)).toBe(true);
+    expect(await data.confirmErase(PERSON, requestId)).toBe(false);
+    expect(await count('deletion_tombstone')).toBe(1);
+    expect(queued).toEqual([requestId]);
+  });
+
+  it('expires by the clock of the database after 5 minutes', async () => {
+    const data = service({ now: () => new Date(0) });
+    const requestId = await data.requestErase(PERSON);
+    await query(`UPDATE empirebot.privacy_request SET created_at = now() - interval '5 minutes'`);
+
+    expect(await data.confirmErase(PERSON, requestId)).toBe(false);
+    expect(await count('deletion_tombstone')).toBe(0);
+  });
+});
+
+describe('a confirmed deletion', () => {
+  async function confirmed(data = service()) {
+    const requestId = await data.requestErase(PERSON);
+    expect(await data.confirmErase(PERSON, requestId)).toBe(true);
+    return requestId;
+  }
+  const status = async () => (await query('SELECT status FROM empirebot.privacy_request'))[0]?.['status'];
+
+  it('stays open while a module fails, and finishes when tried again', async () => {
+    const requestId = await confirmed();
+
+    await expect(service({ manifests: broken('erase') }).runErase(requestId)).rejects.toThrow('broken hook');
+    expect(await status()).toBe('pending');
+
+    await service().runErase(requestId);
+
+    expect(await status()).toBe('done');
+    expect(await count('sample_greeting', OF_MEMBER)).toBe(0);
+  });
+
+  it('that could not be queued is queued again later', async () => {
+    const lost = vi.fn(() => Promise.reject(new Error('no queue')));
+    const requestId = await confirmed(service({ enqueueErase: lost }));
+    expect(lost).toHaveBeenCalledOnce();
+    expect(await status()).toBe('pending');
+
+    await service().resumeErases();
+
+    expect(queued).toEqual([requestId]);
+  });
+
+  it('is done again on a restored older backup by applying the tombstones', async () => {
+    const folder = mkdtempSync(path.join(tmpdir(), 'tombstones-'));
+    const file = path.join(folder, 'tombstones.json');
+    try {
+      const data = service();
+      await data.runErase(await confirmed(data));
+      expect(await runTombstones(data, { command: 'export', file })).toBe(1);
+      expect(statSync(file).mode & 0o777).toBe(0o600);
+      const written = await data.tombstones();
+
+      // The backup: the same database as before the deletion, with neither the request nor the tombstone.
+      const backup = await open();
+      await seed(backup);
+      const restored = service({}, backup);
+      const state = async (on: TestDatabase) => {
+        const found = await server(HERE, on);
+        // Ids and times are of the run that wrote them.
+        return Object.fromEntries(
+          Object.entries(found).map(([table, rows]) => [
+            table,
+            (rows as Record<string, unknown>[]).map((row) => JSON.stringify({ ...row, id: undefined, at: undefined })).sort(),
+          ]),
+        );
+      };
+
+      await runTombstones(restored, { command: 'apply', file });
+      await runTombstones(restored, { command: 'apply', file });
+
+      expect(await state(backup)).toEqual(await state(database));
+      expect((await server(HERE, backup))['sample_greeting']).toHaveLength(1);
+      expect(await restored.tombstones()).toEqual(written);
+      expect(await server(THERE, backup)).toMatchObject({ sample_greeting: [{}, {}] });
+    } finally {
+      rmSync(folder, { recursive: true, force: true });
+    }
+  });
+});

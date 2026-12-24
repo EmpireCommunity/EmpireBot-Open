@@ -37,6 +37,8 @@ const CRITICAL = [
   ['core/src/config/*.ts', 'core/src/secret.ts'],
   // Job data checks.
   ['core/src/address.ts', 'core/src/queues/payload.ts', 'core/src/queues/declarations.ts', 'core/src/queues/jobs.ts'],
+  // Member data: export, erase, purge and tombstones, and the filter every erase is built with.
+  ['core/src/data/*.ts', 'db/src/member-data.ts', 'db/src/privacy.ts', 'db/src/person.ts', 'db/src/sample.ts'],
   // Migrations.
   ['db/src/migrate.ts', 'db/src/plan.ts', 'db/src/roles.ts', 'db/src/jobs-rights.ts', 'core/src/queues/migrate.ts'],
 ];
@@ -67,7 +69,7 @@ export default defineConfig({
   test: {
     include: [
       'packages/{contracts,core,db,gateway,i18n}/src/**/*.test.ts',
-      'tools/{authorization,configuration,mirror}/*.test.ts',
+      'tools/{authorization,configuration,data,mirror}/*.test.ts',
     ],
     fileParallelism: false,
     testTimeout: 60_000,
