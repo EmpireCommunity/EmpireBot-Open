@@ -159,13 +159,12 @@ export function createMessageLogService(options: MessageLogOptions): MessageLogS
       if (denied) return denied;
       const { now, server, settings, access, readerId } = await reading(guildId, staff);
       const place = await findLoggedMessage(pool, guildId, messageId, now);
-      // Nothing to read, so nothing to audit.
-      if (!place) return NOT_FOUND;
-      const may = await readable(guildId, server, settings, access, place);
+      // Audited and counted also when there is nothing: the limit would otherwise tell which ids are there.
+      const may = place !== null && (await readable(guildId, server, settings, access, place));
       const outcome = await audited(
         { guildId, readerId, target: { kind: 'message', id: messageId } },
         async (tx) => (may ? loadLoggedMessage(tx, guildId, messageId, now) : null),
-        may ? undefined : 'channel',
+        place && !may ? 'channel' : undefined,
       );
       if (!outcome.ok) return outcome;
       // The same answer as for a message that is not there: a refusal tells nothing of it.
@@ -191,8 +190,13 @@ export function createMessageLogService(options: MessageLogOptions): MessageLogS
         threads = there.filter((one) => one !== null);
       }
       const channelIds = [...open.filter((one) => one.parentChannelId === null), ...threads].map((one) => one.channelId);
-      // A channel asked for by name that the reader may not read: recorded as refused, and answered like an empty one.
-      const refused = channelId !== undefined && channelIds.length === 0 && (places.length > 0 || !access.may(channelId));
+      // A channel asked for by name that the reader may not read is recorded as refused, and answered like an empty one.
+      // A thread is judged by its channel, as stored; an id that neither Discord nor the log holds refuses nothing.
+      const asked = places.find((one) => one.channelId === channelId)?.parentChannelId ?? channelId;
+      const refused =
+        asked !== undefined &&
+        (places.length > 0 || server.channels.some((one) => one.channelId === asked)) &&
+        !access.may(asked);
       const target: LogRead['target'] = userId
         ? { kind: 'member', id: userId }
         : channelId

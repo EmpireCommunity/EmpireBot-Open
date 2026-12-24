@@ -192,7 +192,7 @@ for.
 
 A thread is read as its channel, and counts as gone once Discord no longer answers for it. `list` asks about at most 50
 threads, the newest first: past them a thread is left out for all but the owner and administrators. `show` answers the
-same for a message that is not there and for one the reader may not read.
+same for a message that is not there and for one the reader may not read, and audits and counts both.
 
 - Each read writes its `audit_event` in the transaction of the read, before the answer: the reader and the message or
   channel; a member filtered by is the row's target, never its detail; no content. A refusal for the channel is recorded

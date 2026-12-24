@@ -303,6 +303,17 @@ describe('a reader', () => {
     expect(await list()).toMatchObject({ total: 0 });
   });
 
+  it('is recorded as refused only for what they may not read, not for what there is nothing of', async () => {
+    await removed(OTHER);
+    await configure({ ignoredChannelIds: [OTHER] });
+
+    await list({ channelId: OTHER });
+    await list({ channelId: THREAD });
+    await list({ channelId: OPEN });
+
+    expect((await reads()).map(({ outcome }) => outcome)).toEqual(['success', 'success', 'success']);
+  });
+
   it('is refused past 30 reads in 10 minutes, also in parallel, and staff are told once', async () => {
     const messageId = await removed();
 
@@ -311,6 +322,8 @@ describe('a reader', () => {
     expect(outcomes.filter(({ ok }) => ok)).toHaveLength(30);
     expect(outcomes.find(({ ok }) => !ok)).toEqual({ ok: false, reasonKey: 'message-log.errors.limit' });
     expect(await list()).toEqual({ ok: false, reasonKey: 'message-log.errors.limit' });
+    // Nor does the refusal tell whether a message is there.
+    expect(await show(idAt(Date.now()))).toEqual({ ok: false, reasonKey: 'message-log.errors.limit' });
     expect(tell.mock.calls).toEqual([[GUILD, { key: 'message-log.alerts.limit', params: { member: STAFF } }]]);
     expect((await reads()).filter(({ reason }) => reason === 'read_limit')).toHaveLength(1);
     // Of each reader by itself.
