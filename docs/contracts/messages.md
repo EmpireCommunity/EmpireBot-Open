@@ -165,7 +165,8 @@ message of a recorded channel for the retention period: Discord does not send it
 - **Never stored:** direct messages, messages of bots and webhooks, system messages, private threads, ignored channels,
   attachment files, names or addresses (only how many attachments), and anything of a server with the module off.
 - **Before the insert**, NUL characters and lone surrogates are replaced. A batch the database refuses is written again
-  one by one; the message that fails is dropped and counted, so one bad text loses nobody else's.
+  one by one; the message that fails is dropped and counted, so one bad text loses nobody else's. A batch lost with its
+  connection is tried once more, and then dropped whole: a delete in it leaves its text unmarked until retention.
 
 ### Notice channel
 

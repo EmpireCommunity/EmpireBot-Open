@@ -120,6 +120,15 @@ export function createRecordQueue(write: (events: readonly RecordedEvent[]) => P
         // Written again one by one: what cannot be written loses nobody else's. Not once the database stops answering:
         // each try would wait for a connection of its own.
         let failure: unknown = refused;
+        // A dropped connection is usually a single one: the batch is tried once more before it is given up.
+        if (!answered(failure)) {
+          try {
+            await write(batch);
+            continue;
+          } catch (error) {
+            failure = error;
+          }
+        }
         for (const event of batch) {
           if (answered(failure)) {
             try {

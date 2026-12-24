@@ -26,7 +26,6 @@ const FORBIDDEN_MEMBERSHIPS = [
   'pg_write_all_data',
 ];
 
-/** bot and web refuse to run with a role that is superuser, has role attributes or one of the memberships above. */
 // docs/contracts/runtime.md, "Database logs".
 const QUIET_LOG: Readonly<Record<string, string>> = {
   log_error_verbosity: 'terse',
@@ -44,6 +43,7 @@ export async function loudLogSettings(db: Pick<Pool, 'query'>): Promise<string[]
   return rows.filter(({ name, value }) => QUIET_LOG[name] !== value).map(({ name }) => name);
 }
 
+/** bot and web refuse to run with a role that is superuser, has role attributes or one of the memberships above. */
 export async function assertApplicationRole(pool: Pick<Pool, 'query'>): Promise<void> {
   const { rows } = await pool.query<{ elevated: boolean }>(
     `SELECT me.rolsuper OR me.rolcreatedb OR me.rolcreaterole OR me.rolreplication OR me.rolbypassrls

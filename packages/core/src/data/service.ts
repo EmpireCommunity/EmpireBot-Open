@@ -26,6 +26,7 @@ import {
 import { errorSummary, type Logger } from '../logger.js';
 import type { Secret } from '../secret.js';
 import { type ExportFile, exportFiles, type ModuleExport } from './export-files.js';
+import { createTurns } from './turns.js';
 import { instantOf } from './tombstones.js';
 
 /**
@@ -94,7 +95,11 @@ interface Runner {
   readonly modules: readonly Installed[];
   readonly core: Installed;
   readonly now: () => Date;
+  /** Exports that make files at once: each holds up to a file and its pages, and the process is small. */
+  readonly exportTurn: () => Promise<() => void>;
 }
+
+const EXPORTS_AT_ONCE = 2;
 
 function runnerOf(options: DataServiceOptions): Runner {
   const { pool, manifests, pseudonymKey, now = () => new Date() } = options;
@@ -106,7 +111,8 @@ function runnerOf(options: DataServiceOptions): Runner {
     pseudonymOf: ({ guildId, userId }) =>
       `p:${createHmac('sha256', pseudonymKey.reveal()).update(`${guildId}:${userId}`).digest('hex')}`,
   };
-  return { options, context, modules: installed.filter((one) => one !== core), core, now };
+  const exportTurn = createTurns(EXPORTS_AT_ONCE);
+  return { options, context, modules: installed.filter((one) => one !== core), core, now, exportTurn };
 }
 
 // One transaction per module, the core last: a failure leaves the request open and what was done stays done.
@@ -142,6 +148,7 @@ async function* exportedFiles(
   const { pool, logger } = runner.options;
   let files = 0;
   let bytes = 0;
+  const done = await runner.exportTurn();
   try {
     for await (const file of exportFiles(person, exportedModules(runner, person), runner.now(), maxFileBytes)) {
       files += 1;
@@ -151,6 +158,8 @@ async function* exportedFiles(
   } catch (error) {
     await closeExportRequest(pool, requestId, false);
     throw error;
+  } finally {
+    done();
   }
   logger.info('data.exported', { requestId, files, bytes });
 }

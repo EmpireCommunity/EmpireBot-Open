@@ -409,6 +409,43 @@ describe('an export', () => {
 
     expect((await service().export(PERSON, MAX_BYTES)).ok).toBe(true);
   });
+
+  it('makes the files of two members at once, and keeps a third waiting', async () => {
+    let asked = 0;
+    const counted = manifests.map((manifest) =>
+      manifest.id === 'core'
+        ? {
+            ...manifest,
+            data: {
+              ...manifest.data,
+              export: (...args: Parameters<ModuleData['export']>) => {
+                asked += 1;
+                return manifest.data.export(...args);
+              },
+            },
+          }
+        : manifest,
+    );
+    const data = service({ manifests: counted });
+    const filesOf = async (userId: string) => {
+      const outcome = await data.export({ guildId: HERE, userId }, MAX_BYTES);
+      if (!outcome.ok) throw new Error('refused');
+      return outcome.files[Symbol.asyncIterator]();
+    };
+    const [first, second, third] = await Promise.all([filesOf(MEMBER), filesOf(ANOTHER), filesOf('12')]);
+    await first.next();
+    await second.next();
+
+    const waiting = third.next();
+    await new Promise(setImmediate);
+    expect(asked).toBe(2);
+    await first.next();
+    await waiting;
+
+    expect(asked).toBe(3);
+    await second.next();
+    await third.next();
+  });
 });
 
 describe('a confirmation', () => {

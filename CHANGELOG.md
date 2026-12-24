@@ -49,8 +49,9 @@ All notable changes to this project are documented here. The format follows
 - **A member's export is made and sent one file at a time**, named `my-data-<n>.json`; a file no longer says how many
   there are (`parts`). A module's `export` may yield its sections in parts, and `DataService.export` answers files that
   are made as they are read.
-- **`tombstones apply` also removes what is past its age**, so that a restored database holds nothing past its retention
-  before the bot starts. Departed members and servers wait for the daily purge. A module may declare `expire`, the part
+- **`tombstones apply` also removes what is past its age**, so that a restored database holds no logged message past its
+  retention before the bot starts. Departed members and servers, and what a module without `expire` keeps for a time,
+  wait for the daily purge. A module may declare `expire`, the part
   of its purge that goes by age alone.
 - **A module's `purge` hook is run again until it reports `deleted: 0`**, each run committed: a run removes a bounded
   part and counts only the rows it removed.

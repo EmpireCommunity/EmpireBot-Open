@@ -364,7 +364,7 @@ describe('message stages', () => {
   it.each<[string, object]>([
     ['never answered', {}],
     ['is shutting down', { severity: 'FATAL', code: '57P01' }],
-  ])('tries a batch once when the database %s', async (_, fields) => {
+  ])('tries a batch twice, and no more, when the database %s', async (_, fields) => {
     const record = vi.fn(async () => {
       throw Object.assign(new Error('gone'), fields);
     });
@@ -373,8 +373,19 @@ describe('message stages', () => {
     for (const id of [1, 2, 3]) test.send(create(id));
     await test.pipeline.idle();
 
-    expect(record).toHaveBeenCalledOnce();
+    expect(record).toHaveBeenCalledTimes(2);
     expect(test.dropped()).toMatchObject([{ guildId: GUILD, kind: 'record_failed', count: 3 }]);
+  });
+
+  it('loses nothing to a connection dropped once', async () => {
+    const record = vi.fn(async () => undefined).mockRejectedValueOnce(new Error('gone'));
+    const test = setup({ enabled: async ({ moduleId }) => moduleId === 'message-log', record });
+
+    for (const id of [1, 2, 3]) test.send(create(id));
+    await test.pipeline.idle();
+
+    expect(record).toHaveBeenCalledTimes(2);
+    expect(test.dropped()).toEqual([]);
   });
 
   it('keeps a place for what a rule removed when the share of the server is full', async () => {
