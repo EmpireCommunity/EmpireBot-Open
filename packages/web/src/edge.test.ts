@@ -33,7 +33,7 @@ function assertion({ iss = ISSUER, aud = access.audience, exp = 60, nbf, kid = '
 
 function check(respond: () => Response = () => new Response(JSON.stringify({ keys: [jwk] }))) {
   let now = NOW;
-  const send = vi.fn(async (..._request: unknown[]) => respond());
+  const send = vi.fn<(...request: unknown[]) => Promise<Response>>(async () => respond());
   const passes = createEdgeCheck(access, () => now, send as unknown as typeof fetch);
   return { passes, send, later: (ms: number) => (now += ms) };
 }

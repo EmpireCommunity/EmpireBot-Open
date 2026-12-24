@@ -5,6 +5,7 @@
   "module_disabled": "This feature is turned off in this server.",
   "denied": "You do not have permission to do this.",
   "two_factor_required": "This needs two-factor verification: log in to the panel and try again.",
+  "two_factor_required_at": "This needs two-factor verification: confirm it at <{url}> and try again.",
   "cooldown": "Wait {{seconds}} s before using this again.",
   "invalid_input": "That input is not valid.",
   "failed": "Something went wrong. Reference: {{ref}}",

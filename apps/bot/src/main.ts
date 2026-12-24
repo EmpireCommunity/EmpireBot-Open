@@ -17,6 +17,7 @@ import { createTranslator, readCatalogs } from '@empirecommunity/bot-i18n';
 import { composeBot } from './compose.js';
 import { startDataJobs } from './data-jobs.js';
 import { catalogTrees, installedManifests, installedModules } from './modules.js';
+import { withPanelAddress } from './panel-address.js';
 
 guardProcess('bot');
 await runProcess('bot', async () => {
@@ -57,7 +58,10 @@ await runProcess('bot', async () => {
     });
     app = createBotApp({
       modules: installedModules(pool),
-      translator: createTranslator(readCatalogs(catalogTrees), (key) => logger.warn('i18n.missing', { key })),
+      translator: withPanelAddress(
+        createTranslator(readCatalogs(catalogTrees), (key) => logger.warn('i18n.missing', { key })),
+        config.publicUrl,
+      ),
       ...composed,
       logger,
       token: config.discordBotToken,

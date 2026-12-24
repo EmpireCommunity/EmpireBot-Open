@@ -165,7 +165,8 @@ services:
         target: database_password
       - discord_client_secret
       - session_key
-    # No published port yet: the panel does not listen so far. Publish it behind your own HTTPS reverse proxy.
+    # The page speaks plain HTTP: it is published on this machine only, for your own HTTPS reverse proxy.
+    ports: ['127.0.0.1:8080:8080']
     networks: [database, outbound]
     depends_on:
       migrate:
