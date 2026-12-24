@@ -118,11 +118,13 @@ their row is written for the alert and suspends nothing.
 counted in the same step. Over it the request is refused, without suspension.
 
 Only the owner lifts a suspension *(proposed)*, with `/bot unsuspend user` (`core.permissions.manage`, plus an owner check
-in the service), audited. After that, both counts start from the lift. Nothing lifts it by time, erase or leaving.
+in the service), audited. After that, both counts start from the lift. Nothing lifts it by time, erase or leaving. The
+owner is never suspended, so `/bot unsuspend` on themselves answers `not_suspended` and restarts no count.
 
 **Alert:** the `bot` posts it in the staff alert channel **and** sends it to the owner by direct message, apart from the
 volume summary. It is retried once per alert window until the owner's arrives, or Discord refuses it and the channel's
-arrived. It holds ids and codes only and mentions nobody. It applies to the owner's refusal too.
+arrived. It holds ids and codes only and mentions nobody. It applies to the owner's refusal too. What was already
+tried is kept in memory: after a restart, a notice that is not done may be posted again, in the channel too.
 
 ## What each person sees
 
@@ -134,7 +136,8 @@ arrived. It holds ids and codes only and mentions nobody. It applies to the owne
 | The member, by [my data](data.md#my-data) | their cases: number, kind, state, dates, reason, no staff id; their own suspension (dates); the cases they made (kind, date, no member id) |
 | Everyone else | nothing |
 
-History checks the capability only, not hierarchy, and hides the author when staff read their own cases.
+History checks the capability only, not hierarchy, and hides the author when staff read their own cases. It names staff
+and members as `ID <number>`, never as a mention.
 
 Reasons and names are member text: escaped in replies and messages, sent with `allowedMentions: { parse: [] }` and no
 link previews. The audit log reason is `#<case> <actor id> <reason>`, cut so that its **URL-encoded** form is at most
@@ -182,7 +185,8 @@ recorded by `authorize` and, for the limits, by the service (`denied`), with the
 
 Not allowed or two-factor needed; suspended; limit reached; in progress; target is self, owner, bot, or above the actor or the bot;
 target not in the server; bot lacks the permission; already banned or muted (case); no open case to undo; no such case;
-invalid reason; mirror not ready; Discord refused; failed with a reference id.
+invalid reason; mirror not ready; Discord refused; failed with a reference id. Also: Discord could not be read before
+anything was asked of it (`discord_unavailable`), so nothing was written or sent.
 
 ## Changes this makes elsewhere
 

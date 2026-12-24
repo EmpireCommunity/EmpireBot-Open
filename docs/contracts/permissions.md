@@ -53,6 +53,9 @@ punishes or lifts a punishment, grants a role, acts on many members at once, or 
 | `core.audit.read` | reading the audit log | no | no |
 | `core.members.block` | blocking a member from the bot and unblocking | yes | no |
 
+The core command `/bot unsuspend user` lifts a [suspension](moderation.md#limit-and-suspension): it needs
+`core.permissions.manage` and, checked in the service, the server owner.
+
 ## Where roles and permissions come from
 
 | Handling | Actor's and target's roles | Role definitions and server owner |
@@ -97,7 +100,12 @@ An interaction is itself proof that the actor is a member; for the other actors 
 The router calls `authorize` for public commands too, so that channel rules and denies apply to them. A request with
 neither a capability nor `public` is denied.
 
-An "allow" for a sensitive capability then passes the [two-factor check](#recent-two-factor-verification).
+An "allow" for a sensitive capability then passes the suspension check and the
+[two-factor check](#recent-two-factor-verification).
+
+`authorize` reads `staff_suspension` ([moderation.md](moderation.md#limit-and-suspension)): a `member` or `panel` actor
+suspended in that server is refused every sensitive capability, of the core and of any module, with `actor_suspended`.
+The server owner is excepted.
 
 - Default for staff capabilities: **nobody** but the owner. `@everyone` is a role like the others.
 - Setup capabilities: `core.setup`, `core.modules.manage`, `core.permissions.manage`, `core.panel.access`. Discord

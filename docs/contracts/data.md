@@ -44,6 +44,16 @@ Sections changed for the module system are **proposed** until the maintainers ap
 Technical logs hold no personal data and are rotated; whether by age or by size is host configuration. Module tables
 arrive with their modules (cases and message log: their own contracts; message log default 7 days, configurable).
 
+## Tables of moderation
+
+Rules and fields: [moderation.md](moderation.md#tables).
+
+| Table | Main fields | Personal data: purpose, retention, on erase |
+|---|---|---|
+| `moderation_case` | server, number, kind, member, author, reason, state, times, who asked to undo and why, end of the link | member and reason: the history of punishments; 1 year after closing; kept. Author: staff accountability and the limits; removed from the case. Who asked to undo and the reason they wrote: removed |
+| `moderation_counter` | server, last number | none |
+| `staff_suspension` (core) | server, user, when, when lifted and by whom, when announced | stops a misused account; while it stands, 1 day after a lift; kept while it stands. Who lifted: removed |
+
 ## Data hooks
 
 ```ts
@@ -73,7 +83,7 @@ table that has it.
 | Step | Rule |
 |---|---|
 | Who | only the member about their own data, in the server where it is stored; staff cannot request it for someone else. Open to blocked members; no command rule, deny or module switch applies |
-| Export | JSON with one section per module, attached to an ephemeral follow-up (several files above the upload limit); never in a channel others read. Other people's ids and text are left out, the reasons a member wrote on blocks they set included, as they are about another person. Once per hour per member and server. The attachment link and the follow-up are never logged or stored: only the request id and sizes are logged |
+| Export | JSON with one section per module, attached to an ephemeral follow-up (several files above the upload limit); never in a channel others read. Other people's ids and text are left out, the reasons a member wrote on blocks they set included, as they are about another person. It holds the person's suspension (dates) and the cases they made (kind, date, no member id) beside their own cases (number, kind, state, dates, reason, no staff id) ([moderation.md](moderation.md#what-each-person-sees)). Once per hour per member and server. The attachment link and the follow-up are never logged or stored: only the request id and sizes are logged |
 | Erase | asking creates a `privacy_request` (`awaiting_confirmation`). The confirm button carries only its id (which fits the `custom_id` short id): the request is read from the database, and the member who clicked, the server, the status and an age under 5 minutes by the database clock must all match. **The user id is never taken from `custom_id`.** A confirmation is refused while an earlier deletion of that member in that server is still to run, and one deletion can be confirmed per hour, member and server. In one transaction the status becomes `pending` and the tombstone is written; then one job runs every `erase` hook, one transaction per module, the core last |
 | Kept | the moderation case history keeps its link to the person (see below); ledger entries keep their numbers and lose the link; a bot block stays while active |
 | Mirror | preferences are deleted; the id and roles of someone still in the server are mirrored again, as authorization needs them |
