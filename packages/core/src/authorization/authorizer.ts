@@ -39,8 +39,11 @@ export interface AuthorizerOptions {
 
 export interface Authorizer {
   readonly authorize: Authorize;
-  /** Whether the member is staff of the server, for what never acts on staff; so is anyone in a server unknown here. */
-  isStaff(guildId: string, userId: string): Promise<boolean>;
+  /**
+   * Whether the member is staff of the server, for what never acts on staff; so is anyone in a server unknown here.
+   * `held` are roles an event says they have: they count beside those of the mirror.
+   */
+  isStaff(guildId: string, userId: string, held?: readonly string[]): Promise<boolean>;
   /** Records a refusal a service made after authorize allowed the request; repeats are counted, not written. */
   recordDenied(attempt: DeniedAttempt): void;
   /** Writes the pending counts of refused attempts. */
@@ -154,9 +157,9 @@ export function createAuthorizer(options: AuthorizerOptions): Authorizer {
       }
       return { allowed: false, reasonKey: `errors.${refused}` };
     },
-    async isStaff(guildId, userId) {
+    async isStaff(guildId, userId, held = []) {
       const facts = await loadStaffMember(pool, guildId, userId, sensitive);
-      return facts === null || isStaffMember(guildId, userId, facts);
+      return facts === null || isStaffMember(guildId, userId, { ...facts, roleIds: [...facts.roleIds, ...held] });
     },
     recordDenied: (attempt) => denials.record(attempt),
     close: () => denials.close(),

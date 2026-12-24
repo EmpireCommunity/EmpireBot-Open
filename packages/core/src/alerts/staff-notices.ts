@@ -1,5 +1,5 @@
 import type { ModerationStaffPort, StaffNotice } from '@empirecommunity/bot-contracts';
-import { loadAlertDestination, type Pool } from '@empirecommunity/bot-db';
+import { loadAlertDestination, loadBanSaver, type Pool } from '@empirecommunity/bot-db';
 
 import { errorSummary, type Logger } from '../logger.js';
 import type { AlertLine } from './classify.js';
@@ -13,6 +13,8 @@ import type { Posted } from './suspensions.js';
 
 /** Lines a server gets in one alert window; past them, a count. */
 const LINES = 20;
+/** The rule that may ban: each of its alerts names who saved that action. */
+const BAIT_RULE = 'automod.bait';
 /** Automatic punishments are gathered this long into one message (docs/contracts/messages.md, "Alerts"). */
 const GATHER_MS = 10_000;
 
@@ -65,6 +67,12 @@ function lineOf(notice: StaffNotice): AlertLine {
   if (notice.problem === 'bans_stopped') {
     return { key: 'moderation.alerts.bans_stopped', params: { rule: notice.rule } };
   }
+  if (notice.problem === 'bait_unqualified') {
+    return { key: 'moderation.alerts.bait_unqualified', params: { rule: notice.rule, channel: notice.channelId } };
+  }
+  if (notice.problem === 'missing_permission') {
+    return { key: 'moderation.alerts.missing_permission', params: { rule: notice.rule } };
+  }
   if (notice.problem === 'over_limit') {
     return { key: 'moderation.alerts.over_limit', params: { rule: notice.rule, member: notice.memberId } };
   }
@@ -79,6 +87,9 @@ function lineOf(notice: StaffNotice): AlertLine {
 function keyOf(guildId: string, notices: readonly StaffNotice[]) {
   if (notices.some(({ problem }) => problem === 'bans_stopped')) return `${guildId}:stopped`;
   if (notices.some(({ problem }) => problem === 'over_limit')) return `${guildId}:limit`;
+  if (notices.some(({ problem }) => problem === 'bait_unqualified' || problem === 'missing_permission')) {
+    return `${guildId}:rule-problems`;
+  }
   return `${guildId}:${notices.some((notice) => 'rule' in notice) ? 'rules' : 'bans'}`;
 }
 
@@ -144,7 +155,11 @@ export function createStaffNotices(options: StaffNoticeOptions): ModerationStaff
     const more = rest > 0 ? [{ key: `moderation.alerts.${counted}`, params: { count: rest } }] : [];
     try {
       const stopped = notices.some(({ problem }) => problem === 'bans_stopped');
-      const posted = await post(guildId, window, [...shown.map(lineOf), ...more], stopped);
+      const saver = notices.some((notice) => 'rule' in notice && notice.rule === BAIT_RULE)
+        ? await loadBanSaver(pool, guildId)
+        : null;
+      const who = saver === null ? [] : [{ key: 'moderation.alerts.ban_saved_by', params: { member: saver } }];
+      const posted = await post(guildId, window, [...shown.map(lineOf), ...more, ...who], stopped);
       if (posted === 'failed') {
         window.failed = true;
         return false;

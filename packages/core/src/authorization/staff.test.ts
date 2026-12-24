@@ -19,6 +19,20 @@ describe('who is staff', () => {
     suspended: false,
   };
 
+  it('is by a role that moderates or is granted a sensitive capability, not by one that only reaches far', () => {
+    const { MentionEveryone, PinMessages, ManageMessages } = DANGEROUS_PERMISSIONS;
+    const roles = [
+      role('1', MentionEveryone),
+      role('201', PinMessages | MentionEveryone),
+      role('202', ManageMessages),
+      role('203', 0n),
+    ];
+    const staff = (roleId: string) =>
+      isStaffMember('1', '40', { ...facts, roles, roleIds: [roleId], grantedRoleIds: ['203'] });
+
+    expect(['1', '201', '202', '203'].map(staff)).toEqual([false, false, true, true]);
+  });
+
   it('is not the suspended, save the owner, and never anyone by @everyone alone', () => {
     expect(isStaffMember('1', '40', facts)).toBe(true);
     expect(isStaffMember('1', '40', { ...facts, suspended: true })).toBe(false);

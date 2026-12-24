@@ -30,7 +30,7 @@ export type {
   NoticeScope,
   WaitingNotice,
 } from './alerts.js';
-export { insertDeniedAttempt } from './audit.js';
+export { insertDeniedAttempt, insertRuleDeletion } from './audit.js';
 export { loadAuthorizationFacts, loadStaffMember } from './authorization.js';
 export type { StaffMemberFacts } from './authorization.js';
 export { createPool, DatabaseRejectedError, errorCode, pingDatabase, waitForDatabase } from './connection.js';
@@ -121,6 +121,7 @@ export type { PendingSuspension } from './suspensions.js';
 export { eraseFromCases, eraseServerCases, exportCases, purgeCases } from './moderation-data.js';
 export {
   areRuleBansStopped,
+  loadBanSaver,
   clearUndo,
   closeCase,
   findCase,

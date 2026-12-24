@@ -162,6 +162,15 @@ async function refuseRule(client: Client, wanted: Reservation, postedAt: Date): 
   return found.made >= punishments ? { status: 'limit' } : { made: found.made };
 }
 
+/** Who saved the ban action of the rules, unless they erased their data. */
+export async function loadBanSaver(pool: Queryable, guildId: string): Promise<string | null> {
+  const { rows } = await pool.query<{ by: string | null }>(
+    'SELECT ban_saved_by::text AS by FROM empirebot.automod_state WHERE guild_id = $1',
+    [guildId],
+  );
+  return rows[0]?.by ?? null;
+}
+
 /** Whether no rule bans in this server any more. */
 export async function areRuleBansStopped(pool: Queryable, guildId: string): Promise<boolean> {
   const { rowCount } = await pool.query(

@@ -90,6 +90,10 @@ export type StaffNotice =
       readonly memberId: string;
     }
   | { readonly problem: 'over_limit'; readonly rule: string; readonly memberId: string }
+  /** The bait channel stopped being one: nothing is done in it. */
+  | { readonly problem: 'bait_unqualified'; readonly rule: string; readonly channelId: string }
+  /** The bot may not delete, mute or ban what a rule asked. */
+  | { readonly problem: 'missing_permission'; readonly rule: string }
   /** Automatic bans reached their limit: the owner is told by direct message too. */
   | { readonly problem: 'bans_stopped'; readonly rule: string };
 

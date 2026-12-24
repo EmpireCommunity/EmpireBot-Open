@@ -29,3 +29,17 @@ export async function insertDeniedAttempt(pool: Pick<Pool, 'query'>, attempt: De
     [guildId, actorKind, actorId, capability, target?.kind ?? null, target?.id ?? null, reason, detail],
   );
 }
+
+/** One audit row for messages a rule of the bot deleted without punishing anyone. */
+export async function insertRuleDeletion(
+  pool: Pick<Pool, 'query'>,
+  guildId: string,
+  rule: string,
+  userId: string,
+): Promise<void> {
+  await pool.query(
+    `INSERT INTO empirebot.audit_event (guild_id, actor_kind, actor_id, action, target_kind, target_id, outcome)
+     VALUES ($1, 'system', $2, 'automod.delete', 'member', $3, 'success')`,
+    [guildId, rule, userId],
+  );
+}

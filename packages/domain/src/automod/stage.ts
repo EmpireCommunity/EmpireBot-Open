@@ -1,0 +1,263 @@
+import { createHmac, randomBytes } from 'node:crypto';
+
+import type {
+  CallResult,
+  GuardedMessage,
+  MessageAction,
+  ModerationStaffPort,
+  Removal,
+  StaffNotice,
+} from '@empirecommunity/bot-contracts';
+import { createMemberWindows, errorSummary, type Logger } from '@empirecommunity/bot-core';
+
+import type { ModerationService } from '../moderation/service.js';
+import type { RulePunishment } from '../moderation/rule.js';
+import {
+  AUTOMOD_MUTE_SECONDS,
+  type AutomodSettings,
+  BAIT_BAN_SECONDS,
+  isExempt,
+  judge,
+  KEEP_MS,
+  MIN_REPEATED_LENGTH,
+  type RuleName,
+  type Seen,
+  type Verdict,
+} from './rules.js';
+
+/**
+ * The guard stage of automod: what counts a new message, decides, and hands the action queue what to delete and whom to
+ * punish (docs/contracts/messages.md). The text of a message stops at its hash.
+ */
+
+/** An action not started this long after its message is not taken. */
+export const LATE_MS = 60_000;
+/** A channel that refused a delete is not tried again for this long. */
+export const REFUSED_CHANNEL_MS = 10 * 60_000;
+/** Delete requests a second for the bot, and for one server of them. A bulk delete is one. */
+export const DELETE_LIMITS = { total: 20, perServer: 4 };
+/** As much as Discord deletes with a bait ban: the member's last day. */
+const BAN_DELETE_SECONDS = 86_400;
+const DELETE_CALL_MS = 10_000;
+const BULK_MAX = 100;
+const MAX_TRIGGERED = 20_000;
+
+export const ORIGINS = { bait: 'automod.bait', flood: 'automod.flood', repeated: 'automod.repeated' } as const;
+
+export class LateAction extends Error {
+  override readonly name = 'LateAction';
+}
+
+export interface AutomodDependencies {
+  /** Null while they cannot be read: nothing is done then. */
+  readonly settings: (guildId: string) => Promise<AutomodSettings | null>;
+  readonly isStaff: (guildId: string, userId: string, held: readonly string[]) => Promise<boolean>;
+  readonly punishByRule: ModerationService['punishByRule'];
+  /** One request: a bulk delete for two or more. */
+  readonly deleteMessages: (
+    guildId: string,
+    channelId: string,
+    messageIds: readonly string[],
+    options: { readonly reason: string; readonly signal: AbortSignal },
+  ) => Promise<CallResult>;
+  /** Whether the bait channel still is one, the quiet day apart. */
+  readonly baitQualifies: (guildId: string, channelId: string, settings: AutomodSettings) => Promise<boolean>;
+  readonly staff: ModerationStaffPort;
+  /** The fixed reason of a rule, in the server's language: never anything of a message. */
+  readonly reason: (guildId: string, rule: RuleName) => Promise<string>;
+  readonly notice: RulePunishment['notice'];
+  /** A deletion that punished nobody, for the audit log. */
+  readonly audit: (guildId: string, rule: string, userId: string) => Promise<void>;
+  readonly logger: Logger;
+  /** How long an alert of one rule is not repeated. */
+  readonly windowMinutes: number;
+  readonly now?: () => number;
+  readonly sleep?: (ms: number) => Promise<void>;
+}
+
+const pause = (ms: number) => new Promise<void>((resolve) => setTimeout(resolve, ms).unref());
+
+// At most so many requests in each second; whoever is over waits for the next.
+function createDeleteBudget(now: () => number, sleep: (ms: number) => Promise<void>) {
+  let second = 0;
+  let total = 0;
+  const servers = new Map<string, number>();
+  return async (guildId: string): Promise<void> => {
+    for (;;) {
+      const time = now();
+      const current = Math.floor(time / 1000);
+      if (current !== second) {
+        second = current;
+        total = 0;
+        servers.clear();
+      }
+      const own = servers.get(guildId) ?? 0;
+      if (total < DELETE_LIMITS.total && own < DELETE_LIMITS.perServer) {
+        total += 1;
+        servers.set(guildId, own + 1);
+        return;
+      }
+      await sleep((current + 1) * 1000 - time);
+    }
+  };
+}
+
+const actionOf = (settings: AutomodSettings, rule: RuleName) => {
+  if (rule !== 'bait') {
+    const { action, mute } = settings[rule];
+    return action === 'mute' ? { kind: 'mute' as const, seconds: AUTOMOD_MUTE_SECONDS[mute] } : null;
+  }
+  const { action, mute, ban } = settings.bait;
+  return action === 'ban'
+    ? { kind: 'ban' as const, seconds: BAIT_BAN_SECONDS[ban] }
+    : { kind: 'mute' as const, seconds: AUTOMOD_MUTE_SECONDS[mute] };
+};
+
+export function createAutomodStage(deps: AutomodDependencies) {
+  const { now = Date.now, sleep = pause, logger } = deps;
+  // Made at each start and never stored: a hash says only that two texts are the same, and only to this process.
+  const key = randomBytes(32);
+  const hashOf = (content: string | null) => {
+    const text = content?.trim() ?? '';
+    return [...text].length < MIN_REPEATED_LENGTH ? null : createHmac('sha256', key).update(text).digest('base64');
+  };
+  const windows = createMemberWindows<Seen>(KEEP_MS);
+  /** Members who triggered a rule: until when what they post is only deleted, once it is known they are acted on. */
+  const triggered = new Map<string, { readonly until: number; readonly decided: Promise<Verdict | null> }>();
+  const refused = new Map<string, number>();
+  const told = new Map<string, number>();
+  const take = createDeleteBudget(now, sleep);
+
+  // Once per rule and alert window.
+  const alert = (guildId: string, notice: StaffNotice & { readonly problem: 'bait_unqualified' | 'missing_permission' }) => {
+    const once = `${guildId}:${notice.problem}:${notice.rule}`;
+    if ((told.get(once) ?? 0) > now()) return;
+    told.set(once, now() + deps.windowMinutes * 60_000);
+    void deps.staff.tell(guildId, [notice]).then((heard) => {
+      if (!heard) told.delete(once);
+    });
+  };
+
+  /** What was removed; a channel that refused is left alone for a while. */
+  async function remove(guildId: string, rule: RuleName, messages: readonly Seen[]): Promise<Removal['messages']> {
+    const channels = new Map<string, string[]>();
+    for (const { channelId, messageId } of messages) {
+      channels.set(channelId, [...(channels.get(channelId) ?? []), messageId]);
+    }
+    const removed: { channelId: string; messageId: string }[] = [];
+    for (const [channelId, ids] of channels) {
+      if ((refused.get(channelId) ?? 0) > now()) continue;
+      for (let from = 0; from < ids.length; from += BULK_MAX) {
+        const batch = ids.slice(from, from + BULK_MAX);
+        await take(guildId);
+        const signal = AbortSignal.timeout(DELETE_CALL_MS);
+        const result = await deps
+          .deleteMessages(guildId, channelId, batch, { reason: ORIGINS[rule], signal })
+          .catch(() => 'unknown' as const);
+        if (result === 'refused') {
+          refused.set(channelId, now() + REFUSED_CHANNEL_MS);
+          alert(guildId, { problem: 'missing_permission', rule: ORIGINS[rule] });
+          break;
+        }
+        if (result === 'done') removed.push(...batch.map((messageId) => ({ channelId, messageId })));
+      }
+    }
+    return removed;
+  }
+
+  /** Whether somebody was punished for this, now or already. */
+  async function punish(message: GuardedMessage, rule: RuleName, settings: AutomodSettings): Promise<boolean> {
+    const action = actionOf(settings, rule);
+    if (!action) return false;
+    const { guildId, channelId, authorId, messageId, postedAt } = message;
+    try {
+      const outcome = await deps.punishByRule({
+        guildId,
+        channelId,
+        rule: ORIGINS[rule],
+        targetId: authorId,
+        message: { id: messageId, postedAt: new Date(postedAt) },
+        kind: action.kind,
+        durationSeconds: action.seconds,
+        ...(action.kind === 'ban' && { deleteMessageSeconds: BAN_DELETE_SECONDS }),
+        reason: await deps.reason(guildId, rule),
+        notice: deps.notice,
+      });
+      if (outcome.ok) return outcome.state !== 'failed';
+      if (outcome.error === 'bot_cannot') alert(guildId, { problem: 'missing_permission', rule: ORIGINS[rule] });
+      return outcome.error === 'already' || outcome.error === 'in_progress';
+    } catch (error) {
+      logger.warn('automod.not_punished', { guildId, ...errorSummary(error) });
+      return false;
+    }
+  }
+
+  // Checked when the action leaves its queue, not when it entered.
+  const inTime = (message: GuardedMessage, work: () => Promise<Removal | undefined>): MessageAction => () =>
+    now() - message.postedAt > LATE_MS ? Promise.reject(new LateAction()) : work();
+
+  const removal = (rule: RuleName, messages: Removal['messages']): Removal | undefined =>
+    messages.length > 0 ? { rule: ORIGINS[rule], messages } : undefined;
+
+  const act = (message: GuardedMessage, verdict: Verdict, settings: AutomodSettings) =>
+    inTime(message, async () => {
+      const { guildId, authorId } = message;
+      const { rule, counted } = verdict;
+      // Deleted whatever becomes of the punishment, a ban turned into a mute included.
+      const removed = await remove(guildId, rule, counted);
+      if (!(await punish(message, rule, settings))) await deps.audit(guildId, ORIGINS[rule], authorId);
+      return removal(rule, removed);
+    });
+
+  /** What is done about a rule that matched: nothing to staff, and nothing in a bait that stopped being one. */
+  async function decide(
+    message: GuardedMessage,
+    matched: Verdict,
+    settings: AutomodSettings,
+    seen: readonly Seen[],
+    current: Seen,
+  ): Promise<Verdict | null> {
+    const { guildId, authorId, channelId, authorRoleIds } = message;
+    if (await deps.isStaff(guildId, authorId, authorRoleIds ?? [])) return null;
+    if (matched.rule !== 'bait' || (await deps.baitQualifies(guildId, channelId, settings))) return matched;
+    alert(guildId, { problem: 'bait_unqualified', rule: ORIGINS.bait, channelId });
+    // The other rules still look at the message.
+    return judge({ ...settings, bait: { ...settings.bait, channelId: null } }, seen, current);
+  }
+
+  async function check(message: GuardedMessage): Promise<MessageAction | null> {
+    const { guildId, authorId, messageId, channelId, postedAt } = message;
+    const settings = await deps.settings(guildId);
+    if (!settings || isExempt(settings, message)) return null;
+    const current: Seen = { messageId, channelId, at: postedAt, text: hashOf(message.content) };
+    const member = `${guildId}:${authorId}`;
+    const seen = windows.add(guildId, authorId, current);
+
+    const held = triggered.get(member);
+    if (held && postedAt < held.until) {
+      const acted = await held.decided;
+      if (!acted) return null;
+      return inTime(message, async () => removal(acted.rule, await remove(guildId, acted.rule, [current])));
+    }
+    const matched = judge(settings, seen, current);
+    if (!matched) return null;
+    // Taken before any wait: what the member posts meanwhile punishes nobody a second time.
+    const decided = decide(message, matched, settings, seen, current);
+    triggered.set(member, { until: postedAt + matched.seconds * 1000, decided });
+    const [oldest] = triggered.keys();
+    if (triggered.size > MAX_TRIGGERED && oldest !== undefined) triggered.delete(oldest);
+
+    const verdict = await decided.catch((error: unknown) => {
+      triggered.delete(member);
+      throw error;
+    });
+    if (!verdict) {
+      triggered.delete(member);
+      return null;
+    }
+    // The settings the verdict was reached with: a bait that did not qualify is not punished as one.
+    return act(message, verdict, settings);
+  }
+
+  return { check, stop: () => windows.stop() };
+}
