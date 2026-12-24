@@ -50,6 +50,8 @@ export interface BotConfig extends CommonConfig, StaffSecurity {
   readonly pseudonymKey: Secret;
   /** How long a deletion tombstone is kept: longer than the oldest backup that can be restored. */
   readonly tombstoneDays: number;
+  /** Ask Discord for the privileged intent MessageContent (docs/contracts/messages.md). */
+  readonly messageContent: boolean;
   /** Servers the bot serves; empty means every server (docs/contracts/module.md, "Interaction pipeline"). */
   readonly allowedGuildIds: readonly string[];
   /** Where people verify two-factor; a refusal that asks for it says the address when there is one. */
@@ -223,6 +225,15 @@ function readPunishmentLimit(env: Environment) {
   return { limit, problems };
 }
 
+// Off unless the host says so: the intent is privileged, and with the portal off the gateway refuses the connection.
+function readMessageContent(env: Environment) {
+  const key = 'MESSAGE_CONTENT_INTENT';
+  const value = isSet(env, key) ? (env[key] ?? '') : 'false';
+  const problems: ConfigProblem[] =
+    value === 'true' || value === 'false' ? [] : [{ key, reason: 'must be true or false' }];
+  return { on: value === 'true', problems };
+}
+
 // Absent means production and required: a development setting that reaches a server by mistake stops the start.
 function readStaffSecurity(env: Environment, filesOnly: boolean) {
   const value = (key: string, fallback: string) => (isSet(env, key) ? (env[key] ?? '') : fallback);
@@ -261,6 +272,7 @@ function load(processName: ProcessName, env: Environment) {
   const cases = readCaseDays(env, processName);
   const tombstones =
     processName === 'bot' ? readTombstoneDays(env) : { days: DEFAULT_TOMBSTONE_DAYS, problems: [] };
+  const content = processName === 'bot' ? readMessageContent(env) : { on: false, problems: [] };
   const staff =
     processName === 'migrate'
       ? { security: { appProfile: 'production', requireStaffTwoFactor: true } as const, problems: [] }
@@ -279,6 +291,7 @@ function load(processName: ProcessName, env: Environment) {
     alerts.problems,
     punishments.problems,
     tombstones.problems,
+    content.problems,
     staff.problems,
     address.problems,
     web?.problems ?? [],
@@ -311,6 +324,7 @@ function load(processName: ProcessName, env: Environment) {
     alerts: alerts.volume,
     punishments: punishments.limit,
     tombstoneDays: tombstones.days,
+    messageContent: content.on,
     publicUrl: address.url,
     listener: web?.listener,
   };
@@ -322,7 +336,9 @@ function load(processName: ProcessName, env: Environment) {
 export function loadBotConfig(env: Environment = process.env): BotConfig {
   const loaded = load('bot', env);
   const { common, settings, secret, security, allowedGuildIds, alerts, punishments, tombstoneDays, publicUrl } = loaded;
+  const { messageContent } = loaded;
   return {
+    messageContent,
     ...(publicUrl !== undefined && { publicUrl }),
     ...common,
     ...security,

@@ -111,6 +111,8 @@ services:
       HEALTH_PORT: '8081'
       # How long deletions are remembered, in days: longer than the oldest backup that can be restored.
       TOMBSTONE_RETENTION_DAYS: ${TOMBSTONE_RETENTION_DAYS:-45}
+      # Asks for the privileged Message Content Intent: turn it on in the Developer Portal before true.
+      MESSAGE_CONTENT_INTENT: ${MESSAGE_CONTENT_INTENT:-false}
       # Optional: server ids separated by commas. The bot leaves every other server. Empty means no list.
       ALLOWED_GUILD_IDS: ${ALLOWED_GUILD_IDS:-}
       # Sensitive configuration changes in one server before the alerts become one summary, and in how long.
