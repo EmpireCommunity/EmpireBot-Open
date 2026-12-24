@@ -173,7 +173,7 @@ export function openServices(): CoreServices {
       export: vi.fn<CoreServices['data']['export']>(async () => ({ ok: false, retryAfterSeconds: 60 })),
       exportDelivered: vi.fn<CoreServices['data']['exportDelivered']>(async () => undefined),
       requestErase: vi.fn<CoreServices['data']['requestErase']>(async () => 'a'.repeat(22)),
-      confirmErase: vi.fn<CoreServices['data']['confirmErase']>(async () => false),
+      confirmErase: vi.fn<CoreServices['data']['confirmErase']>(async () => ({ status: 'expired' })),
     },
   };
 }

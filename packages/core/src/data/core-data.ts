@@ -45,7 +45,7 @@ const fields: readonly DataField[] = [
 export const coreData: ModuleData = {
   fields,
   export: ({ db }, person) => exportCoreData(db, person),
-  async erase(context, person, tx) {
+  async erase(context, person, _at, tx) {
     const report = await eraseMemberOfServer(tx, person, context.pseudonymOf(person));
     return { ...report, deleted: report.deleted + (await eraseStaffVerification(tx, person)) };
   },

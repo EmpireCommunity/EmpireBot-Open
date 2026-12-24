@@ -5,6 +5,9 @@ import {
   closeExportRequest,
   completeEraseRequest,
   confirmEraseRequest,
+  databaseNow,
+  type EraseConfirmation,
+  hasTombstone,
   loadDueServers,
   loadPendingErase,
   loadPendingEraseIds,
@@ -12,6 +15,7 @@ import {
   lockDueServer,
   openEraseRequest,
   openExportRequest,
+  type PendingErase,
   type Pool,
   purgeByAge,
   saveTombstone,
@@ -22,6 +26,7 @@ import {
 import { errorSummary, type Logger } from '../logger.js';
 import type { Secret } from '../secret.js';
 import { type ExportFile, exportFiles } from './export-files.js';
+import { instantOf } from './tombstones.js';
 
 /**
  * A member's own data: export, erase, the retention purge and the tombstones (docs/contracts/data.md). Every installed
@@ -38,8 +43,11 @@ export interface DataService {
   exportDelivered(requestId: string, delivered: boolean): Promise<void>;
   /** Records the request and answers its id; nothing is deleted before it is confirmed. */
   requestErase(person: Person): Promise<string>;
-  /** False unless this member asked, in this server, less than 5 minutes ago and not yet confirmed. */
-  confirmErase(person: Person, requestId: string): Promise<boolean>;
+  /**
+   * Confirmed only when this member asked, in this server, less than 5 minutes ago, and no other deletion of theirs is
+   * running or was confirmed within the hour.
+   */
+  confirmErase(person: Person, requestId: string): Promise<EraseConfirmation>;
   /** The job of a confirmed request. Throws when a module fails, so that the request stays open and is retried. */
   runErase(requestId: string): Promise<void>;
   /** Queues again every confirmed request that has not run. */
@@ -47,7 +55,7 @@ export interface DataService {
   /** The daily job. Every part runs whatever the others do; throws at the end when one failed. */
   purge(): Promise<void>;
   tombstones(): Promise<Tombstone[]>;
-  /** Runs the erase of each entry again, on a restored database. */
+  /** Runs the erase of each entry the database does not hold, on a restored database. */
   applyTombstones(tombstones: readonly Tombstone[]): Promise<void>;
 }
 
@@ -91,13 +99,17 @@ function runnerOf(options: DataServiceOptions): Runner {
 }
 
 // One transaction per module, the core last: a failure leaves the request open and what was done stays done.
-async function erasePerson(runner: Runner, person: Person, after: (tx: Parameters<ModuleData['erase']>[2]) => Promise<void>) {
+async function erasePerson(
+  runner: Runner,
+  { person, at }: PendingErase,
+  after: (tx: Parameters<ModuleData['erase']>[3]) => Promise<void>,
+) {
   const { pool } = runner.options;
   for (const { data } of runner.modules) {
-    await transaction(pool, (tx) => data.erase(runner.context, person, tx));
+    await transaction(pool, (tx) => data.erase(runner.context, person, at, tx));
   }
   await transaction(pool, async (tx) => {
-    await runner.core.data.erase(runner.context, person, tx);
+    await runner.core.data.erase(runner.context, person, at, tx);
     await after(tx);
   });
 }
@@ -153,7 +165,8 @@ async function purgeServer(runner: Runner, guildId: string, at: Date): Promise<b
 
 async function purgeAll(runner: Runner): Promise<void> {
   const { pool, logger, tombstoneDays } = runner.options;
-  const at = runner.now();
+  // The database's clock dates what is purged here, so it decides what is old, unless a test injects one.
+  const at = runner.options.now ? runner.options.now() : await databaseNow(pool);
   let failure: unknown;
   const failed = (part: string, error: unknown, guildId?: string) => {
     failure ??= error;
@@ -200,14 +213,14 @@ export function createDataService(options: DataServiceOptions): DataService {
       return requestId;
     },
     async confirmErase(person, requestId) {
-      if (!(await confirmEraseRequest(pool, person, requestId))) return false;
-      await enqueue(requestId);
-      return true;
+      const outcome = await confirmEraseRequest(pool, person, requestId);
+      if (outcome.status === 'confirmed') await enqueue(requestId);
+      return outcome;
     },
     async runErase(requestId) {
-      const person = await loadPendingErase(pool, requestId);
-      if (!person) return;
-      await erasePerson(runner, person, (tx) => completeEraseRequest(tx, requestId));
+      const pending = await loadPendingErase(pool, requestId);
+      if (!pending) return;
+      await erasePerson(runner, pending, (tx) => completeEraseRequest(tx, requestId));
       logger.info('data.erased', { requestId });
     },
     resumeErases,
@@ -218,10 +231,16 @@ export function createDataService(options: DataServiceOptions): DataService {
     },
     tombstones: () => loadTombstones(pool),
     async applyTombstones(tombstones) {
+      let applied = 0;
       for (const tombstone of tombstones) {
-        await erasePerson(runner, tombstone, (tx) => saveTombstone(tx, tombstone));
+        // Held means done, or queued and run by the bot: what the member did since is not deleted again.
+        if (await hasTombstone(pool, tombstone)) continue;
+        const { guildId, userId } = tombstone;
+        const pending = { person: { guildId, userId }, at: instantOf(tombstone.at) };
+        await erasePerson(runner, pending, (tx) => saveTombstone(tx, tombstone));
+        applied += 1;
       }
-      logger.info('data.tombstones_applied', { count: tombstones.length });
+      logger.info('data.tombstones_applied', { count: applied, skipped: tombstones.length - applied });
     },
   };
 }

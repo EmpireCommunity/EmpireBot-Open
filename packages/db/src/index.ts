@@ -76,6 +76,8 @@ export {
   closeExportRequest,
   completeEraseRequest,
   confirmEraseRequest,
+  databaseNow,
+  hasTombstone,
   loadPendingErase,
   loadPendingEraseIds,
   loadTombstones,
@@ -83,7 +85,7 @@ export {
   openExportRequest,
   saveTombstone,
 } from './privacy.js';
-export type { Tombstone } from './privacy.js';
+export type { EraseConfirmation, PendingErase, Tombstone } from './privacy.js';
 export {
   deleteDepartedGreetings,
   deleteGreetings,

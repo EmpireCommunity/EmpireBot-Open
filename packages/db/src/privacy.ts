@@ -66,36 +66,70 @@ export async function openEraseRequest(pool: Pool, person: Person, id: string): 
   });
 }
 
+/** `pending`: an earlier one has not run yet. `too_soon`: one was confirmed in the last hour. */
+export type EraseConfirmation =
+  | { readonly status: 'confirmed' | 'expired' | 'pending' }
+  | { readonly status: 'too_soon'; readonly retryAfterSeconds: number };
+
+// One confirmed deletion at a time and one an hour, of each member and server: nobody fills the queue.
+async function eraseLimit(db: DataClient, person: Person): Promise<EraseConfirmation | null> {
+  const own = personFilter(person);
+  const { rows } = await db.query<{ running: boolean; wait: number }>(
+    `SELECT status = 'pending' AS running,
+            ceil(extract(epoch FROM (created_at + interval '1 hour' - now())))::int AS wait
+       FROM empirebot.privacy_request
+      WHERE ${own.where} AND kind = 'erase'
+        AND (status = 'pending' OR (status = 'done' AND created_at > now() - interval '1 hour'))
+      ORDER BY running DESC, created_at DESC LIMIT 1`,
+    [...own.values],
+  );
+  const [earlier] = rows;
+  if (!earlier) return null;
+  return earlier.running ? { status: 'pending' } : { status: 'too_soon', retryAfterSeconds: earlier.wait };
+}
+
 /**
- * The member, the server, the status and an age under 5 minutes must all match, or nothing is written. The tombstone is
- * written with the confirmation, so that no confirmed deletion is missing from it.
+ * The member, the server, the status and an age under 5 minutes must all match, and no other deletion of theirs may be
+ * running or an hour old at most, or nothing is written. The tombstone is written with the confirmation, so that no
+ * confirmed deletion is missing from it.
  */
-export async function confirmEraseRequest(pool: Pool, person: Person, id: string): Promise<boolean> {
+export async function confirmEraseRequest(pool: Pool, person: Person, id: string): Promise<EraseConfirmation> {
   const own = personFilter(person);
   return transaction(pool, async (client) => {
+    await oneAtATime(client, person);
     const { rowCount } = await client.query(
-      `UPDATE empirebot.privacy_request SET status = 'pending', updated_at = now()
+      `SELECT 1 FROM empirebot.privacy_request
         WHERE ${own.where} AND id = $3 AND kind = 'erase' AND status = 'awaiting_confirmation'
           AND created_at > now() - interval '5 minutes'`,
       [...own.values, id],
     );
-    if (rowCount !== 1) return false;
+    if (rowCount !== 1) return { status: 'expired' };
+    const limited = await eraseLimit(client, person);
+    if (limited) return limited;
+    await client.query(`UPDATE empirebot.privacy_request SET status = 'pending', updated_at = now() WHERE id = $1`, [id]);
     await client.query(
       'INSERT INTO empirebot.deletion_tombstone (guild_id, user_id) VALUES ($1, $2) ON CONFLICT DO NOTHING',
       [...own.values],
     );
-    return true;
+    return { status: 'confirmed' };
   });
 }
 
+export interface PendingErase {
+  readonly person: Person;
+  /** When it was confirmed: the time of its tombstone. */
+  readonly at: Date;
+}
+
 /** Whose deletion a confirmed request is, or null when there is nothing left to do. */
-export async function loadPendingErase(db: DataClient, id: string): Promise<Person | null> {
-  const { rows } = await db.query<{ guildId: string; userId: string }>(
-    `SELECT guild_id::text AS "guildId", user_id::text AS "userId" FROM empirebot.privacy_request
+export async function loadPendingErase(db: DataClient, id: string): Promise<PendingErase | null> {
+  const { rows } = await db.query<{ guildId: string; userId: string; at: Date }>(
+    `SELECT guild_id::text AS "guildId", user_id::text AS "userId", updated_at AS at FROM empirebot.privacy_request
       WHERE id = $1 AND kind = 'erase' AND status = 'pending'`,
     [id],
   );
-  return rows[0] ?? null;
+  const [found] = rows;
+  return found ? { person: { guildId: found.guildId, userId: found.userId }, at: found.at } : null;
 }
 
 export async function completeEraseRequest(db: DataClient, id: string): Promise<void> {
@@ -127,6 +161,23 @@ export async function loadTombstones(db: DataClient): Promise<Tombstone[]> {
        FROM empirebot.deletion_tombstone ORDER BY deletion_tombstone.at, guild_id, user_id`,
   );
   return rows;
+}
+
+/** Whether the database still knows this deletion: one that does was not restored from before it. */
+export async function hasTombstone(db: DataClient, { guildId, userId, scope, at }: Tombstone): Promise<boolean> {
+  const own = personFilter({ guildId, userId });
+  const { rowCount } = await db.query(
+    `SELECT 1 FROM empirebot.deletion_tombstone WHERE ${own.where} AND scope = $3 AND at = $4::timestamptz`,
+    [...own.values, scope, at],
+  );
+  return rowCount === 1;
+}
+
+export async function databaseNow(db: DataClient): Promise<Date> {
+  const { rows } = await db.query<{ now: Date }>('SELECT now() AS now');
+  const [row] = rows;
+  if (!row) throw new Error('the database did not say the time');
+  return row.now;
 }
 
 /** Writes back a tombstone a restored database lost. */

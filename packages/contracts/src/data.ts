@@ -50,11 +50,12 @@ export interface DataField {
   readonly keepFor?: string;
 }
 
-/** Every hook is idempotent. */
+/** Every hook is idempotent, and takes its time from the caller: a later run does not move a date it set. */
 export interface ModuleData {
   readonly fields: readonly DataField[];
   export(context: DataContext, person: Person): Promise<readonly ExportSection[]>;
-  erase(context: DataContext, person: Person, tx: DataClient): Promise<DataReport>;
+  /** `at` is when the deletion was asked for, also when its tombstone is applied again. */
+  erase(context: DataContext, person: Person, at: Date, tx: DataClient): Promise<DataReport>;
   /** What retention removes by now: data of members whose grace has passed, and what the module keeps for a time. */
   purge(context: DataContext, now: Date, tx: DataClient): Promise<DataReport>;
   /** Everything of a server the bot was removed from. */

@@ -43,11 +43,13 @@ export function dataHandlers({ data }: DataScreenServices): Pick<BotPart, 'comma
     components: {
       'data-confirm': async (context) => {
         // A refusal is a message of its own: the one with the button may not be of who clicked.
-        if (await data.confirmErase(ownData(context), context.shortId)) {
-          await context.update({ key: 'core.data.delete.started' });
-        } else {
-          await context.reply({ key: 'core.data.delete.expired' });
+        const outcome = await data.confirmErase(ownData(context), context.shortId);
+        if (outcome.status === 'confirmed') return context.update({ key: 'core.data.delete.started' });
+        if (outcome.status === 'too_soon') {
+          const minutes = Math.ceil(outcome.retryAfterSeconds / 60);
+          return context.reply({ key: 'core.data.delete.tooSoon', params: { minutes } });
         }
+        await context.reply({ key: `core.data.delete.${outcome.status}` });
       },
     },
   };

@@ -264,8 +264,14 @@ describe('the purge of a server the bot was removed from', () => {
   it('removes nothing of it when a module fails', async () => {
     await departedLongAgo(HERE);
     const before = await server(HERE);
+    // The core goes last: by the time it fails, the module has deleted.
+    const failing = manifests.map((manifest) =>
+      manifest.id === 'core'
+        ? { ...manifest, data: { ...manifest.data, eraseGuild: () => Promise.reject(new Error('broken hook')) } }
+        : manifest,
+    );
 
-    await expect(service({ manifests: broken('eraseGuild') }).purge()).rejects.toThrow('broken hook');
+    await expect(service({ manifests: failing }).purge()).rejects.toThrow('broken hook');
 
     expect(await server(HERE)).toEqual(before);
     expect(await count('guild')).toBe(2);
@@ -364,16 +370,43 @@ describe('a confirmation', () => {
     const data = service();
     const requestId = await data.requestErase(PERSON);
 
-    expect(await data.confirmErase({ guildId: THERE, userId: MEMBER }, requestId)).toBe(false);
-    expect(await data.confirmErase({ guildId: HERE, userId: ANOTHER }, requestId)).toBe(false);
-    expect(await data.confirmErase(PERSON, 'x'.repeat(22))).toBe(false);
+    const expired = { status: 'expired' };
+
+    expect(await data.confirmErase({ guildId: THERE, userId: MEMBER }, requestId)).toEqual(expired);
+    expect(await data.confirmErase({ guildId: HERE, userId: ANOTHER }, requestId)).toEqual(expired);
+    expect(await data.confirmErase(PERSON, 'x'.repeat(22))).toEqual(expired);
     expect(await count('deletion_tombstone')).toBe(0);
     expect(queued).toEqual([]);
 
-    expect(await data.confirmErase(PERSON, requestId)).toBe(true);
-    expect(await data.confirmErase(PERSON, requestId)).toBe(false);
+    expect(await data.confirmErase(PERSON, requestId)).toEqual({ status: 'confirmed' });
+    expect(await data.confirmErase(PERSON, requestId)).toEqual(expired);
     expect(await count('deletion_tombstone')).toBe(1);
     expect(queued).toEqual([requestId]);
+  });
+
+  it('is refused while an earlier one waits and for an hour after it, of that member and server only', async () => {
+    const data = service();
+    const confirm = async (person = PERSON) => data.confirmErase(person, await data.requestErase(person));
+    const first = await data.requestErase(PERSON);
+    await data.confirmErase(PERSON, first);
+
+    expect(await confirm()).toEqual({ status: 'pending' });
+    // Still waiting, however old.
+    await query(`UPDATE empirebot.privacy_request SET created_at = now() - interval '2 hours' WHERE id = $1`, [first]);
+    expect(await confirm()).toEqual({ status: 'pending' });
+    await query('UPDATE empirebot.privacy_request SET created_at = now() WHERE id = $1', [first]);
+    await data.runErase(first);
+    const refused = await confirm();
+
+    expect(refused).toMatchObject({ status: 'too_soon' });
+    expect(refused.status === 'too_soon' && refused.retryAfterSeconds).toBeGreaterThan(3500);
+    expect(queued).toEqual([first]);
+    expect(await count('deletion_tombstone')).toBe(1);
+    expect(await confirm({ guildId: HERE, userId: ANOTHER })).toEqual({ status: 'confirmed' });
+    expect(await confirm({ guildId: THERE, userId: MEMBER })).toEqual({ status: 'confirmed' });
+
+    await query(`UPDATE empirebot.privacy_request SET created_at = now() - interval '61 minutes' WHERE id = $1`, [first]);
+    expect(await confirm()).toEqual({ status: 'confirmed' });
   });
 
   it('expires by the clock of the database after 5 minutes', async () => {
@@ -381,7 +414,7 @@ describe('a confirmation', () => {
     const requestId = await data.requestErase(PERSON);
     await query(`UPDATE empirebot.privacy_request SET created_at = now() - interval '5 minutes'`);
 
-    expect(await data.confirmErase(PERSON, requestId)).toBe(false);
+    expect(await data.confirmErase(PERSON, requestId)).toEqual({ status: 'expired' });
     expect(await count('deletion_tombstone')).toBe(0);
   });
 });
@@ -389,7 +422,7 @@ describe('a confirmation', () => {
 describe('a confirmed deletion', () => {
   async function confirmed(data = service()) {
     const requestId = await data.requestErase(PERSON);
-    expect(await data.confirmErase(PERSON, requestId)).toBe(true);
+    expect(await data.confirmErase(PERSON, requestId)).toEqual({ status: 'confirmed' });
     return requestId;
   }
   const status = async () => (await query('SELECT status FROM empirebot.privacy_request'))[0]?.['status'];
@@ -404,6 +437,57 @@ describe('a confirmed deletion', () => {
 
     expect(await status()).toBe('done');
     expect(await count('sample_greeting', OF_MEMBER)).toBe(0);
+  });
+
+  it('of someone who left takes the member row and an expired block, and keeps an active one', async () => {
+    for (const userId of [MEMBER, ANOTHER]) {
+      await query('UPDATE empirebot.member SET left_at = now() WHERE guild_id = $1 AND user_id = $2', [HERE, userId]);
+    }
+    await query(
+      `INSERT INTO empirebot.member_block (guild_id, user_id, reason, expires_at)
+       VALUES ($1, $2, 'r', now() - interval '1 minute'), ($1, $3, 'r', now() + interval '1 day')`,
+      [HERE, MEMBER, ANOTHER],
+    );
+
+    for (const userId of [MEMBER, ANOTHER]) {
+      const person = { guildId: HERE, userId };
+      const data = service();
+      const requestId = await data.requestErase(person);
+      await data.confirmErase(person, requestId);
+      await data.runErase(requestId);
+    }
+
+    expect(await count('member', `guild_id = ${HERE}`)).toBe(0);
+    expect(await query('SELECT user_id FROM empirebot.member_block')).toEqual([{ user_id: ANOTHER }]);
+  });
+
+  it('gives each hook the time it was confirmed, the same when its tombstone is applied again', async () => {
+    const times: string[] = [];
+    const spy = manifests.map((manifest) =>
+      manifest.id === 'sample'
+        ? {
+            ...manifest,
+            data: {
+              ...manifest.data,
+              erase: async (...[, , at]: Parameters<ModuleData['erase']>) => {
+                times.push(at.toISOString());
+                return { deleted: 0, anonymized: 0 };
+              },
+            },
+          }
+        : manifest,
+    );
+    const data = service({ manifests: spy });
+    const requestId = await confirmed(data);
+    await query(`UPDATE empirebot.privacy_request SET updated_at = '2026-01-02T03:04:05.678Z'`);
+    await query(`UPDATE empirebot.deletion_tombstone SET at = '2026-01-02T03:04:05.678Z'`);
+    const written = await data.tombstones();
+    await data.runErase(requestId);
+    await query('DELETE FROM empirebot.deletion_tombstone');
+
+    await data.applyTombstones(written);
+
+    expect(times).toEqual(['2026-01-02T03:04:05.678Z', '2026-01-02T03:04:05.678Z']);
   });
 
   it('that could not be queued is queued again later', async () => {
@@ -423,7 +507,7 @@ describe('a confirmed deletion', () => {
     try {
       const data = service();
       await data.runErase(await confirmed(data));
-      expect(await runTombstones(data, { command: 'export', file })).toBe(1);
+      expect(await runTombstones(data, { command: 'export', file }, { retentionDays: 45 })).toBe(1);
       expect(statSync(file).mode & 0o777).toBe(0o600);
       const written = await data.tombstones();
 
@@ -442,8 +526,14 @@ describe('a confirmed deletion', () => {
         );
       };
 
-      await runTombstones(restored, { command: 'apply', file });
-      await runTombstones(restored, { command: 'apply', file });
+      await runTombstones(restored, { command: 'apply', file }, { retentionDays: 45 });
+      // What the member does afterwards is not deleted again: the database now holds the tombstone.
+      await query('UPDATE empirebot.member SET locale = $3 WHERE guild_id = $1 AND user_id = $2', [HERE, MEMBER, 'en'], backup);
+      await runTombstones(restored, { command: 'apply', file }, { retentionDays: 45 });
+      expect(
+        await query('SELECT locale FROM empirebot.member WHERE guild_id = $1 AND user_id = $2', [HERE, MEMBER], backup),
+      ).toEqual([{ locale: 'en' }]);
+      await query('UPDATE empirebot.member SET locale = NULL WHERE guild_id = $1 AND user_id = $2', [HERE, MEMBER], backup);
 
       expect(await state(backup)).toEqual(await state(database));
       expect((await server(HERE, backup))['sample_greeting']).toHaveLength(1);
