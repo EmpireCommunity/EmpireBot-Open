@@ -1,4 +1,4 @@
-import type { MessageAction, RecordedEvent } from '@empirecommunity/bot-contracts';
+import type { MessageAction, RecordedEvent, Removal } from '@empirecommunity/bot-contracts';
 import { errorSummary, type Logger } from '@empirecommunity/bot-core';
 
 /**
@@ -20,6 +20,8 @@ export const MESSAGE_LIMITS = {
   consuming: { total: 5000, perServer: 1000 },
   actions: { total: 500, perServer: 100 },
   records: { total: 5000, perServer: 1000 },
+  /** Places of the record queue only a delete takes, once the others are full: it holds ids alone. */
+  deletions: { total: 1000, perServer: 200 },
 } as const satisfies Record<string, QueueLimit>;
 
 export const RECORD_BATCH = 100;
@@ -90,6 +92,8 @@ export type DropCounter = ReturnType<typeof createDropCounter>;
 /** One writer, in order of arrival, in batches of up to RECORD_BATCH or what RECORD_DELAY_MS gathered. */
 export function createRecordQueue(write: (events: readonly RecordedEvent[]) => Promise<void>, drops: DropCounter) {
   const shares = createShares(MESSAGE_LIMITS.records);
+  // A delete lost while its create is written would leave that text unmarked.
+  const reserve = createShares(MESSAGE_LIMITS.deletions);
   const queue: RecordedEvent[] = [];
   let timer: NodeJS.Timeout | undefined;
   let writing: Promise<void> | null = null;
@@ -97,7 +101,10 @@ export function createRecordQueue(write: (events: readonly RecordedEvent[]) => P
   const writeBatches = async () => {
     do {
       const batch = queue.splice(0, RECORD_BATCH);
-      for (const { guildId } of batch) shares.release(guildId);
+      for (const { guildId, kind } of batch) {
+        if (kind === 'deleted' && reserve.held(guildId)) reserve.release(guildId);
+        else shares.release(guildId);
+      }
       try {
         await write(batch);
       } catch {
@@ -130,7 +137,8 @@ export function createRecordQueue(write: (events: readonly RecordedEvent[]) => P
 
   return {
     push(event: RecordedEvent): void {
-      if (!shares.take(event.guildId)) return drops.add(event.guildId, 'record');
+      const { guildId, kind } = event;
+      if (!shares.take(guildId) && !(kind === 'deleted' && reserve.take(guildId))) return drops.add(guildId, 'record');
       queue.push(event);
       if (queue.length >= RECORD_BATCH) void flush();
       else arm();
@@ -141,7 +149,7 @@ export function createRecordQueue(write: (events: readonly RecordedEvent[]) => P
 }
 
 /** One lane per server, so that a server whose calls wait on Discord does not hold the others. */
-export function createActionQueue(drops: DropCounter) {
+export function createActionQueue(drops: DropCounter, removed: (guildId: string, removal: Removal) => void) {
   const shares = createShares(MESSAGE_LIMITS.actions);
   const lanes = new Map<string, Promise<void>>();
   return {
@@ -149,6 +157,9 @@ export function createActionQueue(drops: DropCounter) {
       if (!shares.take(guildId)) return drops.add(guildId, 'action');
       const next: Promise<void> = (lanes.get(guildId) ?? Promise.resolve())
         .then(action)
+        .then((removal) => {
+          if (removal) removed(guildId, removal);
+        })
         .catch((error: unknown) => drops.add(guildId, 'action_failed', error))
         .finally(() => {
           shares.release(guildId);

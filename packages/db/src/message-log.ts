@@ -38,6 +38,7 @@ const storable = (text: string) => text.replaceAll('\u0000', '\uFFFD').toWellFor
 type Created = Extract<RecordedEvent, { kind: 'created' }>;
 type Edited = Extract<RecordedEvent, { kind: 'edited' }>;
 type Deleted = Extract<RecordedEvent, { kind: 'deleted' }>;
+type Removed = Extract<RecordedEvent, { kind: 'removed' }>;
 
 // Under the member's privacy lock, and checked against the tombstone by the same statement: a deletion confirmed while
 // this waits for the lock is seen.
@@ -121,13 +122,25 @@ async function markDeleted(tx: DataClient, event: Deleted): Promise<void> {
   );
 }
 
+// The bot removed them: marked, with the rule, which nothing later clears.
+async function markRemoved(tx: DataClient, event: Removed): Promise<void> {
+  await tx.query(
+    `UPDATE empirebot.message_log_message SET removed_by_rule = $3, deleted_at = coalesce(deleted_at, now())
+      WHERE guild_id = $1 AND message_id = ANY($2::bigint[])`,
+    [event.guildId, event.messageIds, event.rule],
+  );
+}
+
 /** One transaction, in the order given: a batch the database refuses leaves nothing, and is the caller's to split. */
 export async function writeMessageLog(pool: Pool, events: readonly RecordedEvent[]): Promise<void> {
   await transaction(pool, async (tx) => {
+    // One writer serves every server: it waits on no lock and no statement for good.
+    await tx.query(`SET LOCAL lock_timeout = '5s'; SET LOCAL statement_timeout = '10s'`);
     for (const event of events) {
       if (event.kind === 'created') await insert(tx, event);
       else if (event.kind === 'edited') await edit(tx, event);
-      else await markDeleted(tx, event);
+      else if (event.kind === 'deleted') await markDeleted(tx, event);
+      else await markRemoved(tx, event);
     }
   });
 }

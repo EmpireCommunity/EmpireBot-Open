@@ -96,7 +96,9 @@ export function createMessagePipeline(deps: MessagePipelineDependencies): Messag
   const waiting = createShares(MESSAGE_LIMITS.waiting);
   const handling = createShares(MESSAGE_LIMITS.handling);
   const consuming = createShares(MESSAGE_LIMITS.consuming);
-  const actions = createActionQueue(drops);
+  const actions = createActionQueue(drops, (guildId, { rule, messages }) =>
+    recorded({ kind: 'removed', guildId, rule, messageIds: messages.map(({ messageId }) => messageId) }),
+  );
   const records = createRecordQueue(async (events) => record?.record(events), drops);
   const running = new Set<Promise<void>>();
   let stopped = false;

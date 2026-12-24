@@ -174,6 +174,27 @@ describe('what the log stores', () => {
     ]);
   });
 
+  it('marks what a rule removed, whichever of the two deletions comes first', async () => {
+    const first = created();
+    const second = created();
+    await write(first, second);
+    const removal = (messageId: string): RecordedEvent => ({
+      kind: 'removed',
+      guildId: HERE,
+      rule: 'bait',
+      messageIds: [messageId],
+    });
+
+    await write(removal(first.messageId), deleted(first.messageId));
+    await write(deleted(second.messageId), removal(second.messageId));
+
+    expect(
+      await query(
+        'SELECT removed_by_rule AS rule FROM empirebot.message_log_message WHERE deleted_at IS NOT NULL',
+      ),
+    ).toEqual([{ rule: 'bait' }, { rule: 'bait' }]);
+  });
+
   it('writes nothing for the edit or the deletion of a message it does not hold', async () => {
     const unknown = created();
 
@@ -370,8 +391,17 @@ describe('the data of a member and of a server', () => {
     for (const guildId of [HERE, THERE]) {
       await query('INSERT INTO empirebot.automod_state (guild_id) VALUES ($1)', [guildId]);
     }
-    // The database judges that with its own clock.
-    await query(`UPDATE empirebot.guild SET left_at = now() - interval '31 days' WHERE id = $1`, [HERE]);
+    // The database dates a departure itself: its trigger is off while the test puts the dates in the past.
+    await query('ALTER TABLE empirebot.guild DISABLE TRIGGER set_departure_dates');
+    try {
+      await query(
+        `UPDATE empirebot.guild SET left_at = now() - interval '31 days', purge_after = now() - interval '1 day'
+          WHERE id = $1`,
+        [HERE],
+      );
+    } finally {
+      await query('ALTER TABLE empirebot.guild ENABLE TRIGGER set_departure_dates');
+    }
 
     await service().purge();
 

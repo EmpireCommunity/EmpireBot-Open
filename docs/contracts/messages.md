@@ -215,7 +215,7 @@ of `/bot data`. The settings screen asks for its address (`https`), and **the lo
 A flood may fill a server's queue and so hide one message: it is counted, not recovered. A member may erase what they
 wrote before staff read it. What was posted while the bot was away is never recorded. While the bot starts, a message
 in a channel not yet known is dropped and counted, and a moved channel may show its old category, so an ignored or exempt
-category can be missed.
+category can be missed. A delete dropped while its message was stored leaves it unmarked until its retention ends.
 
 ## Tables
 
@@ -280,7 +280,7 @@ settings and switches from a cache at most 30 s old.
 | Events waiting for switches | 5,000, at most 1,000 per server; they may hold text |
 | New messages with the guard, and with the consumers | 5,000 of each, at most 1,000 per server, the two apart so that a slow consumer never keeps a message from the guard; they may hold text |
 | Actions (delete, punish) | a queue of 500, at most 100 per server, apart from recording so that it never waits for it; those of one server run one at a time, so a slow one delays the ones behind it |
-| Records | a queue of 5,000 events, at most 1,000 per server; one writer, in order of arrival, in batches of up to 100 or 1 s |
+| Records | a queue of 5,000 events, at most 1,000 per server; one writer, in order of arrival, in batches of up to 100 or 1 s. Deletes have 1,000 places more, at most 200 per server. The writer waits 5 s on a lock and 10 s on a statement |
 | A full queue | the new work is dropped and **counted** per server and kind: a log line each minute, and a line in the notice channel |
 | Delete requests | at most 20 a second for the bot, a fifth of them for one server (a bulk delete is one) |
 | Refused delete (403) | that channel is not tried again for 10 minutes |

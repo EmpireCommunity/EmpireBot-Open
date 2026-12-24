@@ -57,10 +57,23 @@ export type RecordedEvent =
       readonly channelId: string;
       readonly messageIds: readonly string[];
       readonly bulk: boolean;
+    }
+  /** The bot removed them by a rule. It and their `deleted` come in either order. */
+  | {
+      readonly kind: 'removed';
+      readonly guildId: string;
+      readonly rule: string;
+      readonly messageIds: readonly string[];
     };
 
-/** What the guard decided to do, run from a bounded queue apart from recording. */
-export type MessageAction = () => Promise<void>;
+/** What an action removed, and the rule that made it. */
+export interface Removal {
+  readonly rule: string;
+  readonly messages: readonly { readonly channelId: string; readonly messageId: string }[];
+}
+
+/** What the guard decided to do, run from a bounded queue apart from recording. It says what it removed. */
+export type MessageAction = () => Promise<Removal | undefined>;
 
 /**
  * Runs only where its module is on. The stages run in this order: `guard` (may remove the message, null when it did
