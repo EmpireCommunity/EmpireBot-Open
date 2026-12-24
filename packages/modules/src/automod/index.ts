@@ -21,9 +21,9 @@ export const BAN_CHOICES = Object.keys(BAIT_BAN_SECONDS) as (keyof typeof BAIT_B
 const snowflake = z.string().regex(/^[0-9]{1,20}$/);
 const ids = z.array(snowflake).max(MAX_EXEMPT);
 const counting = z.strictObject({
-  level: z.literal(LEVELS),
-  action: z.literal(['delete', 'mute']),
-  mute: z.literal(MUTE_CHOICES),
+  level: z.enum(LEVELS),
+  action: z.enum(['delete', 'mute']),
+  mute: z.enum(MUTE_CHOICES),
 });
 
 export const automodSettingsSchema = z.strictObject({
@@ -31,9 +31,9 @@ export const automodSettingsSchema = z.strictObject({
   repeated: counting,
   bait: z.strictObject({
     channelId: snowflake.nullable(),
-    action: z.literal(['mute', 'ban']),
-    mute: z.literal(MUTE_CHOICES),
-    ban: z.literal(BAN_CHOICES),
+    action: z.enum(['mute', 'ban']),
+    mute: z.enum(MUTE_CHOICES),
+    ban: z.enum(BAN_CHOICES),
   }),
   exemptRoleIds: ids,
   exemptChannelIds: ids,

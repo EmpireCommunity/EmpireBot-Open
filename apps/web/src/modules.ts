@@ -10,8 +10,8 @@ export const installedModules = [
   { manifest: sampleDataManifest },
   { manifest: moderationManifest },
   { manifest: rolesManifest },
-  { manifest: messageLogDataManifest },
   { manifest: automodManifest },
+  { manifest: messageLogDataManifest },
 ] as const;
 
 export const catalogTrees: readonly string[] = [sharedCatalogDirectory];

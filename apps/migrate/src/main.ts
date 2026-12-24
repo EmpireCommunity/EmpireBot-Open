@@ -19,8 +19,8 @@ const manifests = [
   sampleDataManifest,
   moderationManifest,
   rolesManifest,
-  messageLogDataManifest,
   automodManifest,
+  messageLogDataManifest,
 ];
 
 await runProcess('migrate', async () => {
