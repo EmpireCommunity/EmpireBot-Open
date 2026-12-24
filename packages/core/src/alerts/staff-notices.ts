@@ -13,12 +13,16 @@ import type { Posted } from './suspensions.js';
 
 /** Lines a server gets in one alert window; past them, a count. */
 const LINES = 20;
+/** Automatic punishments are gathered this long into one message (docs/contracts/messages.md, "Alerts"). */
+const GATHER_MS = 10_000;
 
 export interface StaffNoticeOptions {
   readonly pool: Pool;
   readonly logger: Logger;
   readonly windowMinutes: number;
   readonly now?: () => number;
+  /** Runs `run` after `ms`; a timer that does not keep the process alive when absent. */
+  readonly schedule?: (run: () => Promise<unknown>, ms: number) => void;
   /** To the channel or to the owner. Never rejects; `refused` is an answer no retry changes. */
   readonly send: (
     guildId: string,
@@ -30,6 +34,8 @@ export interface StaffNoticeOptions {
 interface Window {
   readonly until: number;
   lines: number;
+  /** A count of what did not fit was told. */
+  counted?: true;
   /** A message did not arrive: nothing more is tried until the window ends. */
   failed: boolean;
   /** Why the channel did not take one: it is not asked again in this window, as a refused request counts against us. */
@@ -68,17 +74,35 @@ function lineOf(notice: StaffNotice): AlertLine {
   return { key: `moderation.alerts.${problem}`, params: { number, member: memberId, ...rule } };
 }
 
-// What rules did has its own lines of a window, so that it never crowds out a ban that was not lifted, and the stop of
-// automatic bans its own again: it is told once, and never only counted.
-function windowOf(guildId: string, notices: readonly StaffNotice[]) {
+// What rules did has its own lines of a window, so that it never crowds out a ban that was not lifted; a refusal over a
+// limit and the stop of automatic bans their own again: each is told once, and never only counted.
+function keyOf(guildId: string, notices: readonly StaffNotice[]) {
   if (notices.some(({ problem }) => problem === 'bans_stopped')) return `${guildId}:stopped`;
+  if (notices.some(({ problem }) => problem === 'over_limit')) return `${guildId}:limit`;
   return `${guildId}:${notices.some((notice) => 'rule' in notice) ? 'rules' : 'bans'}`;
 }
 
+// One for each punishment a rule gave: the only notices that come in numbers, so they are gathered.
+const isPunishment = ({ problem }: StaffNotice) =>
+  problem === 'punished_ban' || problem === 'punished_mute' || problem === 'unconfirmed';
+
+const later = (run: () => Promise<unknown>, ms: number) => void setTimeout(() => void run(), ms).unref();
+
 export function createStaffNotices(options: StaffNoticeOptions): ModerationStaffPort {
-  const { pool, logger, windowMinutes, now = Date.now, send } = options;
-  // Kept in memory: after a restart a server starts a window anew.
+  const { pool, logger, windowMinutes, now = Date.now, schedule = later, send } = options;
+  // Both kept in memory: after a restart a server starts a window anew, and what was gathered is not told.
   const windows = new Map<string, Window>();
+  const gathered = new Map<string, StaffNotice[]>();
+
+  function windowFor(key: string): Window {
+    const time = now();
+    let window = windows.get(key);
+    if (!window || time >= window.until) {
+      window = { until: time + windowMinutes * 60_000, lines: 0, failed: false };
+      windows.set(key, window);
+    }
+    return window;
+  }
 
   async function post(
     guildId: string,
@@ -101,37 +125,54 @@ export function createStaffNotices(options: StaffNoticeOptions): ModerationStaff
     return posted;
   }
 
-  return {
-    async tell(guildId, notices) {
-      const time = now();
-      const key = windowOf(guildId, notices);
-      let window = windows.get(key);
-      if (!window || time >= window.until) {
-        window = { until: time + windowMinutes * 60_000, lines: 0, failed: false };
-        windows.set(key, window);
-      }
-      if (window.failed) return false;
-      const shown = notices.slice(0, Math.max(0, LINES - window.lines));
-      const rest = notices.length - shown.length;
-      // Taken before the post: notices told at once never pass the cap together.
-      window.lines += shown.length;
-      const counted = key.endsWith(':rules') ? 'more_actions' : 'more';
-      const more = rest > 0 ? [{ key: `moderation.alerts.${counted}`, params: { count: rest } }] : [];
-      try {
-        const stopped = notices.some(({ problem }) => problem === 'bans_stopped');
-        const posted = await post(guildId, window, [...shown.map(lineOf), ...more], stopped);
-        if (posted === 'failed') {
-          window.failed = true;
-          return false;
-        }
-        // Counted as told: a retry every run would never get through.
-        if (posted === 'refused') logger.warn('alerts.refused', { guildId, count: notices.length });
-        return true;
-      } catch (error) {
-        logger.warn('alerts.failed', { guildId, ...errorSummary(error) });
+  /** At most one message. True once these count as told. */
+  async function message(guildId: string, key: string, notices: readonly StaffNotice[]): Promise<boolean> {
+    const window = windowFor(key);
+    if (window.failed) return false;
+    const shown = notices.slice(0, Math.max(0, LINES - window.lines));
+    const rest = notices.length - shown.length;
+    // Taken before the post: notices told at once never pass the cap together.
+    window.lines += shown.length;
+    if (rest > 0) window.counted = true;
+    const counted = key.endsWith(':rules') ? 'more_actions' : 'more';
+    const more = rest > 0 ? [{ key: `moderation.alerts.${counted}`, params: { count: rest } }] : [];
+    try {
+      const stopped = notices.some(({ problem }) => problem === 'bans_stopped');
+      const posted = await post(guildId, window, [...shown.map(lineOf), ...more], stopped);
+      if (posted === 'failed') {
         window.failed = true;
         return false;
       }
+      // Counted as told: a retry every run would never get through.
+      if (posted === 'refused') logger.warn('alerts.refused', { guildId, count: notices.length });
+      return true;
+    } catch (error) {
+      logger.warn('alerts.failed', { guildId, ...errorSummary(error) });
+      window.failed = true;
+      return false;
+    }
+  }
+
+  async function flush(guildId: string): Promise<void> {
+    const key = `${guildId}:rules`;
+    const window = windowFor(key);
+    // Its count was told, or it was not reached: what waits is told when the next window opens.
+    if (window.counted || window.failed) return schedule(() => flush(guildId), window.until - now());
+    const notices = gathered.get(guildId) ?? [];
+    gathered.delete(guildId);
+    await message(guildId, key, notices);
+  }
+
+  return {
+    async tell(guildId, notices) {
+      if (!notices.every(isPunishment)) return message(guildId, keyOf(guildId, notices), notices);
+      const held = gathered.get(guildId);
+      if (held) held.push(...notices);
+      else {
+        gathered.set(guildId, [...notices]);
+        schedule(() => flush(guildId), GATHER_MS);
+      }
+      return true;
     },
   };
 }
