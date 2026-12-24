@@ -126,6 +126,17 @@ message the bot posted and the role is in its set; anything else answers "no lon
 for who clicked. One role change at a time per member: a second click answers "in progress". A public component names
 its command (`roles.verify`, `roles.pick`), so that the command's channel rules and denies apply.
 
+**Settings and posting.** A panel has a channel, up to 25 roles, a button or menu form (more than 5 roles is always a
+menu) and whether it gives one role at a time. It is set up from `/roles settings` and posted by the bot, with role names
+as labels and mentions that notify nobody. A menu takes one role per use and is drawn again after it. A change does not
+edit a posted message: post again. A panel moved to another channel or deleted no longer answers. The roles of all panels
+are listed beside them in the settings (`panelRoleIds`), by which they are checked and announced like every role that
+members get by themselves; a role that another panel offers already is not checked again against who saves. A role that
+restricts is refused both when offered and at the click, taken on or off. In an exclusive panel the bot first asks
+whether the new role would be given, then removes the others, then adds; an add that Discord then fails leaves the member
+without. What the member holds is what Discord said with the click. `/roles pick` offers the same roles in a reply only
+the member sees.
+
 ## Members under punishment
 
 | Member | Verification and panels | Join roles | Welcome |

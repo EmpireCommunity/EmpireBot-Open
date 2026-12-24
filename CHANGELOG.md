@@ -8,6 +8,15 @@ All notable changes to this project are documented here. The format follows
 
 ### Added
 
+- **Role panels** ([contract](docs/contracts/joining-roles.md#buttons-and-menus)). Staff with `roles.configure` set up to
+  10 panels from `/roles settings`, each with up to 25 roles as buttons or a menu, optionally one at a time; members
+  choose from the posted message or with `/roles pick`, and take a role off by choosing it again. A panel role takes no
+  dangerous permission, capability or power, restricts nothing and is not the verification role, checked when saved and
+  at each click. See the [README](README.md#join-roles-and-verification).
+
+  For a host that builds its own app: give `createRoleSetup` a `postPanel`, the role service's port `removeRole`, and
+  deploy the commands again. `ButtonSpec` may carry `params` for its label.
+
 - **Welcome and farewell** ([contract](docs/contracts/joining-roles.md#welcome-text)). The `welcome` module is installed,
   off until a server turns it on: `/welcome settings` sets a channel and a text for each. Only the welcomed members can
   be pinged, no display name is ever sent, bots are skipped, masked links are refused and each channel gets at most one
