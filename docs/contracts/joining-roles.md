@@ -105,8 +105,8 @@ setting, such as an exemption from [automod](messages.md); for staff, only what 
 - **The other direction:** `/bot permissions` and the settings that give power refuse these roles
   ([permissions.md](permissions.md#changing-grants-and-command-rules)).
 - **A configured role that turns unsafe** in Discord (a permission, or a channel overwrite) is no longer given, and staff
-  are told once on the route of the [change alerts](jobs.md#change-alerts). Who already holds it keeps it: the bot strips
-  nobody in bulk. Staff remove the permission or the role.
+  are told once on the route of the [change alerts](jobs.md#change-alerts), and again only if it was given in between, a
+  day after they were last told. Who already holds it keeps it: the bot strips nobody in bulk. Staff remove the permission or the role.
 - Roles that another module gives, such as a supporter role, must be refused by that module's contract: this one cannot
   know them yet.
 

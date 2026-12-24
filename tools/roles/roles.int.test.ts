@@ -583,6 +583,11 @@ describe('the role service', () => {
     expect(told).toEqual(Array(2).fill({ key: 'roles.alerts.unsafe', params: { role: PLAIN } }));
     expect(added).toEqual([]);
 
+    // Never given again, there is nothing new to say, however long it lasts.
+    time += 25 * 60 * 60_000;
+    await join(one);
+    expect(told).toHaveLength(2);
+
     // Fixed, given again, and unsafe once more: that is news.
     await setPermissions(PLAIN, 0n);
     await join(one);
@@ -590,5 +595,27 @@ describe('the role service', () => {
     await join(one);
 
     expect(told).toHaveLength(3);
+  });
+
+  it('tells once a day while members who have and lack what the role gained take turns', async () => {
+    const ATTACH_FILES = 1n << 15n;
+    await setPermissions(PRIVATE, ATTACH_FILES);
+    await setPermissions(HELD, ATTACH_FILES);
+    const one = service();
+    const has = () =>
+      one.verify({ guildId: GUILD, userId: HOLDER, channelId: CHANNEL, interaction: { actorRoleIds: [HELD] } });
+    const lacks = () => verify(one);
+
+    // Clicks at the same moment, then one after the other.
+    await Promise.all([lacks(), has(), lacks(), has(), lacks()]);
+    expect(await lacks()).toEqual(refusal('role_permissions'));
+    expect(await has()).toEqual(saved);
+    await lacks();
+    expect(told).toHaveLength(1);
+
+    time += 24 * 60 * 60_000;
+    await has();
+    await lacks();
+    expect(told).toHaveLength(2);
   });
 });

@@ -12,6 +12,8 @@ const CAPABILITY = 'roles.assign';
 const CALL_MS = 10_000;
 /** How long after an alert that did not arrive before it is tried again. */
 const RETRY_ALERT_MS = 10 * 60_000;
+/** How long after an alert before the same role may be told of again, once it was given in between. */
+const ALERT_AGAIN_MS = 24 * 60 * 60_000;
 /** The refusals that say the role itself became unsafe to give. */
 const UNSAFE: ReadonlySet<string> = new Set(['errors.role_permissions', 'errors.role_grants']);
 
@@ -42,17 +44,25 @@ const refuse = (code: string) => ({ ok: false, reasonKey: `errors.${code}` }) as
 
 export function createRoleService(options: RoleServiceOptions): RoleService {
   const { authorizer, port, configuration, alerts, logger, callLimitMs = CALL_MS, now = Date.now } = options;
-  // Per server and role: when staff may be told again, never once they were, until the role is given again. In memory:
-  // a restart tells again.
-  const told = new Map<string, number>();
+  // Per server and role: when staff were last told and when they may be again, never while the role is not given. In
+  // memory: a restart tells again.
+  const told = new Map<string, { readonly at: number; readonly next: number }>();
 
   async function tellUnsafe(guildId: string, roleId: string): Promise<void> {
     const key = `${guildId}:${roleId}`;
-    if (now() < (told.get(key) ?? 0)) return;
+    const at = now();
+    if (at < (told.get(key)?.next ?? 0)) return;
     // Held before the post, so that a burst of joins posts it once.
-    told.set(key, Infinity);
+    told.set(key, { at, next: Infinity });
     const delivered = await alerts.tell(guildId, { key: 'roles.alerts.unsafe', params: { role: roleId } });
-    if (!delivered) told.set(key, now() + RETRY_ALERT_MS);
+    if (!delivered) told.set(key, { at, next: now() + RETRY_ALERT_MS });
+  }
+
+  // Not at once: whether a role may be given can depend on who asks, and members taking turns would repeat the alert.
+  function given(guildId: string, roleId: string): void {
+    const key = `${guildId}:${roleId}`;
+    const last = told.get(key);
+    if (last?.next === Infinity) told.set(key, { at: last.at, next: last.at + ALERT_AGAIN_MS });
   }
 
   const settingsOf = async (guildId: string) => {
@@ -79,7 +89,7 @@ export function createRoleService(options: RoleServiceOptions): RoleService {
       result = 'unknown';
     }
     if (result === 'done') {
-      told.delete(`${person.guildId}:${roleId}`);
+      given(person.guildId, roleId);
       return { ok: true };
     }
     logger.warn('roles.not_given', { guildId: person.guildId, result });
