@@ -293,9 +293,16 @@ describe('a server the bot left', () => {
     for (const guildId of [HERE, THERE]) {
       await query(`INSERT INTO empirebot.moderation_counter VALUES ($1, 9) ON CONFLICT DO NOTHING`, [guildId]);
     }
-    await query('UPDATE empirebot.guild SET left_at = now() WHERE id = $1', [HERE]);
+    // purge_audit reads the database's clock: the departure itself is dated back.
+    await query('ALTER TABLE empirebot.guild DISABLE TRIGGER set_departure_dates');
+    await query(
+      `UPDATE empirebot.guild SET left_at = now() - interval '31 days', purge_after = now() - interval '1 day'
+        WHERE id = $1`,
+      [HERE],
+    );
+    await query('ALTER TABLE empirebot.guild ENABLE TRIGGER set_departure_dates');
 
-    await purge(40);
+    await purge();
 
     expect(await cases('guild_id')).toEqual([{ guild_id: THERE }]);
     expect(await query('SELECT guild_id FROM empirebot.moderation_counter')).toEqual([{ guild_id: THERE }]);

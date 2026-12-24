@@ -6,8 +6,10 @@ import {
   assertApplicationRole,
   createPool,
   ElevatedRoleError,
+  runMigrations,
   sampleMigrations,
   sharedMigrations,
+  withOwnerSession,
 } from '@empirecommunity/bot-db';
 import { afterAll, afterEach, beforeEach, describe, expect, it } from 'vitest';
 
@@ -32,6 +34,8 @@ const SHIPPED = [
   { series: 'shared', number: 4 },
   { series: 'shared', number: 5 },
   { series: 'shared', number: 6 },
+  { series: 'shared', number: 7 },
+  { series: 'shared', number: 8 },
 ];
 
 function copyOfShared() {
@@ -66,9 +70,17 @@ describe('migrate against PostgreSQL', () => {
 
   it('adds member data to a database at 0004 that holds data, and keeps it', async () => {
     const { directory, series } = copyOfShared();
-    const later = ['0005_member_data.sql', '0006_web_rights_until_panel.sql', '0007_staff_suspension.sql', '0008_moderation.sql'];
+    const later = [
+      '0005_member_data.sql',
+      '0006_web_rights_until_panel.sql',
+      '0007_staff_suspension.sql',
+      '0008_moderation.sql',
+    ];
     for (const file of later) rmSync(path.join(directory, file));
-    await runMigrate(database, { series });
+    // The SQL alone: the step as it is now writes settings the older schema does not hold.
+    const connection = database.settings('empirebot_migrator');
+    const onError = () => undefined;
+    await withOwnerSession(connection, onError, ({ client }) => runMigrations(client, series));
     const owner = database.pool('postgres');
     await owner.query(
       `INSERT INTO empirebot.guild (id, name, owner_id) VALUES (1, 'g', 9);
@@ -110,6 +122,8 @@ describe('migrate against PostgreSQL', () => {
       { series: 'shared', number: 5 },
       { series: 'shared', number: 6 },
       { series: 'shared', number: 7 },
+      { series: 'shared', number: 8 },
+      { series: 'shared', number: 9 },
     ]);
   });
 
@@ -130,7 +144,7 @@ describe('migrate against PostgreSQL', () => {
 
     await expect(runMigrate(database, { series })).rejects.toMatchObject({
       code: 'sql_failed',
-      context: { series: 'shared', number: 7, sqlState: '22012' },
+      context: { series: 'shared', number: 9, sqlState: '22012' },
     });
 
     expect(await tableExists('empirebot.half')).toBe(false);

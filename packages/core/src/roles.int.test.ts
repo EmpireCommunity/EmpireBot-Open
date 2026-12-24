@@ -36,6 +36,9 @@ const TABLES = [
   'privacy_request',
   'deletion_tombstone',
   'sample_greeting',
+  'staff_suspension',
+  'moderation_case',
+  'moderation_counter',
 ];
 
 // docs/contracts/runtime.md, "Database roles": S select, I insert, U update, D delete. Until the panel is built web
