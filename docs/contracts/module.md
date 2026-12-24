@@ -35,7 +35,8 @@ keys whose change is announced to staff, and a panel route declares whether its 
 ### Commands, components and intents
 
 Implemented by the runtime today: `id`, `queues`, `intents`, `capabilities`, `commands`, `components` and
-`defaultMemberPermissions`. The module system adds `botPermissions`, `settings` and `data`. `actions` and `events`
+`defaultMemberPermissions`. The module system adds `botPermissions`, `settings`, `data` and `systemOrigins` (what each of
+the module's own rules may do without a person: [permissions.md](permissions.md#actor-and-capability)). `actions` and `events`
 arrive with their first producer ([jobs.md](jobs.md)).
 
 | Part | Rule |

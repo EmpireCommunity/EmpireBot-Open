@@ -108,14 +108,18 @@ data and no job is made per ban, so a lost, repeated or late job loses nothing: 
 at a time in the process; it stops taking cases when its time runs out. In normal operation a ban is lifted within
 5 minutes of its end, never before it.
 
+**No server holds up another.** The read and the removal are each aborted after 10 s, and at the job's own signal. A run
+takes at most 20 cases of a server before it has served the others, and starts after the last server served.
+
 For each due case, after taking the member ([one at a time](#order-of-a-punishment)) and reading the case again:
 
-1. `authorize` with `{ kind: 'system', origin: 'moderation.expiry' }`, `moderation.ban` and the member as target.
+1. `authorize` with `{ kind: 'system', origin: 'moderation.expiry' }` and `moderation.ban`, **without a target**: the
+   audit row of a refusal then names nobody, and a banned person has no place in the hierarchy.
 2. The bot holds `BanMembers`; if not, nothing is asked of Discord.
 3. It reads the ban. None: the case closes as `expired`. Not [the case's](#which-ban-is-lifted): it closes as
    `replaced`, the ban stays and staff are told.
-4. It removes the ban, with the audit log reason `#<case> expired`, aborted 10 s after the read: what the read showed is
-   not trusted for longer. Done or "unknown ban": the case closes as `expired`.
+4. It removes the ban, with the audit log reason `#<case> expired`, aborted 10 s after the read ended: what the read
+   showed is not trusted for longer. Done or "unknown ban": the case closes as `expired`.
 
 | At the end of a ban | What happens |
 |---|---|
@@ -126,32 +130,40 @@ For each due case, after taking the member ([one at a time](#order-of-a-punishme
 | Server unavailable, Discord unreachable, mirror not fresh, `authorize` refuses | nothing changes; tried again at the next run |
 | Bot without `BanMembers` | no request; the rest of that server's cases wait for the next run |
 | 429 | the library waits, up to the abort; no retry loop of our own |
-| Removal refused, or its result unknown | the case stays open and is tried again at the next run, which reads first |
+| Read failed, removal refused, or its result unknown | the case stays open and is tried again at the next run, which reads first |
 
-A read that fails also leaves the rest of that server's cases to the next run. There is no last attempt: an open case is
-tried every 5 minutes until it closes.
+Each of these, and a refusal by `authorize`, leaves the rest of that server's cases to the next run. There is no last
+attempt: an open case is tried until it closes.
 
 ### Which ban is lifted
 
-A ban is **the case's** when its reason is `#<case> `, a user id, a space and the start of the case's reason: what the
-bot sent, [cut as it was](#what-each-person-sees). Recovery uses the same test. A ban made again by hand, or by another
-tool, carries another reason or none, so it stays. **When the bot cannot say that the ban is the case's, it leaves it**
-and tells staff. A ban replaced between the read and the removal, at most 10 s, is removed with it.
+A ban is **the case's** when its reason is exactly what the bot sends for that case: `#<case> <author id> <reason>`,
+[cut the same way](#what-each-person-sees). Only when the author was erased from the case may the id be any user id.
+Recovery uses the same test. A ban made again by hand, or by another tool, carries another reason or none, so it stays.
+**When the bot cannot say that the ban is the case's, it leaves it** and tells staff. A ban replaced between the read and
+the removal, at most 10 s, is removed with it. Staff who copy the bot's whole reason into a ban of their own get it lifted
+at the end of the case; to make a ban permanent, use `/moderation unban`, then `/moderation ban`.
+
+A ban made by hand between the check of step 3 and the call, at most 60 s, is replaced by the case's or stays in its
+place; the reason read at the end decides, as for any other.
 
 `/moderation unban` is a staff member's order about the person, not an expiry: it lifts the ban in force while the case
 is open, as for a permanent one.
 
 ### Telling staff
 
-Two things are told, one line per case with its number and the member's id, one message per server and run, on the route
-of the [change alerts](jobs.md#change-alerts) (the staff alert channel; the owner by direct message when there is none or
-posting fails), with no mention:
+Two things are told, one line per case with its number and the member's id, **only the number when the member erased
+their data**, on the route of the [change alerts](jobs.md#change-alerts) (the staff alert channel; the owner by direct
+message when there is none or posting fails), with no mention:
 
 - a temporary ban **still open 1 hour after its end**, once, after that run's attempt (module on or off);
 - a case closed as `replaced`: the ban in Discord is not this case's, so it stays until staff lift it.
 
-`expiry_alerted_at` is set when a line is delivered, and cleared when a case that was told closes as `replaced`. An
-undelivered line is tried again at the next run; when Discord refuses both routes, it counts as told and is logged.
+`expiry_alerted_at` is set when a line is delivered, and cleared when a case that was told closes as `replaced`. A server
+gets one message per run and at most 20 lines per alert window; the rest is a count, and counts as told. An undelivered
+message is tried once per window. When both routes are refused, it counts as told and is logged: refused means 403 or 404
+in the channel, or no channel set, and 50007 or 50278 from the owner. These messages neither count for the volume of the
+change alerts nor close their window, so a change of grants is still posted alone.
 
 ### Closing states and audit
 
@@ -163,8 +175,8 @@ undelivered line is tried again at the next run; when Discord refuses both route
 | `replaced` | at the end, the ban in force is not the case's | actor `system` `moderation.expiry`, `failure` |
 | `not_found` | an `unknown` case found not in force before its end | as written when it was settled |
 
-A ban still open 1 hour after its end also gets one `failure` row, when staff are told. These rows name no target and no
-reason when the member erased their data ([audit](#audit)). A case is closed by one conditional update, with its row in
+A ban still open 1 hour after its end also gets one `failure` row, when staff are told. [Audit](#audit) says what these
+rows leave out for a member who erased their data. A case is closed by one conditional update, with its row in
 the same transaction, so it closes once.
 
 ### Races
@@ -176,7 +188,7 @@ the same transaction, so it closes once.
 | Expiry and recovery | different states: the expiry skips `pending` |
 | Expiry and the daily reconciliation | both may see the ban gone; the conditional update lets one close it, with the same result |
 | Redelivered or overlapping job | the second finds the case closed or the member taken |
-| Two processes | not a supported state ([one instance](jobs.md#rule)). Removing a removed ban is harmless and the case closes once; the one-at-a-time rule does not reach across processes |
+| Two processes | not a supported state ([one instance](jobs.md#rule)). The case closes once, but the one-at-a-time rule does not reach across processes: a new ban made through the other one within the 10 s is lifted |
 
 ### Changing the end
 
@@ -214,8 +226,9 @@ A case found gone closes as `lifted` when an undo was asked for, else `expired` 
 call was not made before the member left, is not said to have been lifted by someone.
 
 **Bans are read in pages** by the daily job, not one request each: it asks for up to 1000 bans after the id just below
-the lowest user still to check, settles every user the page reaches (all the rest when the page holds fewer than 1000)
-and asks again. So it never makes more requests than one per open ban. A page that cannot be read closes nothing.
+the lowest user still to check, leaves open every ban the page shows, and asks again (no more when the page holds fewer
+than 1000). **An absence in a page only makes a candidate**: before its case is closed, that one ban is read, and only
+"unknown ban" closes it. A page or a ban that cannot be read closes nothing.
 
 ## Limit and suspension
 
@@ -227,15 +240,17 @@ The next one is refused and, in the same transaction, a row in `staff_suspension
 `authorize` refuses that person **every sensitive capability** in that server, in any module and the core, with
 `actor_suspended`. The server owner is refused only over the limit and is never suspended *(proposed)*:
 their row is written for the alert and is marked as **suspending nothing**. The mark, not who owns the server today, says
-what a row does: a former owner is not suspended by it after ownership moves, and it is removed like any owner's row.
-Going over the limit again, no longer as owner, turns it into a suspension.
+what a row does: a former owner is not suspended by it after ownership moves. Going over the limit again, no longer as
+owner, turns it into a suspension. **The mark never goes back**, except on a row already lifted: an owner's refusal does
+not change a row that suspends and stands, it only asks for the alert again.
 
 **All cases:** also at most 30 cases of any kind per staff member in the same window (or `PUNISHMENT_LIMIT` if higher),
 counted in the same step. Over it the request is refused, without suspension.
 
 Only the owner lifts a suspension, with `/bot unsuspend user` (`core.permissions.manage`, plus an owner check
 in the service), audited. After that, both counts start from the lift. Nothing lifts it by time, erase or leaving. The
-owner is never suspended, so `/bot unsuspend` on themselves answers `not_suspended` and restarts no count.
+owner is never suspended, so `/bot unsuspend` on themselves, or on anyone whose row suspends nothing, answers
+`not_suspended` and restarts no count.
 
 **Alert:** the `bot` posts it in the staff alert channel **and** sends it to the owner by direct message, apart from the
 volume summary. It is retried once per alert window until the owner's arrives, or Discord refuses it and the channel's
@@ -249,7 +264,7 @@ tried is kept in memory: after a restart, a notice that is not done may be poste
 | Punished member | a direct message in their saved language, else the server's: server name, kind, duration, reason, case number; for a temporary ban also the date it ends, for a permanent one that it has no end. No staff name |
 | Staff who acted | an ephemeral result: case number, state, for a ban its end or "permanent", whether the message arrived, or why it was refused |
 | Holder of `moderation.history` | ephemeral, 5 cases per page, newest first: number, kind, state, date, end, how and when it closed, author, reason, and totals per kind. A ban shows its end or "permanent", open or closed. The reason is cut at 200 characters after escaping, never inside an escape, so a page always fits one message. Each read writes an audit row |
-| The member, by [my data](data.md#my-data) | their cases: number, kind, state, dates (made, end, closed), how it closed, reason, no staff id; a permanent ban has no end date (`null`); their own suspension (dates); the cases they made (kind, date, no member id) |
+| The member, by [my data](data.md#my-data) | their cases: number, kind, state, dates (made, end, closed), how it closed, reason, no staff id; a permanent ban has no end date (`null`); their own suspension (dates, and whether it suspends); the cases they made (kind, date, no member id) |
 | Everyone else | nothing |
 
 History checks the capability only, not hierarchy, and hides the author when staff read their own cases. It names staff
@@ -279,7 +294,7 @@ case at once.
 | Case: author | staff accountability, the limits | with the case | removed from the case (audit keeps a pseudonym); a case made in the last 24 hours, the largest window, is only marked: the limits keep counting it, history hides the author, and the first daily purge after that removes it |
 | Case: who asked to undo or closed it | staff accountability | with the case | removed from the case |
 | Case: reason for closing | why it was undone | with the case | removed if written by the person erased |
-| Suspension: user | stops a misused account | while it stands; 1 day after a lift; the owner's, which suspends nothing, 1 day after it was written | kept while it stands |
+| Suspension: user | stops a misused account | while it stands; 1 day after a lift; one that suspends nothing, 1 day after it was written | kept while it stands |
 | Suspension: who lifted | accountability | with the row | removed |
 
 - **Link (OD-37):** the case is deleted at the earlier of its own retention and the link end, but never while a ban or
@@ -291,14 +306,15 @@ case at once.
   `migrate` to `retention_setting`, which checks the range, like `MEMBER_GRACE_DAYS`.
 - The purge hook closes mutes whose end has passed, module on or off, and removes the authors marked above.
 - The purge hook runs before the core removes departed members, as the data service already orders it.
-- Suspensions are a table of the core, and the core's daily purge removes them: one 1 day after it was lifted, and the
-  owner's row, once announced, 1 day after it was written.
+- Suspensions are a table of the core, and the core's daily purge removes them: one that suspends only 1 day after it was
+  lifted; one that suspends nothing, once announced, 1 day after it was written, by its mark and not by who owns the
+  server now.
 - Removing a server deletes all three. All user columns are in the module's (or the core's) data declaration.
 
 ## Audit
 
-A punishment settled, or a temporary ban expired, after its member erased their data writes its row with no target and
-no reason; the case number in the detail leads to the case.
+**Every** row written for a case after its member erased their data has no target and no reason, whatever wrote it
+(settlement, undo, failed undo, expiry, reconciliation); the case number in the detail leads to the case.
 
 One `audit_event` per finished punishment or undo (`success`, or `failure` for `failed` and `unknown`), per history read
 and per suspension lifted: actor, capability, member, reason and, in `detail`, the case number and state. Refusals are
@@ -318,7 +334,7 @@ anything was asked of it (`discord_unavailable`), so nothing was written or sent
 
 | Where | Change |
 |---|---|
-| [permissions.md](permissions.md) | `authorize` reads `staff_suspension`, only rows that suspend; new refusal `actor_suspended` for sensitive capabilities of `member` and `panel` actors, owner excepted; core command `/bot unsuspend` |
+| [permissions.md](permissions.md) | `authorize` reads `staff_suspension`, only rows that suspend; a `system` actor is limited to the origins its module declares; new refusal `actor_suspended` for sensitive capabilities of `member` and `panel` actors, owner excepted; core command `/bot unsuspend` |
 | [module.md](module.md) | `HandlerContext.requestId` (the interaction id, not its token); `MessageSpec.lines`, more keys with parameters in one message, where a parameter may have a maximum length the renderer applies after escaping; recovery, expiry, reconciliation and the purge of this module also run where it is off |
 | [runtime.md](runtime.md) | the configuration keys above; grants; two columns in `retention_setting` with range checks. A future `web` that runs `authorize` needs `SELECT` on `staff_suspension` |
 | [data.md](data.md) | the three tables; "my data" holds the person's suspension and the cases they made |
