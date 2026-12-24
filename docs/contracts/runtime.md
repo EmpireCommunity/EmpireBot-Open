@@ -115,7 +115,7 @@ the panel needs; its migration grants those rights again.
 | Discord mirror (`guild`, roles, channels, members, staff names, sync state) | read, write; **no delete on `guild`** ([`purge_audit`](#audit-functions) removes it) | read |
 | Settings (language included), module switches, grants, command rules | read, write | read, write |
 | `staff_verification` | read, delete | read, write |
-| Panel sessions and OAuth flows | delete, read of user and expiry (erase, purge) | read, write |
+| Panel sessions | delete, read of user and expiry (erase, purge) | read, write |
 | `action_request` | read, insert, update, delete | insert chosen columns, read own rows |
 | `audit_event` | insert (not `producer`, `at`), read | insert (not `producer`, `at`), read |
 | `change_notice` | read, delete (no insert) | none |

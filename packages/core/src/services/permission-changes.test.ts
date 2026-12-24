@@ -187,3 +187,30 @@ describe('the plan of an allowed change', () => {
     });
   });
 });
+
+describe('the plan of a refused change', () => {
+  it('names the first refused entry and the ids of all, each once, without one nobody found', () => {
+    const planned = plan({
+      add: {
+        grants: [grant(GONE, 'lab.ban'), grant(BELOW, 'lab.ban'), grant(ABOVE, 'lab.ban')],
+        commandRules: [rule('lab.ban', 'role', BELOW), rule('lab.ban', 'channel', CHANNEL)],
+      },
+    });
+
+    // The first is of a role that does not exist: what was sent as its id is not repeated.
+    expect(planned).toMatchObject({
+      refusal: 'unknown_entry',
+      refused: { detail: { refusedIds: `${BELOW} ${ABOVE} ${CHANNEL}`, refusedIdCount: 3 } },
+    });
+  });
+
+  it('cuts a long list of ids and keeps their number', () => {
+    const grants = Array.from({ length: 101 }, (_, index) => grant(String(1000 + index), 'lab.ban'));
+
+    const planned = plan({ stored: { grants }, drop: true });
+
+    expect(planned).toMatchObject({ refused: { targetId: '1000', detail: { refusedIdCount: 101 } } });
+    const listed = 'refused' in planned ? String(planned.refused?.detail?.['refusedIds']).split(' ') : [];
+    expect(listed).toEqual(grants.slice(0, 100).map(({ roleId }) => roleId));
+  });
+});

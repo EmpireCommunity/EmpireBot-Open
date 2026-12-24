@@ -3,7 +3,7 @@ import { changePermissionSet, loadGuildSubjects, loadPermissionSet, type Pool } 
 
 import type { Authorizer } from '../authorization/authorizer.js';
 import { acceptsNoCommandRule } from '../authorization/exemptions.js';
-import { catalogOf, planPermissionChange } from './permission-changes.js';
+import { catalogOf, namesRealEntry, planPermissionChange } from './permission-changes.js';
 import {
   applyEdit,
   clearedBy,
@@ -116,9 +116,8 @@ export function createPermissionService(deps: {
       if (outcome.refusal === 'stale') return refuse('stale_revision');
       // An attempt to give or take what the actor may not.
       const { refused } = outcome;
-      // Only these two refusals come after the role or channel was found: otherwise its id is whatever was sent, a
-      // member's included, and stays out of the record.
-      const named = outcome.refusal === 'denied' || outcome.refusal === 'role_above_you' ? refused : undefined;
+      // An id nobody found may be anything, a member's included: it stays out of the record.
+      const named = namesRealEntry(outcome.refusal) ? refused : undefined;
       authorizer.recordDenied({
         guildId,
         actorKind: actor.kind,
