@@ -31,6 +31,8 @@ describe('who is staff', () => {
       isStaffMember('1', '40', { ...facts, roles, roleIds: [roleId], grantedRoleIds: ['203'] });
 
     expect(['1', '201', '202', '203'].map(staff)).toEqual([false, false, true, true]);
+    // A grant to @everyone would spare everyone.
+    expect(isStaffMember('1', '40', { ...facts, roles, roleIds: ['1'], grantedRoleIds: ['1'] })).toBe(false);
   });
 
   it('is not the suspended, save the owner, and never anyone by @everyone alone', () => {

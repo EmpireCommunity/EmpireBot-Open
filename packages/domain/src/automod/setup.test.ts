@@ -2,7 +2,7 @@ import { describe, expect, it } from 'vitest';
 
 import { baitProblem } from './bait.js';
 import { AUTOMOD_DEFAULTS, type AutomodSettings } from './rules.js';
-import { punishmentCapabilities } from './setup.js';
+import { type AutomodPatch, createAutomodSetup, punishmentCapabilities } from './setup.js';
 
 const BAIT = '1300000000000000005';
 const NOW = Date.parse('2026-01-02T00:00:00Z');
@@ -46,5 +46,71 @@ describe('the bait channel', () => {
     [null, facts, BAIT],
   ])('is refused as %s', (problem, of, channelId) => {
     expect(baitProblem(channelId, of, context)).toBe(problem);
+  });
+});
+
+describe('saving the settings', () => {
+  const GUILD = '1300000000000000001';
+  const staff = {
+    actor: { kind: 'member', userId: '1300000000000000002' },
+    interaction: { actorRoleIds: [], actorPermissions: 0n, threadParentId: null },
+  } as unknown as Parameters<ReturnType<typeof createAutomodSetup>['resumeBans']>[0]['staff'];
+
+  function setUp(refused: readonly string[] = []) {
+    const done = { written: [] as unknown[], resumed: 0 };
+    const setup = createAutomodSetup({
+      pool: { query: async () => ({ rows: [] }) } as never,
+      configuration: {
+        isModuleEnabled: async () => true,
+        viewSettings: async () => ({ ok: true, revision: 3, value: { ...AUTOMOD_DEFAULTS } }),
+        writeSettings: async ({ value }) => (done.written.push(value), { ok: true, revision: 4 }),
+      },
+      authorize: (async ({ capability }: { capability: string }) =>
+        refused.includes(capability) ? { allowed: false, reasonKey: 'errors.denied' } : { allowed: true }) as never,
+      resumeRuleBans: async () => ((done.resumed += 1), { ok: true }),
+      channels: async () => [],
+      channelFacts: async () => ({
+        type: 0,
+        lastMessageId: null,
+        categoryId: null,
+        systemChannelId: null,
+        rulesChannelId: null,
+        hasThreads: false,
+      }),
+      missingPermissions: () => [],
+      botUserId: () => '1300000000000000009',
+      sensitive: [],
+      messageContent: true,
+    });
+    const save = (patch: AutomodPatch, revision = 3, confirmed = false) =>
+      setup.save({ guildId: GUILD, staff, patch, revision, confirmed });
+    return { done, save };
+  }
+
+  it('writes no ban of who may not ban, and no stale change', async () => {
+    const { done, save } = setUp(['moderation.ban']);
+
+    expect(await save({ bait: { action: 'ban' } })).toMatchObject({ ok: false, reasonKey: 'errors.denied' });
+    expect(await save({ flood: { level: 'normal' } }, 2)).toMatchObject({ reasonKey: 'errors.stale_revision' });
+    expect(done).toEqual({ written: [], resumed: 0 });
+  });
+
+  it('asks for a yes before a channel becomes the bait', async () => {
+    const { done, save } = setUp();
+
+    expect(await save({ bait: { channelId: BAIT } })).toMatchObject({
+      reasonKey: 'automod.settings.errors.confirm_bait',
+    });
+    expect(done.written).toEqual([]);
+    expect(await save({ bait: { channelId: BAIT } }, 3, true)).toEqual({ ok: true });
+  });
+
+  it('records who saved a ban, and nobody for a mute', async () => {
+    const { done, save } = setUp();
+
+    await save({ flood: { level: 'normal' } });
+    expect(done.resumed).toBe(0);
+    await save({ bait: { action: 'ban' } });
+    expect(done.resumed).toBe(1);
   });
 });
