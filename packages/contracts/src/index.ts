@@ -95,3 +95,12 @@ export type {
 } from './records.js';
 export { commandRuleSchema, grantSchema, MAX_RULE_ENTRIES, permissionSetSchema } from './permission-set.js';
 export type { CommandRuleEntry, GrantEntry, PermissionSet } from './permission-set.js';
+export type {
+  CallOptions,
+  CallResult,
+  CaseClosure,
+  CaseState,
+  ModerationCase,
+  ModerationPort,
+  PunishmentKind,
+} from './moderation.js';

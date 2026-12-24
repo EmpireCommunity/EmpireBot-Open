@@ -1,0 +1,212 @@
+import type { CallResult, MessageSpec, ModerationCase, PunishmentKind } from '@empirecommunity/bot-contracts';
+import {
+  findCase,
+  findCaseByRequest,
+  findOpenCase,
+  findPendingCase,
+  type Reserved,
+  reserveCase,
+  setMessageSent,
+  settleCase,
+} from '@empirecommunity/bot-db';
+
+import {
+  authorizeStaff,
+  CAPABILITIES,
+  cleanReason,
+  closeGone,
+  type Context,
+  isInForce,
+  type NoticeDetails,
+  PENDING_GRACE_MS,
+  personOf,
+  type Punished,
+  refuse,
+  type Refused,
+  type Staff,
+} from './context.js';
+import { punishmentAudit, readBack, recoverCase } from './recovery.js';
+
+/** One punishment, in the order of the contract ("Order of a punishment"). */
+
+export interface PunishRequest {
+  readonly staff: Staff;
+  /** The id of the interaction: a redelivered one answers with the case it made. */
+  readonly requestId: string;
+  readonly kind: PunishmentKind;
+  readonly targetId: string;
+  readonly reason: string;
+  /** Of a mute. */
+  readonly durationSeconds?: number;
+  /** Of a ban: how much of the member's recent messages Discord deletes. */
+  readonly deleteMessageSeconds?: number;
+  readonly notice: (details: NoticeDetails) => MessageSpec;
+}
+
+const punished = ({ number, state, messageSent }: ModerationCase): Punished => ({
+  ok: true,
+  number,
+  state,
+  messageSent: messageSent === true,
+});
+
+// A pending case is in progress, or recovery's once old; a ban or mute Discord no longer shows makes way.
+async function standing(context: Context, request: PunishRequest): Promise<Refused | null> {
+  const { pool } = context;
+  const { kind, targetId } = request;
+  const subject = { guildId: request.staff.guildId, targetId, kind };
+  let pending = await findPendingCase(pool, subject);
+  if (pending && (await context.clock()).getTime() - pending.createdAt.getTime() >= PENDING_GRACE_MS) {
+    await recoverCase(context, pending);
+    pending = await findPendingCase(pool, subject);
+  }
+  if (pending) return refuse({ error: 'in_progress', caseNumber: pending.number });
+  if (kind !== 'ban' && kind !== 'mute') return null;
+  const open = await findOpenCase(pool, subject);
+  if (!open) return null;
+  const inForce = await isInForce(context, open);
+  if (inForce === null) return refuse({ error: 'discord_unavailable' });
+  if (inForce) return refuse({ error: 'already', caseNumber: open.number });
+  await closeGone(context, open);
+  return null;
+}
+
+// What must be true in Discord before a case is written.
+async function askDiscord(context: Context, { kind, targetId, staff }: PunishRequest) {
+  const person = { guildId: staff.guildId, userId: targetId };
+  try {
+    const present = (await context.port.member(person)) !== null;
+    if (!present && kind !== 'ban') return refuse({ error: 'not_in_server' });
+    if (kind !== 'warn' && !(await context.port.mayAct(person, kind))) return refuse({ error: 'bot_cannot' });
+    return { ok: true, present } as const;
+  } catch {
+    return refuse({ error: 'discord_unavailable' });
+  }
+}
+
+// Never blocks or repeats: refused, slow or failing is "not sent".
+async function tell(context: Context, theCase: ModerationCase, message: MessageSpec): Promise<boolean> {
+  const signal = AbortSignal.timeout(context.messageLimitMs);
+  const late = new Promise<false>((resolve) => signal.addEventListener('abort', () => resolve(false), { once: true }));
+  try {
+    return await Promise.race([context.port.directMessage(personOf(theCase), message, signal), late]);
+  } catch {
+    return false;
+  }
+}
+
+const noticeOf = ({ kind, number, reason, endsAt }: ModerationCase, applied = true): NoticeDetails => ({
+  kind,
+  number,
+  reason,
+  endsAt,
+  applied,
+});
+
+async function call(context: Context, request: PunishRequest, theCase: ModerationCase, signal: AbortSignal) {
+  const { port } = context;
+  const person = personOf(theCase);
+  const options = { reason: `#${theCase.number} ${theCase.authorId} ${theCase.reason}`, signal };
+  if (signal.aborted) return 'unknown';
+  try {
+    if (theCase.kind === 'ban') {
+      return await port.addBan(person, { ...options, deleteMessageSeconds: request.deleteMessageSeconds ?? 0 });
+    }
+    if (theCase.kind === 'kick') return await port.kick(person, options);
+    return await port.setTimeout(person, theCase.endsAt, options);
+  } catch {
+    return 'unknown';
+  }
+}
+
+// Step 7: what the answer makes of the case. A case that stays pending is recovery's.
+async function conclude(context: Context, theCase: ModerationCase, result: CallResult, messageSent: boolean | null) {
+  // A 404 on a kick: the library repeats a call after a 5xx or a timeout, and the first may have worked.
+  const unsure = result === 'unknown' || (result === 'not_found' && theCase.kind === 'kick');
+  const found = unsure
+    ? await readBack(context, theCase)
+    : ({ state: result === 'done' ? 'applied' : 'failed' } as const);
+  if (!found) return theCase;
+  const { state } = found;
+  const gone = 'gone' in found && found.gone;
+  const closing = state === 'failed' ? null : gone ? 'not_found' : undefined;
+  const settled = await settleCase(context.pool, theCase, {
+    state,
+    messageSent,
+    ...(closing !== undefined && { close: { at: await context.clock(), as: closing } }),
+    audit: punishmentAudit(theCase, state),
+  });
+  return settled ?? (await findCase(context.pool, theCase.guildId, theCase.number)) ?? theCase;
+}
+
+async function apply(context: Context, request: PunishRequest, theCase: ModerationCase, present: boolean) {
+  // Counted from the reservation: a call a rate limit is holding by then is never sent later.
+  const signal = AbortSignal.timeout(context.callLimitMs);
+  // Before the call: afterwards there may be no server shared with the member.
+  const before = theCase.kind === 'ban' || theCase.kind === 'kick';
+  const sentBefore = before && present && (await tell(context, theCase, request.notice(noticeOf(theCase))));
+  const result = await call(context, request, theCase, signal);
+  const settled = await conclude(context, theCase, result, before ? sentBefore : null);
+  if (settled.state === 'failed' && sentBefore) {
+    await tell(context, settled, request.notice(noticeOf(settled, false)));
+  }
+  if (!before && settled.state === 'applied') {
+    const sent = await tell(context, settled, request.notice(noticeOf(settled)));
+    await setMessageSent(context.pool, settled, sent);
+    return punished({ ...settled, messageSent: sent });
+  }
+  return punished({ ...settled, messageSent: sentBefore });
+}
+
+function refusedBy(context: Context, request: PunishRequest, reserved: Exclude<Reserved, { case: unknown }>): Refused {
+  const { status } = reserved;
+  if (status === 'in_progress') return refuse({ error: 'in_progress', caseNumber: reserved.number });
+  if (status === 'open') return refuse({ error: 'already', caseNumber: reserved.number });
+  if (status === 'suspended') return refuse({ error: 'not_allowed', reasonKey: 'errors.actor_suspended' });
+  context.authorizer.recordDenied({
+    guildId: request.staff.guildId,
+    actorKind: 'member',
+    actorId: request.staff.actor.userId,
+    capability: CAPABILITIES[request.kind],
+    target: { kind: 'member', id: request.targetId },
+    reason: 'limit_reached',
+  });
+  return refuse({ error: 'limit_reached' });
+}
+
+export async function punish(context: Context, request: PunishRequest): Promise<Punished | Refused> {
+  const { staff, kind, targetId, requestId } = request;
+  const reason = cleanReason(request.reason);
+  if (reason === null) return refuse({ error: 'invalid_reason' });
+  const capability = CAPABILITIES[kind];
+  const refused = await authorizeStaff(context, staff, capability, targetId);
+  if (refused) return refused;
+  const made = await findCaseByRequest(context.pool, staff.guildId, requestId);
+  if (made) return punished(made);
+  const held = await standing(context, request);
+  if (held) return held;
+  const asked = await askDiscord(context, request);
+  if (!asked.ok) return asked;
+
+  const at = await context.clock();
+  const reserved = await reserveCase(context.pool, {
+    guildId: staff.guildId,
+    targetId,
+    kind,
+    authorId: staff.actor.userId,
+    reason,
+    requestId,
+    at,
+    endsAt: kind === 'mute' ? new Date(at.getTime() + (request.durationSeconds ?? 0) * 1000) : null,
+    punishments: context.limit.punishments,
+    windowMinutes: context.limit.windowMinutes,
+    capability,
+  });
+  if (!('case' in reserved)) return refusedBy(context, request, reserved);
+  if (reserved.status === 'duplicate') return punished(reserved.case);
+  const theCase = reserved.case;
+  if (kind !== 'warn') return apply(context, request, theCase, asked.present);
+  const sent = await tell(context, theCase, request.notice(noticeOf(theCase)));
+  await setMessageSent(context.pool, theCase, sent);
+  return punished({ ...theCase, messageSent: sent });
+}

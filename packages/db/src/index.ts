@@ -106,3 +106,21 @@ export {
 } from './suspensions.js';
 export type { PendingSuspension } from './suspensions.js';
 export { eraseFromCases, eraseServerCases, exportCases, purgeCases } from './moderation-data.js';
+export {
+  clearUndo,
+  closeCase,
+  findCase,
+  findCaseByRequest,
+  findOpenCase,
+  findPendingCase,
+  loadCasesToReconcile,
+  loadPendingCases,
+  readHistory,
+  recordUndoFailure,
+  requestUndo,
+  reserveCase,
+  setMessageSent,
+  settleCase,
+  voidCase,
+} from './moderation.js';
+export type { CaseAudit, CaseHistory, CaseSubject, Reservation, Reserved, Settlement } from './moderation.js';

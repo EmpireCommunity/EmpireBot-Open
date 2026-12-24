@@ -1,0 +1,173 @@
+import type {
+  CaseState,
+  InteractionContext,
+  MemberActor,
+  ModerationCase,
+  ModerationPort,
+  Person,
+  PunishmentKind,
+} from '@empirecommunity/bot-contracts';
+import type { Authorizer, Logger } from '@empirecommunity/bot-core';
+import { type CaseAudit, closeCase, databaseNow, type Pool } from '@empirecommunity/bot-db';
+
+/** What the parts of the moderation service share (docs/contracts/moderation.md). */
+
+export interface ModerationOptions {
+  readonly pool: Pool;
+  readonly authorizer: Pick<Authorizer, 'authorize' | 'recordDenied'>;
+  readonly port: ModerationPort;
+  /** Bans and kicks a staff member may make in the window. */
+  readonly limit: { readonly punishments: number; readonly windowMinutes: number };
+  readonly logger: Logger;
+  /** The database's clock when absent. */
+  readonly now?: () => Date;
+  /** How long after its reservation a call to Discord is aborted. */
+  readonly callLimitMs?: number;
+  /** How long a direct message may take. */
+  readonly messageLimitMs?: number;
+}
+
+/** Who asks, as the interaction told it. */
+export interface Staff {
+  readonly guildId: string;
+  readonly channelId: string | null;
+  readonly actor: MemberActor;
+  readonly interaction: InteractionContext;
+}
+
+export type ModerationError =
+  /** `reasonKey` says why: not allowed, two-factor, suspended, the target, the mirror. */
+  | { readonly error: 'not_allowed'; readonly reasonKey: string }
+  | {
+      readonly error:
+        | 'invalid_reason'
+        | 'limit_reached'
+        | 'not_in_server'
+        | 'bot_cannot'
+        | 'no_open_case'
+        | 'no_such_case'
+        /** Discord could not be read: nothing was written or sent. */
+        | 'discord_unavailable'
+        | 'discord_refused'
+        /** Nobody can say whether the undo happened: the case stays open. */
+        | 'unconfirmed';
+    }
+  | { readonly error: 'in_progress' | 'already'; readonly caseNumber: number };
+
+export type Refused = { readonly ok: false } & ModerationError;
+
+export const refuse = (error: ModerationError): Refused => ({ ok: false, ...error });
+
+/** What the direct message to the punished says; the module words it. */
+export interface NoticeDetails {
+  readonly kind: PunishmentKind;
+  readonly number: number;
+  readonly reason: string;
+  /** Of a mute. */
+  readonly endsAt: Date | null;
+  /** False in the second message, after Discord refused what the first one announced. */
+  readonly applied: boolean;
+}
+
+export type Punished = {
+  readonly ok: true;
+  readonly number: number;
+  readonly state: CaseState;
+  readonly messageSent: boolean;
+};
+
+export const CAPABILITIES = {
+  ban: 'moderation.ban',
+  kick: 'moderation.kick',
+  mute: 'moderation.mute',
+  warn: 'moderation.warn',
+} as const satisfies Record<PunishmentKind, string>;
+
+export const HISTORY_CAPABILITY = 'moderation.history';
+export const MODULE_ID = 'moderation';
+
+/** How old a pending case is before something other than its own request settles it. */
+export const PENDING_GRACE_MS = 2 * 60 * 1000;
+const CALL_LIMIT_MS = 60_000;
+const MESSAGE_LIMIT_MS = 5000;
+
+export interface Context extends ModerationOptions {
+  readonly clock: () => Promise<Date>;
+  readonly callLimitMs: number;
+  readonly messageLimitMs: number;
+}
+
+export function contextOf(options: ModerationOptions): Context {
+  const { now, pool, callLimitMs = CALL_LIMIT_MS, messageLimitMs = MESSAGE_LIMIT_MS } = options;
+  return { ...options, callLimitMs, messageLimitMs, clock: async () => (now ? now() : databaseNow(pool)) };
+}
+
+export const personOf = ({ guildId, targetId }: Pick<ModerationCase, 'guildId' | 'targetId'>): Person => ({
+  guildId,
+  userId: targetId,
+});
+
+const CONTROL = /[\p{Cc}\p{Zl}\p{Zp}]/u;
+const MAX_REASON = 512;
+
+/** Trimmed, or null when it is not a reason: empty, too long or holding a control character, line breaks included. */
+export function cleanReason(text: string): string | null {
+  const reason = text.trim();
+  const length = [...reason].length;
+  return length >= 1 && length <= MAX_REASON && !CONTROL.test(reason) ? reason : null;
+}
+
+/** authorize again, with the target: the pipeline checked without it. */
+export async function authorizeStaff(
+  { authorizer }: Context,
+  { guildId, channelId, actor, interaction }: Staff,
+  capability: string,
+  targetId?: string,
+): Promise<Refused | null> {
+  const outcome = await authorizer.authorize({
+    actor,
+    interaction,
+    guildId,
+    ...(channelId !== null && { channelId }),
+    capability,
+    ...(targetId !== undefined && { target: { userId: targetId } }),
+  });
+  return outcome.allowed ? null : refuse({ error: 'not_allowed', reasonKey: outcome.reasonKey });
+}
+
+/** Whether Discord still shows the ban or timeout of a case; null when it cannot be read. */
+export async function isInForce(context: Context, theCase: ModerationCase): Promise<boolean | null> {
+  const { port } = context;
+  const person = personOf(theCase);
+  try {
+    if (theCase.kind === 'ban') return (await port.ban(person)) !== null;
+    const member = await port.member(person);
+    const until = member?.timeoutUntil;
+    return until !== null && until !== undefined && until > (await context.clock());
+  } catch {
+    return null;
+  }
+}
+
+export const staffAudit = (
+  actorId: string,
+  capability: string,
+  reason: string,
+  outcome: CaseAudit['outcome'] = 'success',
+): CaseAudit => ({ actorKind: 'member', actorId, capability, reason, outcome });
+
+/**
+ * Closes a ban or mute that Discord no longer shows: lifted when an undo was asked for, naming who asked, expired when
+ * its end passed, and otherwise lifted by hand. Never a pending one.
+ */
+export async function closeGone(context: Context, theCase: ModerationCase): Promise<void> {
+  const at = await context.clock();
+  const { undoBy, undoReason, endsAt, kind } = theCase;
+  if (undoBy !== null) {
+    const audit = staffAudit(undoBy, CAPABILITIES[kind], undoReason ?? theCase.reason);
+    await closeCase(context.pool, theCase, { at, as: 'lifted', audit });
+    return;
+  }
+  const expired = endsAt !== null && endsAt <= at;
+  await closeCase(context.pool, theCase, { at, as: expired ? 'expired' : 'lifted_by_hand' });
+}

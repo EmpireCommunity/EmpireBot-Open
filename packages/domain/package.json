@@ -25,5 +25,10 @@
   "publishConfig": {
     "registry": "https://registry.npmjs.org/",
     "access": "public"
+  },
+  "dependencies": {
+    "@empirecommunity/bot-contracts": "workspace:*",
+    "@empirecommunity/bot-core": "workspace:*",
+    "@empirecommunity/bot-db": "workspace:*"
   }
 }

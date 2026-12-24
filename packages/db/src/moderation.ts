@@ -1,0 +1,358 @@
+import type { AuditEntry, CaseClosure, CaseState, ModerationCase, PunishmentKind } from '@empirecommunity/bot-contracts';
+
+import type { Client, Pool } from './connection.js';
+import { transaction } from './transaction.js';
+
+/** Moderation cases and the limit of a staff member (docs/contracts/moderation.md). */
+
+const CASE = `guild_id::text AS "guildId", number, kind, target_id::text AS "targetId", author_id::text AS "authorId",
+  author_erased AS "authorErased", reason, state, message_sent AS "messageSent", created_at AS "createdAt",
+  ends_at AS "endsAt", undo_by::text AS "undoBy", undo_reason AS "undoReason", closed_at AS "closedAt",
+  closed_as AS "closedAs"`;
+
+type Queryable = Pick<Pool, 'query'>;
+
+/** Whether it stands: at most one such ban and one such mute per member. */
+const OPEN = `closed_at IS NULL AND state <> 'failed'`;
+
+/** The audit row of a finished punishment or undo. The database fills id, producer and time. */
+export interface CaseAudit {
+  readonly actorKind: 'member' | 'system';
+  readonly actorId: string;
+  readonly capability: string;
+  readonly outcome: 'success' | 'failure';
+  readonly reason: string;
+}
+
+async function insertCaseAudit(client: Queryable, theCase: ModerationCase, audit: CaseAudit): Promise<void> {
+  const detail: AuditEntry['detail'] = { case: theCase.number, state: theCase.state };
+  await client.query(
+    `INSERT INTO empirebot.audit_event
+       (guild_id, actor_kind, actor_id, action, target_kind, target_id, outcome, reason, detail)
+     VALUES ($1, $2, $3, $4, 'member', $5, $6, $7, $8)`,
+    [
+      theCase.guildId,
+      audit.actorKind,
+      audit.actorId,
+      audit.capability,
+      theCase.targetId,
+      audit.outcome,
+      audit.reason,
+      JSON.stringify(detail),
+    ],
+  );
+}
+
+async function one(client: Queryable, text: string, values: unknown[]): Promise<ModerationCase | null> {
+  const { rows } = await client.query<ModerationCase>(text, values);
+  return rows[0] ?? null;
+}
+
+export function findCase(pool: Queryable, guildId: string, number: number): Promise<ModerationCase | null> {
+  return one(pool, `SELECT ${CASE} FROM empirebot.moderation_case WHERE guild_id = $1 AND number = $2`, [
+    guildId,
+    number,
+  ]);
+}
+
+export function findCaseByRequest(pool: Queryable, guildId: string, requestId: string): Promise<ModerationCase | null> {
+  return one(pool, `SELECT ${CASE} FROM empirebot.moderation_case WHERE guild_id = $1 AND request_id = $2`, [
+    guildId,
+    requestId,
+  ]);
+}
+
+export interface CaseSubject {
+  readonly guildId: string;
+  readonly targetId: string;
+  readonly kind: PunishmentKind;
+}
+
+export function findPendingCase(pool: Queryable, { guildId, targetId, kind }: CaseSubject) {
+  return one(
+    pool,
+    `SELECT ${CASE} FROM empirebot.moderation_case
+      WHERE guild_id = $1 AND target_id = $2 AND kind = $3 AND state = 'pending' ORDER BY number LIMIT 1`,
+    [guildId, targetId, kind],
+  );
+}
+
+/** The ban or mute that stands for the person, if any. */
+export function findOpenCase(pool: Queryable, { guildId, targetId, kind }: CaseSubject) {
+  return one(
+    pool,
+    `SELECT ${CASE} FROM empirebot.moderation_case WHERE guild_id = $1 AND target_id = $2 AND kind = $3 AND ${OPEN}`,
+    [guildId, targetId, kind],
+  );
+}
+
+export interface Reservation extends CaseSubject {
+  readonly authorId: string;
+  readonly reason: string;
+  readonly requestId: string;
+  readonly at: Date;
+  readonly endsAt: Date | null;
+  /** Bans and kicks a staff member may make in the window. */
+  readonly punishments: number;
+  readonly windowMinutes: number;
+  /** Of the audit row of a warning, which is finished when it is made. */
+  readonly capability: string;
+}
+
+export type Reserved =
+  | { readonly status: 'reserved' | 'duplicate'; readonly case: ModerationCase }
+  | { readonly status: 'suspended' | 'limit' }
+  | { readonly status: 'in_progress' | 'open'; readonly number: number };
+
+/** At most this many cases of any kind in the window, or the limit of punishments when it is higher. */
+const CASE_LIMIT = 30;
+
+// Under the lock of the counter, so that requests in parallel cannot pass a limit together.
+async function countOrRefuse(client: Client, wanted: Reservation): Promise<'suspended' | 'limit' | null> {
+  const { guildId, authorId, at, punishments, windowMinutes } = wanted;
+  const { rows } = await client.query<{ owner: boolean; suspended: boolean; punishments: number; cases: number }>(
+    `WITH held AS (SELECT lifted_at FROM empirebot.staff_suspension WHERE guild_id = $1 AND user_id = $2),
+          since AS (SELECT greatest($3::timestamptz - make_interval(mins => $4),
+                                    (SELECT lifted_at FROM held)) AS at),
+          made AS (SELECT kind FROM empirebot.moderation_case, since
+                    WHERE guild_id = $1 AND author_id = $2 AND created_at > since.at)
+     SELECT (SELECT owner_id = $2 FROM empirebot.guild WHERE id = $1) AS owner,
+            EXISTS (SELECT 1 FROM held WHERE lifted_at IS NULL) AS suspended,
+            (SELECT count(*)::int FROM made WHERE kind IN ('ban', 'kick')) AS punishments,
+            (SELECT count(*)::int FROM made) AS cases`,
+    [guildId, authorId, at, windowMinutes],
+  );
+  const [counted] = rows;
+  if (!counted) throw new Error('the query of the limit returned nothing');
+  if (counted.suspended && !counted.owner) return 'suspended';
+  const removing = wanted.kind === 'ban' || wanted.kind === 'kick';
+  if (removing && counted.punishments >= punishments) {
+    // A row of the owner only asks for the alert: a new one is written once the window of the last has passed.
+    await client.query(
+      `INSERT INTO empirebot.staff_suspension AS s (guild_id, user_id, suspended_at) VALUES ($1, $2, $3)
+       ON CONFLICT (guild_id, user_id) DO UPDATE
+         SET suspended_at = excluded.suspended_at, lifted_at = NULL, lifted_by = NULL, announced_at = NULL
+       WHERE s.lifted_at IS NOT NULL OR s.suspended_at <= excluded.suspended_at - make_interval(mins => $4)`,
+      [guildId, authorId, at, windowMinutes],
+    );
+    return 'limit';
+  }
+  return counted.cases >= Math.max(CASE_LIMIT, punishments) ? 'limit' : null;
+}
+
+async function insertCase(client: Client, wanted: Reservation): Promise<ModerationCase> {
+  const { guildId, kind, targetId, authorId, reason, requestId, at, endsAt, capability } = wanted;
+  const { rows } = await client.query<{ number: number }>(
+    'UPDATE empirebot.moderation_counter SET last_number = last_number + 1 WHERE guild_id = $1 RETURNING last_number AS number',
+    [guildId],
+  );
+  const warning = kind === 'warn';
+  const made = await one(
+    client,
+    `INSERT INTO empirebot.moderation_case
+       (guild_id, number, kind, target_id, author_id, reason, request_id, state, created_at, ends_at, closed_at)
+     VALUES ($1, $2, $3, $4, $5, $6, $7, $8, $9, $10, $11) RETURNING ${CASE}`,
+    [
+      guildId,
+      rows[0]?.number,
+      kind,
+      targetId,
+      authorId,
+      reason,
+      requestId,
+      warning ? 'applied' : 'pending',
+      at,
+      endsAt,
+      // A kick or a warning is closed when made.
+      warning || kind === 'kick' ? at : null,
+    ],
+  );
+  if (!made) throw new Error('the case was not written');
+  if (warning) {
+    await insertCaseAudit(client, made, { actorKind: 'member', actorId: authorId, capability, outcome: 'success', reason });
+  }
+  return made;
+}
+
+/**
+ * The first step of a punishment, in one transaction: the lock of the server's counter, the limits, the next number
+ * and the case. A rollback leaves no gap, and a refusal over the limit keeps the suspension it wrote.
+ */
+export function reserveCase(pool: Pool, wanted: Reservation): Promise<Reserved> {
+  return transaction<Reserved>(pool, async (client) => {
+    const { guildId } = wanted;
+    await client.query(
+      'INSERT INTO empirebot.moderation_counter (guild_id, last_number) VALUES ($1, 0) ON CONFLICT DO NOTHING',
+      [guildId],
+    );
+    await client.query('SELECT 1 FROM empirebot.moderation_counter WHERE guild_id = $1 FOR UPDATE', [guildId]);
+    const existing = await findCaseByRequest(client, guildId, wanted.requestId);
+    if (existing) return { status: 'duplicate', case: existing };
+    const pending = await findPendingCase(client, wanted);
+    if (pending) return { status: 'in_progress', number: pending.number };
+    if (wanted.kind === 'ban' || wanted.kind === 'mute') {
+      const open = await findOpenCase(client, wanted);
+      if (open) return { status: 'open', number: open.number };
+    }
+    const refused = await countOrRefuse(client, wanted);
+    if (refused) return { status: refused };
+    return { status: 'reserved', case: await insertCase(client, wanted) };
+  });
+}
+
+export interface Settlement {
+  readonly state: Exclude<CaseState, 'pending'>;
+  readonly messageSent: boolean | null;
+  /** Closes the case at `at`: a failed one, and an unknown ban or mute that is not in force. */
+  readonly close?: { readonly at: Date; readonly as: CaseClosure | null };
+  readonly audit: CaseAudit;
+}
+
+/** Only for a case still pending, with its audit row: null when something else settled it. */
+export function settleCase(
+  pool: Pool,
+  { guildId, number }: ModerationCase,
+  { state, messageSent, close, audit }: Settlement,
+): Promise<ModerationCase | null> {
+  return transaction(pool, async (client) => {
+    const settled = await one(
+      client,
+      `UPDATE empirebot.moderation_case
+          SET state = $3, message_sent = coalesce($4, message_sent), closed_at = coalesce(closed_at, $5), closed_as = $6
+        WHERE guild_id = $1 AND number = $2 AND state = 'pending' RETURNING ${CASE}`,
+      [guildId, number, state, messageSent, close?.at ?? null, close?.as ?? null],
+    );
+    if (settled) await insertCaseAudit(client, settled, audit);
+    return settled;
+  });
+}
+
+/** Of a mute, whose message goes after the call. */
+export async function setMessageSent(pool: Queryable, { guildId, number }: ModerationCase, sent: boolean) {
+  await pool.query('UPDATE empirebot.moderation_case SET message_sent = $3 WHERE guild_id = $1 AND number = $2', [
+    guildId,
+    number,
+    sent,
+  ]);
+}
+
+/** Records who asks to undo, and why, on a case that stands. False when it no longer does. */
+export async function requestUndo(
+  pool: Queryable,
+  { guildId, number }: ModerationCase,
+  { by, reason }: { readonly by: string; readonly reason: string },
+): Promise<boolean> {
+  const { rowCount } = await pool.query(
+    `UPDATE empirebot.moderation_case SET undo_by = $3, undo_reason = $4
+      WHERE guild_id = $1 AND number = $2 AND ${OPEN} AND state <> 'pending'`,
+    [guildId, number, by, reason],
+  );
+  return rowCount === 1;
+}
+
+/** After a refused call: the case stays open and nobody has asked. */
+export async function clearUndo(pool: Queryable, { guildId, number }: ModerationCase): Promise<void> {
+  await pool.query(
+    'UPDATE empirebot.moderation_case SET undo_by = NULL, undo_reason = NULL WHERE guild_id = $1 AND number = $2',
+    [guildId, number],
+  );
+}
+
+/** Closes a ban or mute that stands, never a pending one, with its audit row when it has one. */
+export function closeCase(
+  pool: Pool,
+  { guildId, number }: ModerationCase,
+  { at, as, audit }: { readonly at: Date; readonly as: CaseClosure; readonly audit?: CaseAudit },
+): Promise<boolean> {
+  return transaction(pool, async (client) => {
+    const closed = await one(
+      client,
+      `UPDATE empirebot.moderation_case SET closed_at = $3, closed_as = $4
+        WHERE guild_id = $1 AND number = $2 AND closed_at IS NULL AND state <> 'pending' RETURNING ${CASE}`,
+      [guildId, number, at, as],
+    );
+    if (closed && audit) await insertCaseAudit(client, closed, audit);
+    return closed !== null;
+  });
+}
+
+/** The audit row of an undo that did not happen. */
+export async function recordUndoFailure(pool: Queryable, theCase: ModerationCase, audit: CaseAudit): Promise<void> {
+  await insertCaseAudit(pool, theCase, audit);
+}
+
+/** Voids a warning, in one transaction with its audit row. False when it already was. */
+export function voidCase(
+  pool: Pool,
+  { guildId, number }: ModerationCase,
+  audit: CaseAudit & { readonly actorId: string },
+): Promise<boolean> {
+  return transaction(pool, async (client) => {
+    const voided = await one(
+      client,
+      `UPDATE empirebot.moderation_case SET closed_as = 'voided', undo_by = $3, undo_reason = $4
+        WHERE guild_id = $1 AND number = $2 AND kind = 'warn' AND closed_as IS NULL RETURNING ${CASE}`,
+      [guildId, number, audit.actorId, audit.reason],
+    );
+    if (voided) await insertCaseAudit(client, voided, audit);
+    return voided !== null;
+  });
+}
+
+/** Pending cases made until `before`, of the servers the bot is in. */
+export async function loadPendingCases(pool: Queryable, before: Date): Promise<ModerationCase[]> {
+  const { rows } = await pool.query<ModerationCase>(
+    `SELECT ${CASE} FROM empirebot.moderation_case
+      WHERE state = 'pending' AND created_at <= $1
+        AND guild_id IN (SELECT id FROM empirebot.guild WHERE left_at IS NULL)
+      ORDER BY created_at`,
+    [before],
+  );
+  return rows;
+}
+
+/** Open bans and mutes of the servers where the module is on. */
+export async function loadCasesToReconcile(pool: Queryable, moduleId: string): Promise<ModerationCase[]> {
+  const { rows } = await pool.query<ModerationCase>(
+    `SELECT ${CASE} FROM empirebot.moderation_case
+      WHERE kind IN ('ban', 'mute') AND ${OPEN} AND state <> 'pending'
+        AND guild_id IN (SELECT g.id FROM empirebot.guild g
+                           JOIN empirebot.guild_module m ON m.guild_id = g.id AND m.module_id = $1 AND m.enabled
+                          WHERE g.left_at IS NULL)
+      ORDER BY guild_id, number`,
+    [moduleId],
+  );
+  return rows;
+}
+
+export interface CaseHistory {
+  readonly totals: Readonly<Partial<Record<PunishmentKind, number>>>;
+  /** Newest first. */
+  readonly cases: readonly ModerationCase[];
+}
+
+/** One page of a member's cases, with the audit row of the read in the same transaction. */
+export function readHistory(
+  pool: Pool,
+  { guildId, targetId, page, pageSize }: { guildId: string; targetId: string; page: number; pageSize: number },
+  { actorId, capability }: { readonly actorId: string; readonly capability: string },
+): Promise<CaseHistory> {
+  return transaction(pool, async (client) => {
+    const counted = await client.query<{ kind: PunishmentKind; total: number }>(
+      `SELECT kind, count(*)::int AS total FROM empirebot.moderation_case
+        WHERE guild_id = $1 AND target_id = $2 GROUP BY kind`,
+      [guildId, targetId],
+    );
+    const { rows } = await client.query<ModerationCase>(
+      `SELECT ${CASE} FROM empirebot.moderation_case WHERE guild_id = $1 AND target_id = $2
+        ORDER BY number DESC LIMIT $3 OFFSET $4`,
+      [guildId, targetId, pageSize, (page - 1) * pageSize],
+    );
+    await client.query(
+      `INSERT INTO empirebot.audit_event (guild_id, actor_kind, actor_id, action, target_kind, target_id, outcome)
+       VALUES ($1, 'member', $2, $3, 'member', $4, 'success')`,
+      [guildId, actorId, capability, targetId],
+    );
+    return { totals: Object.fromEntries(counted.rows.map(({ kind, total }) => [kind, total])), cases: rows };
+  });
+}
