@@ -41,6 +41,7 @@ describe('holding a capability', () => {
       channel: null,
       roleOverwriteAllows: [],
       verifiedAt: null,
+      suspended: false,
     } satisfies AuthorizationFacts;
     const request = { actor: { kind: 'panel', userId: PERSON }, guildId: GUILD, capability } as AuthorizationRequest;
     const rule = { sensitive: false, setup: capability === 'core.setup' };
