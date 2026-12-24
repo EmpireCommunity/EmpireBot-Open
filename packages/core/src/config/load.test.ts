@@ -151,6 +151,19 @@ describe('configuration', () => {
     expect(keys(refused)).toEqual(['MEMBER_GRACE_DAYS']);
   });
 
+  it('gives bot a limit of 10 punishments in 10 minutes, or what the host sets within its range', () => {
+    expect(loadBotConfig(botEnv).punishments).toEqual({ punishments: 10, windowMinutes: 10 });
+    const set = { ...botEnv, PUNISHMENT_LIMIT: '100', PUNISHMENT_WINDOW_MINUTES: '1440' };
+    expect(loadBotConfig(set).punishments).toEqual({ punishments: 100, windowMinutes: 1440 });
+    for (const [key, value] of [
+      ['PUNISHMENT_LIMIT', '0'],
+      ['PUNISHMENT_LIMIT', '101'],
+      ['PUNISHMENT_WINDOW_MINUTES', '1441'],
+    ] as const) {
+      expect(keys(failure(() => loadBotConfig({ ...botEnv, [key]: value })))).toEqual([key]);
+    }
+  });
+
   it.each(['CASE_RETENTION_DAYS', 'CASE_LINK_DAYS'])('reads %s, a year when unset, from 1 to 3650 days', (key) => {
     const field = key === 'CASE_RETENTION_DAYS' ? 'caseRetentionDays' : 'caseLinkDays';
 

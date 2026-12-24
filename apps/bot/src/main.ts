@@ -11,11 +11,14 @@ import {
 } from '@empirecommunity/bot-core';
 import { createJobs } from '@empirecommunity/bot-core/queues';
 import { createMirrorStore, pingDatabase } from '@empirecommunity/bot-db';
+import { createModerationService } from '@empirecommunity/bot-domain';
 import { type BotApp, createBotApp } from '@empirecommunity/bot-gateway';
 import { createTranslator, readCatalogs } from '@empirecommunity/bot-i18n';
 
 import { composeBot } from './compose.js';
 import { startDataJobs } from './data-jobs.js';
+import { recoverOnceConnected, startModerationJobs } from './moderation-jobs.js';
+import { deferredModerationPort } from './moderation-port.js';
 import { catalogTrees, installedManifests, installedModules } from './modules.js';
 import { withPanelAddress } from './panel-address.js';
 
@@ -56,8 +59,15 @@ await runProcess('bot', async () => {
         },
       },
     });
+    const moderation = createModerationService({
+      pool,
+      authorizer,
+      port: deferredModerationPort(() => app?.moderation),
+      limit: config.punishments,
+      logger,
+    });
     app = createBotApp({
-      modules: installedModules(pool),
+      modules: installedModules(moderation),
       translator: withPanelAddress(
         createTranslator(readCatalogs(catalogTrees), (key) => logger.warn('i18n.missing', { key })),
         config.publicUrl,
@@ -71,6 +81,8 @@ await runProcess('bot', async () => {
     const connected = app;
     await jobs.start();
     await startDataJobs(jobs, data);
+    await startModerationJobs(jobs, moderation);
+    const giveUpRecovery = recoverOnceConnected({ moderation, isConnected: () => connected.isConnected(), logger });
     const stopRequested = shutdownSignal();
     const health = await startHealthServer(config.healthPort, {
       database: () => pingDatabase(pool),
@@ -83,6 +95,7 @@ await runProcess('bot', async () => {
       await Promise.race([stopRequested, connected.fatal, connecting.then(() => stopRequested)]);
       logger.info('process.stopping');
     } finally {
+      giveUpRecovery();
       await connected.stop();
       await health.close();
     }

@@ -48,6 +48,10 @@ export interface ConfigurationService {
   setServerLocale(request: Omit<Switching, 'moduleId'> & { readonly locale: Locale }): Promise<Outcome>;
 }
 
+// The core is always on, and a manifest that only holds data about people has nothing to turn on.
+const isSwitchable = ({ id, commands, components, capabilities, settings, queues }: ModuleManifest) =>
+  id !== CORE && [commands, components, capabilities, settings, queues].some((feature) => feature !== undefined);
+
 export function createConfigurationService(deps: {
   readonly pool: Pool;
   readonly authorize: Authorize;
@@ -73,7 +77,7 @@ export function createConfigurationService(deps: {
     async listModules({ guildId, staff }) {
       const denied = await allowed(guildId, staff, MANAGE);
       if (denied) return denied;
-      const ids = [...modules.keys()].filter((id) => id !== CORE);
+      const ids = [...modules.values()].filter(isSwitchable).map(({ id }) => id);
       const states = ids.map(async (moduleId) => ({
         moduleId,
         enabled: await loadModuleSwitch(pool, guildId, moduleId),
@@ -91,7 +95,8 @@ export function createConfigurationService(deps: {
       moduleId === CORE || (await loadModuleSwitch(pool, guildId, moduleId)),
 
     async setModuleEnabled({ guildId, moduleId, enabled, staff }) {
-      if (moduleId === CORE || !modules.has(moduleId)) return refuse('unknown_module');
+      const manifest = modules.get(moduleId);
+      if (!manifest || !isSwitchable(manifest)) return refuse('unknown_module');
       const denied = await allowed(guildId, staff, MANAGE);
       if (denied) return denied;
       await saveModuleSwitch(pool, auditOf(guildId, staff, MANAGE), moduleId, enabled);

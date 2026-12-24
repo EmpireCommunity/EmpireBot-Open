@@ -7,10 +7,15 @@ import { catalogTrees, installedManifests, installedModules } from './modules.js
 const translator = createTranslator(readCatalogs(catalogTrees));
 
 describe('the installed bot', () => {
-  it('passes every boot check with the shipped catalogs', () => {
-    const installed = installedModules({ query: () => Promise.reject(new Error('no database')) });
+  it('passes every boot check with the shipped catalogs, and has the 8 commands of moderation', () => {
+    const installed = installedModules({} as Parameters<typeof installedModules>[0]);
     expect(installed.map(({ manifest }) => manifest)).toEqual([...installedManifests]);
-    expect(() => createRegistry(installed, translator)).not.toThrow();
-  });
 
+    const registry = createRegistry(installed, translator);
+
+    for (const name of ['ban', 'unban', 'kick', 'mute', 'unmute', 'warn', 'unwarn', 'history']) {
+      expect(registry.command('chat', `moderation.${name}`)?.moduleId).toBe('moderation');
+    }
+    expect(registry.command('chat', 'sample.hello')).toBeUndefined();
+  });
 });

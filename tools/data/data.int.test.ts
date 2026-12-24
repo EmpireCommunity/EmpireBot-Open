@@ -5,7 +5,7 @@ import { createHmac } from 'node:crypto';
 import { afterAll, beforeAll, describe, expect, it, vi } from 'vitest';
 
 import { composeBot } from '../../apps/bot/src/compose.js';
-import { catalogTrees, installedManifests, installedModules } from '../../apps/bot/src/modules.js';
+import { catalogTrees } from '../../apps/bot/src/modules.js';
 import { createAuthorizer } from '../../packages/core/src/authorization/authorizer.js';
 import { coreManifest } from '../../packages/core/src/manifest.js';
 import { createJobs } from '../../packages/core/src/queues/jobs.js';
@@ -16,7 +16,7 @@ import {
   type TestDatabase,
 } from '../../packages/core/src/testkit/database.testkit.js';
 import { createMirrorStore } from '../../packages/db/src/mirror.js';
-import { sampleMigrations } from '../../packages/db/src/sample.js';
+import { recordGreeting, sampleMigrations } from '../../packages/db/src/sample.js';
 import { sharedMigrations } from '../../packages/db/src/index.js';
 import { type BotApp, createBotApp } from '../../packages/gateway/src/app.js';
 import {
@@ -34,6 +34,8 @@ import {
   USER,
 } from '../../packages/gateway/src/testkit/discord.testkit.js';
 import { createTranslator, readCatalogs } from '../../packages/i18n/src/index.js';
+import { sampleBotPart } from '../../packages/modules/src/sample/bot.js';
+import { sampleManifest } from '../../packages/modules/src/sample/index.js';
 
 const ELSEWHERE = '100000000000000021';
 const ELSEWHERE_CHANNEL = '100000000000000022';
@@ -46,7 +48,8 @@ const ATTACHMENT_URL = 'https://cdn.discordapp.com/ephemeral-attachments/1/2/my-
 /** Text about or by someone, which leaves neither in an export of another nor in a log. */
 const REASONS = ['reason-as-actor', 'reason-as-target', 'reason-of-the-block', 'reason-set-by-them', 'reason-elsewhere'];
 
-const manifests = [coreManifest, ...installedManifests];
+// The whole sample module, as a fixture with a command and member data; the shipped bot installs its data alone.
+const manifests = [coreManifest, sampleManifest];
 const translator = createTranslator(readCatalogs(catalogTrees));
 const said = (key: string) => translator.translate('en', key);
 const lines: string[] = [];
@@ -272,7 +275,7 @@ beforeAll(async () => {
   });
   data = composed.data;
   app = createBotApp({
-    modules: installedModules(pool),
+    modules: [{ manifest: sampleManifest, bot: sampleBotPart({ greeted: (one) => recordGreeting(pool, one) }) }],
     translator,
     ...composed,
     logger,

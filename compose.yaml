@@ -116,6 +116,9 @@ services:
       # Sensitive configuration changes in one server before the alerts become one summary, and in how long.
       ALERT_SUMMARY_THRESHOLD: ${ALERT_SUMMARY_THRESHOLD:-10}
       ALERT_WINDOW_MINUTES: ${ALERT_WINDOW_MINUTES:-10}
+      # Bans and kicks one staff member may make in a server in the window, before they are suspended.
+      PUNISHMENT_LIMIT: ${PUNISHMENT_LIMIT:-10}
+      PUNISHMENT_WINDOW_MINUTES: ${PUNISHMENT_WINDOW_MINUTES:-10}
       # Optional: the address of the web page below, said to staff who have to verify two-factor.
       PUBLIC_URL: ${PUBLIC_URL:-}
     secrets:

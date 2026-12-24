@@ -44,6 +44,9 @@ importers:
       '@empirecommunity/bot-db':
         specifier: workspace:*
         version: link:../../packages/db
+      '@empirecommunity/bot-domain':
+        specifier: workspace:*
+        version: link:../../packages/domain
       '@empirecommunity/bot-gateway':
         specifier: workspace:*
         version: link:../../packages/gateway
@@ -185,6 +188,9 @@ importers:
       '@empirecommunity/bot-db':
         specifier: workspace:*
         version: link:../db
+      '@empirecommunity/bot-domain':
+        specifier: workspace:*
+        version: link:../domain
 
   packages/panel: {}
 

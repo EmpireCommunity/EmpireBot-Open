@@ -1,0 +1,209 @@
+{
+  "commands": {
+    "name": "moderation",
+    "description": "Punishments and their history",
+    "ban": {
+      "name": "ban",
+      "description": "Ban a user from the server",
+      "options": {
+        "user": {
+          "name": "user",
+          "description": "Who it is about"
+        },
+        "reason": {
+          "name": "reason",
+          "description": "Why; the member is told"
+        },
+        "delete": {
+          "name": "delete",
+          "description": "Delete their recent messages too",
+          "choices": {
+            "none": "None",
+            "1h": "Last hour",
+            "1d": "Last day",
+            "7d": "Last 7 days"
+          }
+        }
+      }
+    },
+    "unban": {
+      "name": "unban",
+      "description": "Lift a ban the bot made",
+      "options": {
+        "user": {
+          "name": "user",
+          "description": "Who it is about"
+        },
+        "reason": {
+          "name": "reason",
+          "description": "Why; the member is told"
+        }
+      }
+    },
+    "kick": {
+      "name": "kick",
+      "description": "Remove a member from the server",
+      "options": {
+        "user": {
+          "name": "user",
+          "description": "Who it is about"
+        },
+        "reason": {
+          "name": "reason",
+          "description": "Why; the member is told"
+        }
+      }
+    },
+    "mute": {
+      "name": "mute",
+      "description": "Time a member out",
+      "options": {
+        "user": {
+          "name": "user",
+          "description": "Who it is about"
+        },
+        "duration": {
+          "name": "duration",
+          "description": "How long",
+          "choices": {
+            "1m": "1 minute",
+            "10m": "10 minutes",
+            "1h": "1 hour",
+            "1d": "1 day",
+            "1w": "1 week",
+            "28d": "28 days"
+          }
+        },
+        "reason": {
+          "name": "reason",
+          "description": "Why; the member is told"
+        }
+      }
+    },
+    "unmute": {
+      "name": "unmute",
+      "description": "End a timeout the bot set",
+      "options": {
+        "user": {
+          "name": "user",
+          "description": "Who it is about"
+        },
+        "reason": {
+          "name": "reason",
+          "description": "Why; the member is told"
+        }
+      }
+    },
+    "warn": {
+      "name": "warn",
+      "description": "Warn a member",
+      "options": {
+        "user": {
+          "name": "user",
+          "description": "Who it is about"
+        },
+        "reason": {
+          "name": "reason",
+          "description": "Why; the member is told"
+        }
+      }
+    },
+    "unwarn": {
+      "name": "unwarn",
+      "description": "Void a warning",
+      "options": {
+        "case": {
+          "name": "case",
+          "description": "Number of the case"
+        },
+        "reason": {
+          "name": "reason",
+          "description": "Why; the member is told"
+        }
+      }
+    },
+    "history": {
+      "name": "history",
+      "description": "A member's cases",
+      "options": {
+        "user": {
+          "name": "user",
+          "description": "Who it is about"
+        },
+        "page": {
+          "name": "page",
+          "description": "Page of the history"
+        }
+      }
+    }
+  },
+  "result": {
+    "applied": "Case #{{number}}: done.",
+    "failed": "Case #{{number}}: Discord refused it, so nothing was applied.",
+    "unknown": "Case #{{number}}: it is not known whether it happened. Check the server.",
+    "pending": "Case #{{number}}: Discord has not answered yet. It will be checked again."
+  },
+  "message": {
+    "sent": "The member got a direct message.",
+    "not_sent": "The direct message did not arrive."
+  },
+  "lifted": "Case #{{number}} lifted.",
+  "already_gone": "Discord no longer showed it: case #{{number}} is closed.",
+  "voided": "Warning #{{number}} voided.",
+  "errors": {
+    "invalid_reason": "The reason needs 1 to 512 characters, without line breaks.",
+    "limit_reached": "You reached the limit of punishments for now. Nothing was done.",
+    "not_in_server": "That user is not in this server.",
+    "bot_cannot": "The bot may not do this. A server administrator can check its permissions and its role.",
+    "no_open_case": "There is no case of the bot to undo.",
+    "no_such_case": "There is no warning with that number.",
+    "discord_unavailable": "Discord could not be reached. Nothing was done.",
+    "discord_refused": "Discord refused it. Nothing changed.",
+    "unconfirmed": "Discord did not confirm it. Check the server and try again.",
+    "in_progress": "Case #{{number}} is still in progress. Try again in a moment.",
+    "already": "That member already has case #{{number}} in force."
+  },
+  "notice": {
+    "ban": "You were banned from {{server}}. Case #{{number}}.",
+    "kick": "You were removed from {{server}}. Case #{{number}}.",
+    "mute": "You were timed out in {{server}}. Case #{{number}}.",
+    "warn": "You received a warning in {{server}}. Case #{{number}}.",
+    "not_applied": "Case #{{number}} in {{server}} was not applied.",
+    "reason": "Reason: {{reason}}",
+    "duration": {
+      "1m": "Duration: 1 minute",
+      "10m": "Duration: 10 minutes",
+      "1h": "Duration: 1 hour",
+      "1d": "Duration: 1 day",
+      "1w": "Duration: 1 week",
+      "28d": "Duration: 28 days"
+    }
+  },
+  "history": {
+    "title": "History of ID {{user}}",
+    "empty": "ID {{user}} has no cases.",
+    "totals": "Bans: {{bans}} · Kicks: {{kicks}} · Mutes: {{mutes}} · Warnings: {{warns}}",
+    "page": "Page {{page}} of {{pages}}",
+    "kind": {
+      "ban": "#{{number}} · Ban · {{date}}",
+      "kick": "#{{number}} · Kick · {{date}}",
+      "mute": "#{{number}} · Mute · {{date}}",
+      "warn": "#{{number}} · Warning · {{date}}"
+    },
+    "state": {
+      "pending": "In progress",
+      "failed": "Not applied",
+      "unknown": "Result unknown"
+    },
+    "ends": "Ends {{date}}",
+    "closed": {
+      "expired": "Ended {{date}}",
+      "lifted": "Lifted {{date}}",
+      "lifted_by_hand": "Lifted by hand {{date}}",
+      "voided": "Voided {{date}}",
+      "not_found": "Not found {{date}}"
+    },
+    "by": "By ID {{author}}",
+    "reason": "Reason: {{reason}}"
+  }
+}

@@ -19,3 +19,9 @@ export const sampleManifest = {
   components: [{ action: 'again', type: 'button', public: true, command: 'sample.hello' }],
   data: sampleData,
 } as const satisfies ModuleManifest;
+
+/**
+ * What stays installed now that the sample's command is not: its table may hold data, which export, erase and the purge
+ * of a server still have to reach.
+ */
+export const sampleDataManifest = { id: 'sample', data: sampleData } as const satisfies ModuleManifest;

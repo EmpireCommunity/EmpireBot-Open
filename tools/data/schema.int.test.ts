@@ -7,10 +7,8 @@ import { coreManifest } from '../../packages/core/src/manifest.js';
 import { createTestDatabase, runMigrate, type TestDatabase } from '../../packages/core/src/testkit/database.testkit.js';
 import { sharedMigrations } from '../../packages/db/src/index.js';
 import { sampleMigrations } from '../../packages/db/src/sample.js';
-import { moderationData } from '../../packages/modules/src/moderation/data.js';
 
-// The moderation module is not installed yet: its tables are declared all the same.
-const manifests = [coreManifest, ...installedManifests, { id: 'moderation', data: moderationData }];
+const manifests = [coreManifest, ...installedManifests];
 const declared = manifests.flatMap(({ data }) => data.fields.map(({ table, column }) => `${table}.${column}`));
 
 // Ids of servers, roles, channels and modules, names of things, codes, and contents that by contract name no member
