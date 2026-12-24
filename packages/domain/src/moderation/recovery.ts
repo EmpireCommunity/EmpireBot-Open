@@ -82,12 +82,14 @@ export async function recover(context: Context, olderThanMs: number): Promise<vo
 
 /** The open bans and mutes of the servers where the module is on: only a definite answer closes one. */
 export async function reconcile(context: Context): Promise<void> {
-  // A server that cannot be read once is left for the next run: each further read would likely fail the same way.
+  // Bans and mutes are read with different permissions: one that cannot be read leaves the rest of its kind, in that
+  // server, for the next run, since each further read would likely fail the same way.
   const unreadable = new Set<string>();
   await each(context, await loadCasesToReconcile(context.pool, MODULE_ID), async (theCase) => {
-    if (unreadable.has(theCase.guildId)) return;
+    const read = `${theCase.guildId}:${theCase.kind}`;
+    if (unreadable.has(read)) return;
     const inForce = await isInForce(context, theCase);
-    if (inForce === null) unreadable.add(theCase.guildId);
+    if (inForce === null) unreadable.add(read);
     if (inForce === false) await closeGone(context, theCase);
   });
 }

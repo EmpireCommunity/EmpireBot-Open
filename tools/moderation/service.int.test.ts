@@ -279,11 +279,12 @@ describe('a punishment', () => {
     expect([calls, await cases()]).toEqual([[], []]);
   });
 
-  it('asks for the permission again after the reads, so that one demoted meanwhile does nothing', async () => {
+  it('asks for the role again after the reads, so that one demoted meanwhile does nothing', async () => {
     const demoting: ModerationPort = {
       ...port,
       async member(person) {
-        await query(`DELETE FROM empirebot.permission_grant WHERE role_id = 101 AND capability = 'moderation.ban'`);
+        // The interaction still lists the role.
+        await query('DELETE FROM empirebot.member_role WHERE user_id = $1', [MOD]);
         return port.member(person);
       },
     };
@@ -293,11 +294,7 @@ describe('a punishment', () => {
       expect(outcome).toEqual(refusedWith('not_allowed', { reasonKey: 'errors.denied' }));
       expect([calls, await cases()]).toEqual([[], []]);
     } finally {
-      await query(
-        `INSERT INTO empirebot.permission_grant (guild_id, role_id, capability, effect)
-         VALUES ($1, 101, 'moderation.ban', 'allow')`,
-        [HERE],
-      );
+      await query('INSERT INTO empirebot.member_role (guild_id, user_id, role_id) VALUES ($1, $2, 101)', [HERE, MOD]);
     }
   });
 
@@ -501,6 +498,19 @@ describe('a failure', () => {
     await service().recover(0);
 
     expect(await audit()).toEqual(byTheBot('failure'));
+  });
+
+  it('names neither the member nor the reason once the member erased their data', async () => {
+    await pending('ban');
+    await inTransaction((tx) => eraseFromCases(tx, { guildId: HERE, userId: MEMBER }, new Date(now)));
+
+    await service().recover(0);
+
+    const row = await query(
+      `SELECT target_kind, target_id, reason, detail->>'case' AS "case"
+         FROM empirebot.audit_event WHERE action = 'moderation.ban'`,
+    );
+    expect(row).toEqual([{ target_kind: null, target_id: null, reason: null, case: '1' }]);
   });
 
   it('does so too when they erase it while the call is out', async () => {
@@ -825,9 +835,11 @@ describe('reconciliation', () => {
     expect(calls).toEqual([]);
   });
 
-  it('leaves a server it cannot read after the first try', async () => {
-    await service().punish(request('ban'));
+  it('reads no more bans of a server after one it cannot read, and goes on to its mutes', async () => {
     await service().punish(request('ban', '1000'));
+    await service().punish(request('ban', '1001'));
+    await service().punish(request('mute'));
+    members.set(MEMBER, null);
     await moduleOn(true);
     let reads = 0;
     const down: ModerationPort = {
@@ -841,6 +853,11 @@ describe('reconciliation', () => {
     await service({ port: down }).reconcile();
 
     expect(reads).toBe(1);
+    expect(await cases('kind, closed_as')).toEqual([
+      { kind: 'ban', closed_as: null },
+      { kind: 'ban', closed_as: null },
+      { kind: 'mute', closed_as: 'lifted_by_hand' },
+    ]);
   });
 
   it('never closes a pending case as lifted by hand', async () => {

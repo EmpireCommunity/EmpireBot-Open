@@ -24,20 +24,27 @@ export interface CaseAudit {
   readonly reason: string;
 }
 
-async function insertCaseAudit(client: Queryable, theCase: ModerationCase, audit: CaseAudit): Promise<void> {
+/** `unnamed`: the row says neither who the case is about nor why; the case number still leads to it. */
+async function insertCaseAudit(
+  client: Queryable,
+  theCase: ModerationCase,
+  audit: CaseAudit,
+  unnamed = false,
+): Promise<void> {
   const detail: AuditEntry['detail'] = { case: theCase.number, state: theCase.state };
   await client.query(
     `INSERT INTO empirebot.audit_event
        (guild_id, actor_kind, actor_id, action, target_kind, target_id, outcome, reason, detail)
-     VALUES ($1, $2, $3, $4, 'member', $5, $6, $7, $8)`,
+     VALUES ($1, $2, $3, $4, $5, $6, $7, $8, $9)`,
     [
       theCase.guildId,
       audit.actorKind,
       audit.actorId,
       audit.capability,
-      theCase.targetId,
+      unnamed ? null : 'member',
+      unnamed ? null : theCase.targetId,
       audit.outcome,
-      audit.reason,
+      unnamed ? null : audit.reason,
       JSON.stringify(detail),
     ],
   );
@@ -227,14 +234,17 @@ export function settleCase(
   { state, messageSent, close, audit }: Settlement,
 ): Promise<ModerationCase | null> {
   return transaction(pool, async (client) => {
-    const settled = await one(
-      client,
+    const { rows } = await client.query<ModerationCase & { targetErased: boolean | null }>(
       `UPDATE empirebot.moderation_case
           SET state = $3, message_sent = coalesce($4, message_sent), closed_at = coalesce(closed_at, $5), closed_as = $6
-        WHERE guild_id = $1 AND number = $2 AND state = 'pending' RETURNING ${CASE}`,
+        WHERE guild_id = $1 AND number = $2 AND state = 'pending'
+        RETURNING ${CASE}, link_origin = 'erase' AS "targetErased"`,
       [guildId, number, state, messageSent, close?.at ?? null, close?.as ?? null],
     );
-    if (settled) await insertCaseAudit(client, settled, { ...audit, ...authorOf(settled) });
+    if (!rows[0]) return null;
+    const { targetErased, ...settled } = rows[0];
+    // The member erased their data while this was pending: the new row does not bring their id back.
+    await insertCaseAudit(client, settled, { ...audit, ...authorOf(settled) }, targetErased === true);
     return settled;
   });
 }

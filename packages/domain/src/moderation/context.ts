@@ -123,13 +123,18 @@ export function cleanReason(text: string): string | null {
 /** authorize again, with the target: the pipeline checked without it. */
 export async function authorizeStaff(
   { authorizer }: Context,
-  { guildId, channelId, actor, interaction }: Staff,
+  {
+    guildId,
+    channelId,
+    actor,
+    interaction,
+  }: Omit<Staff, 'interaction'> & { readonly interaction?: InteractionContext },
   capability: string,
   targetId?: string,
 ): Promise<Refused | null> {
   const outcome = await authorizer.authorize({
     actor,
-    interaction,
+    ...(interaction && { interaction }),
     guildId,
     ...(channelId !== null && { channelId }),
     capability,

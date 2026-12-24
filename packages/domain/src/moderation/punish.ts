@@ -189,8 +189,10 @@ export async function punish(context: Context, request: PunishRequest): Promise<
   if (held) return held;
   const asked = await askDiscord(context, request);
   if (!asked.ok) return asked;
-  // Again: a rate limit may have held those reads, and whoever was demoted meanwhile does nothing.
-  const demoted = await authorizeStaff(context, staff, capability, targetId);
+  // Again, without the interaction, whose roles are those held before those reads, which a rate limit may have held:
+  // the mirror says what the person holds now.
+  const current = { guildId: staff.guildId, channelId: staff.channelId, actor: staff.actor };
+  const demoted = await authorizeStaff(context, current, capability, targetId);
   if (demoted) return demoted;
 
   const at = await context.clock();

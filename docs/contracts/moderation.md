@@ -46,7 +46,8 @@ message. The bot part receives the service; no library object reaches it.
    target ([hierarchy](permissions.md#hierarchy-actions-on-a-member-or-a-role)).
 3. It asks Discord what it needs: whether the member is there, and whether the bot may act (permission; a member with
    `Administrator` cannot be timed out). A refusal here sends nothing and writes no case.
-4. **Reservation**, one transaction: lock the server's case counter; refuse a suspended actor or one at a
+4. **Reservation**: first `authorize` once more, without the interaction, so that the roles the mirror holds now count,
+   since a rate limit may have held step 3. Then one transaction: lock the server's case counter; refuse a suspended actor or one at a
    [limit](#limit-and-suspension); take the next number; insert the case as `pending`.
 5. Ban and kick: the direct message, **before** the call, since afterwards there may be no shared server.
 6. The Discord call, with the audit log reason. It is aborted 60 s after the reservation: a call held by a rate limit is
@@ -92,8 +93,8 @@ case's member as the target (nobody voids their own warning). For `unban` and `u
 and why; then the Discord call, aborted after 60 s like a punishment; then the case is closed as `lifted` with its audit
 row. A ban or timeout already gone before the call closes the case as `lifted by hand`. "Unknown ban" in answer to the
 call closes it as `lifted`, since we asked for it. A refused call leaves the case
-open and clears the recorded request; an unknown result keeps it. Discord keeps a timeout across a rejoin, so a member
-who left is no answer about a mute: its case stays open until its end, when the daily purge closes it. Until then
+open and clears the recorded request; an unknown result keeps it. A timeout is assumed to survive leaving and returning
+(to confirm on the test server), so a member who left is no answer about a mute: its case stays open until its end, when the daily purge closes it. Until then
 `unmute` and a new `mute` answer that the target is not in the server, also when it is the call that says "unknown
 member", which clears the recorded request. An open case with a recorded undo request whose
 punishment is gone closes as `lifted`, with the audit row naming who asked. No message to the member. Undo is not counted
@@ -105,7 +106,8 @@ Discord is the truth about what is in force, and **nothing is ever applied again
 reads the state before it refuses a second ban or mute, when an undo runs, and in a daily job (`moderation.reconcile`)
 over the open bans and mutes of the servers where the module is on. Only an `applied` or `unknown` case whose ban or
 timeout is gone is closed as `lifted by hand`, never a `pending` one. Only a definite answer closes a case: a missing
-permission or an unreachable Discord changes nothing, and neither does a muted member who left. A mute also closes when its end passes: the daily purge does it,
+permission or an unreachable Discord changes nothing, and neither does a muted member who left. After a read that fails,
+the daily job leaves the other cases of that kind, ban or mute, in that server for its next run. A mute also closes when its end passes: the daily purge does it,
 module on or off. Punishments made by hand create no case.
 
 ## Limit and suspension
@@ -182,6 +184,9 @@ A kick or warning is closed when made; a mute at its end or lift; a ban when lif
 - Removing a server deletes all three. All user columns are in the module's (or the core's) data declaration.
 
 ## Audit
+
+A punishment settled after its member erased their data writes its row with no target and no reason; the case number in
+the detail leads to the case.
 
 One `audit_event` per finished punishment or undo (`success`, or `failure` for `failed` and `unknown`), per history read
 and per suspension lifted: actor, capability, member, reason and, in `detail`, the case number and state. Refusals are
