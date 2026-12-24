@@ -14,6 +14,12 @@ All notable changes to this project are documented here. The format follows
   exempt roles and exempt channels are never acted on. It asks the `GuildMessages` intent, and `MessageContent` only
   with `MESSAGE_CONTENT_INTENT=true` (without it repeated messages are not detected). The bot's install needs **Manage
   Messages**, Moderate Members and Ban Members besides View Channel and Send Messages.
+
+  For a host that builds its own app: `automodDataManifest` is now `automodManifest`, in the manifests of bot, web and
+  migrate; compose `automodBotPart` with its services in the bot and deploy the commands again. `BotApp` gained
+  `automod` and `serverLocale`, `authorizer.isStaff` takes the roles a message carries, and `StaffNotice` has two more
+  shapes.
+
 - **Welcome and farewell** ([contract](docs/contracts/joining-roles.md#welcome-text)). The `welcome` module is installed,
   off until a server turns it on: `/welcome settings` sets a channel and a text for each. Only the welcomed members can
   be pinged, no display name is ever sent, bots are skipped, masked links are refused and each channel gets at most one
