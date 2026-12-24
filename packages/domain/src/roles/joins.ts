@@ -100,7 +100,15 @@ export function createJoinQueue(options: JoinQueueOptions): JoinQueue {
         logger.error('roles.join_failed', { guildId, ...errorSummary(error) });
       }
     }
-    server.working = null;
+  }
+
+  // The reference is cleared after it is set, also when the whole queue is skipped without waiting on anything.
+  function start(guildId: string, server: Server): void {
+    if (server.working || stopped || server.waiting.length === 0) return;
+    server.working = work(guildId, server).finally(() => {
+      server.working = null;
+      start(guildId, server);
+    });
   }
 
   // Counts one join; the one that completes the window starts the pause, for those after it.
@@ -139,11 +147,12 @@ export function createJoinQueue(options: JoinQueueOptions): JoinQueue {
         // Unknown counts as still on the rules screening: its end brings the member here again.
         if (!paused && pending === false) add(guildId, server, userId);
       }
-      if (server.waiting.length > 0) server.working ??= work(guildId, server);
+      start(guildId, server);
       await tellDropped(guildId, server);
     },
     async idle() {
-      await Promise.all([...servers.values()].map(({ working }) => working));
+      const working = () => [...servers.values()].flatMap((server) => server.working ?? []);
+      for (let running = working(); running.length > 0; running = working()) await Promise.all(running);
     },
     async stop() {
       stopped = true;

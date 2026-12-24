@@ -119,6 +119,27 @@ export function createRoleService(options: RoleServiceOptions): RoleService {
     return refuse('role_not_given');
   }
 
+  async function check({ guildId, userId, channelId, interaction, messageId }: Verification): Promise<Outcome> {
+    const settings = await settingsOf(guildId);
+    if (!settings) return refuse('module_disabled');
+    const roleId = settings['verificationRoleId'] as string | null;
+    // Only the button the bot posted and staff have not replaced since.
+    const replaced = messageId !== undefined && messageId !== settings['verificationMessageId'];
+    if (roleId === null || replaced) return refuse('role_not_offered');
+    const request = {
+      guildId,
+      actor: { kind: 'member', userId },
+      public: true,
+      command: 'roles.verify',
+      ...(channelId !== null && { channelId }),
+      interaction,
+      target: { roleId, userId, purpose: 'verification' },
+    } as const;
+    const person = { guildId, userId };
+    const refusal = await notYet(person, (settings['minAccountAgeDays'] as number | undefined) ?? 0);
+    return refusal ?? (await add(person, roleId, request, 'verification'));
+  }
+
   return {
     async join(person, roleId) {
       const { guildId, userId } = person;
@@ -130,29 +151,13 @@ export function createRoleService(options: RoleServiceOptions): RoleService {
       return add(person, roleId, request, 'on join');
     },
 
-    async verify({ guildId, userId, channelId, interaction, messageId }) {
-      const settings = await settingsOf(guildId);
-      if (!settings) return refuse('module_disabled');
-      const roleId = settings['verificationRoleId'] as string | null;
-      // Only the button the bot posted and staff have not replaced since.
-      const replaced = messageId !== undefined && messageId !== settings['verificationMessageId'];
-      if (roleId === null || replaced) return refuse('role_not_offered');
-      const request = {
-        guildId,
-        actor: { kind: 'member', userId },
-        public: true,
-        command: 'roles.verify',
-        ...(channelId !== null && { channelId }),
-        interaction,
-        target: { roleId, userId, purpose: 'verification' },
-      } as const;
-      const person = { guildId, userId };
-      const key = `${guildId}:${userId}`;
+    async verify(request) {
+      // Held before anything is read: a second click must not slip between.
+      const key = `${request.guildId}:${request.userId}`;
       if (verifying.has(key)) return unverified('inProgress');
       verifying.add(key);
       try {
-        const refusal = await notYet(person, (settings['minAccountAgeDays'] as number | undefined) ?? 0);
-        return refusal ?? (await add(person, roleId, request, 'verification'));
+        return await check(request);
       } finally {
         verifying.delete(key);
       }

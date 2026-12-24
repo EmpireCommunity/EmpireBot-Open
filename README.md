@@ -14,7 +14,8 @@ modules, language, permissions, alerts and blocks) and a first moderation module
 warn, their undo and a member's history), which is off in a server until staff switch it on with `/bot modules` and grant its capabilities
 with `/bot permissions`. Its commands need the bot to have Ban Members, Kick Members and Moderate Members, and a role
 above the members it acts on. Members export and delete their own data with `/bot data`. The commands that change permissions or block members ask for a recent two-factor confirmation, which
-`web` records: staff sign in with Discord on [its one page](#two-factor-verification-page). It needs the Server Members Intent turned on, and its commands are registered by a
+`web` records: staff sign in with Discord on [its one page](#two-factor-verification-page). A second module gives
+[join roles and a verification button](#join-roles-and-verification), off until switched on too. It needs the Server Members Intent turned on, and its commands are registered by a
 separate step ([gateway](packages/gateway/README.md)). The web process serves no panel yet. The phase 0 contracts were
 approved by the maintainers on 2026-12-08. The development plan and roadmap are in [docs/plan.md](docs/plan.md).
 
@@ -93,6 +94,19 @@ confirmation counts for 30 days. It needs an https address of your own.
 With Cloudflare Access in front, `ACCESS_TEAM_DOMAIN` and `ACCESS_AUDIENCE` make `web` refuse every request without a
 valid Access token. An address reachable from the whole internet should turn this check on: the limits slow an attack
 from many addresses, they do not stop it.
+
+### Join roles and verification
+
+Turn the `roles` module on with `/bot modules`, grant `roles.configure` with `/bot permissions`, and set it up with
+`/roles settings`: up to three join roles, a verification role with the channel for its button, a minimum account age
+and a raid pause. Members verify with that button or with `/roles verify`.
+
+The bot needs Manage Roles, and View Channel and Send Messages where the button goes. **Manage Roles is the most powerful
+permission the bot asks**: with it, whoever has the bot's token can give any role below the bot's highest one and edit
+channel permissions. Put the bot's role just above the roles it gives and below every staff role; the settings screen
+warns when it is not. Keep the token secret, and if it leaks, reset it in the Developer Portal at once, then check the
+audit log and the roles of the server. A verification button keeps out careless automated accounts, not a script
+written to press it: rules screening and the server's verification level are the stronger gates.
 
 ### Deleted data and backups
 
