@@ -79,6 +79,7 @@ export type {
   Removal,
 } from './messages.js';
 export type {
+  MemberArrival,
   MirrorChannel,
   MirrorGuild,
   MirrorGuildDetails,

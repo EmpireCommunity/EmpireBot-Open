@@ -31,6 +31,7 @@ const fields: readonly DataField[] = [
   field('member', 'user_id', 'delete', 'authorization', MIRROR),
   field('member', 'locale', 'delete', 'language of replies', MIRROR),
   field('member', 'gender', 'delete', 'wording of replies', MIRROR),
+  field('member', 'pending', 'delete', 'to see rules screening end', MIRROR),
   field('member_role', 'user_id', 'delete', 'authorization', MIRROR),
   field('staff_verification', 'user_id', 'delete', 'authorization of sensitive actions', '30 days'),
   field('member_block', 'user_id', 'keep', 'protects the server', 'while active', 'a block is not escaped by erasing'),

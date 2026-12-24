@@ -48,6 +48,20 @@ export interface MirrorMember {
   readonly joinedAt: string | null;
   /** Without @everyone. */
   readonly roleIds: readonly string[];
+  /** Still on the rules screening. Absent when Discord did not say, which counts as still on it. */
+  readonly pending?: boolean;
+}
+
+/** What join roles wait for, told by the write that first saw it. */
+export interface MemberArrival {
+  readonly userId: string;
+  readonly joinedAt: string | null;
+  /**
+   * `joined`: a membership the mirror had not seen, or one of which it did not know whether screening had ended.
+   * `screened`: rules screening ended.
+   */
+  readonly kind: 'joined' | 'screened';
+  readonly pending: boolean | null;
 }
 
 export interface MirrorShard {
@@ -67,10 +81,10 @@ export interface MirrorStore {
   deleteRole(guildId: string, roleId: string): Promise<readonly LostCommand[]>;
   saveChannel(guildId: string, channel: MirrorChannel): Promise<void>;
   deleteChannel(guildId: string, channelId: string): Promise<readonly LostCommand[]>;
-  saveMember(guildId: string, member: MirrorMember): Promise<void>;
+  saveMember(guildId: string, member: MirrorMember): Promise<MemberArrival | null>;
   removeMember(guildId: string, userId: string): Promise<void>;
   /** Only ever the complete list: whoever is not in it has left, and the server becomes fresh. */
-  saveMemberList(guildId: string, members: readonly MirrorMember[]): Promise<void>;
+  saveMemberList(guildId: string, members: readonly MirrorMember[]): Promise<readonly MemberArrival[]>;
   markStale(guildId: string): Promise<void>;
   /** The bot was removed. The database sets the dates. */
   markLeft(guildId: string): Promise<void>;

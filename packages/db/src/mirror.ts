@@ -1,5 +1,6 @@
 import type {
   LostCommand,
+  MemberArrival,
   MirrorChannel,
   MirrorMember,
   MirrorRole,
@@ -110,29 +111,49 @@ async function removeChannels(client: Client, guildId: string, match: string, ch
   );
 }
 
+const MEMBER_ROWS =
+  'jsonb_to_recordset($2::jsonb) AS m("userId" bigint, "joinedAt" timestamptz, "roleIds" bigint[], pending boolean)';
+
+// Read before the write, in its transaction: what is new is told once, also across a restart.
+async function arrivalsOf(client: Client, guildId: string, members: readonly MirrorMember[]): Promise<MemberArrival[]> {
+  const { rows } = await client.query<Omit<MemberArrival, 'joinedAt'> & { joinedAt: Date | null }>(
+    `SELECT m."userId"::text AS "userId", m."joinedAt", m.pending,
+            CASE WHEN o.left_at IS NULL AND o.pending AND NOT m.pending
+                  AND (m."joinedAt" > o.joined_at) IS NOT TRUE THEN 'screened' ELSE 'joined' END AS kind
+       FROM ${MEMBER_ROWS}
+       LEFT JOIN empirebot.member o ON o.guild_id = $1 AND o.user_id = m."userId"
+      WHERE o.user_id IS NULL OR o.left_at IS NOT NULL OR m."joinedAt" > o.joined_at
+         OR (m.pending = false AND o.pending IS DISTINCT FROM false)`,
+    [guildId, JSON.stringify(members)],
+  );
+  return rows.map((row) => ({ ...row, joinedAt: row.joinedAt?.toISOString() ?? null }));
+}
+
+const UPSERT_MEMBERS = `INSERT INTO empirebot.member (guild_id, user_id, joined_at, pending)
+  SELECT $1, "userId", "joinedAt", pending FROM ${MEMBER_ROWS}
+  ON CONFLICT (guild_id, user_id) DO UPDATE
+    SET joined_at = coalesce(excluded.joined_at, member.joined_at), left_at = NULL,
+        pending = coalesce(excluded.pending, member.pending)`;
+
 // Whoever is not in the list left; the list replaces every mirrored role.
-async function replaceMembers(client: Client, guildId: string, members: readonly MirrorMember[]): Promise<void> {
+async function replaceMembers(client: Client, guildId: string, members: readonly MirrorMember[]) {
   const values = [guildId, JSON.stringify(members)];
-  const rows = 'jsonb_to_recordset($2::jsonb) AS m("userId" bigint, "joinedAt" timestamptz, "roleIds" bigint[])';
+  const rows = MEMBER_ROWS;
+  const arrivals = await arrivalsOf(client, guildId, members);
   await client.query(
     `UPDATE empirebot.member SET left_at = now()
       WHERE guild_id = $1 AND left_at IS NULL
         AND NOT EXISTS (SELECT 1 FROM ${rows} WHERE m."userId" = member.user_id)`,
     values,
   );
-  await client.query(
-    `INSERT INTO empirebot.member (guild_id, user_id, joined_at)
-     SELECT $1, "userId", "joinedAt" FROM ${rows}
-     ON CONFLICT (guild_id, user_id) DO UPDATE
-       SET joined_at = coalesce(excluded.joined_at, member.joined_at), left_at = NULL`,
-    values,
-  );
+  await client.query(UPSERT_MEMBERS, values);
   await client.query('DELETE FROM empirebot.member_role WHERE guild_id = $1', [guildId]);
   await client.query(
     `INSERT INTO empirebot.member_role (guild_id, user_id, role_id)
      SELECT DISTINCT $1::bigint, "userId", unnest("roleIds") FROM ${rows}`,
     values,
   );
+  return arrivals;
 }
 
 const STALE = "UPDATE empirebot.guild_sync SET state = 'stale' WHERE guild_id = ANY($1::bigint[])";
@@ -211,20 +232,18 @@ function partWrites(pool: Pool): PartWrites {
     saveChannel: (guildId, channel) => transaction(pool, (client) => upsertChannels(client, guildId, [channel])),
     deleteChannel: (guildId, channelId) =>
       transaction(pool, (client) => removeChannels(client, guildId, '= $2', channelId)),
-    saveMember: (guildId, { userId, joinedAt, roleIds }) =>
+    saveMember: (guildId, member) =>
       transaction(pool, async (client) => {
-        await client.query(
-          `INSERT INTO empirebot.member (guild_id, user_id, joined_at) VALUES ($1, $2, $3)
-           ON CONFLICT (guild_id, user_id) DO UPDATE
-             SET joined_at = coalesce(excluded.joined_at, member.joined_at), left_at = NULL`,
-          [guildId, userId, joinedAt],
-        );
+        const { userId, roleIds } = member;
+        const [arrival = null] = await arrivalsOf(client, guildId, [member]);
+        await client.query(UPSERT_MEMBERS, [guildId, JSON.stringify([member])]);
         await client.query('DELETE FROM empirebot.member_role WHERE guild_id = $1 AND user_id = $2', [guildId, userId]);
         await client.query(
           `INSERT INTO empirebot.member_role (guild_id, user_id, role_id)
            SELECT DISTINCT $1::bigint, $2::bigint, unnest($3::bigint[])`,
           [guildId, userId, roleIds],
         );
+        return arrival;
       }),
     removeMember: (guildId, userId) =>
       transaction(pool, async (client) => {
@@ -236,13 +255,14 @@ function partWrites(pool: Pool): PartWrites {
       }),
     saveMemberList: (guildId, members) =>
       transaction(pool, async (client) => {
-        await replaceMembers(client, guildId, members);
+        const arrivals = await replaceMembers(client, guildId, members);
         // Last, so that the row the heartbeat writes is locked as briefly as possible.
         await client.query(
           `UPDATE empirebot.guild_sync SET state = 'fresh', synced_at = now(), heartbeat_at = now(), fresh_at = now()
             WHERE guild_id = $1`,
           [guildId],
         );
+        return arrivals;
       }),
   };
 }

@@ -1,5 +1,6 @@
 import type {
   LostCommand,
+  MemberArrival,
   MirrorChannel,
   MirrorGuild,
   MirrorRole,
@@ -29,6 +30,10 @@ export interface MirrorDependencies {
   isAllowedGuild(guildId: string): boolean;
   /** A removal just left these commands with nothing they allow. */
   lost(guildId: string, commands: readonly LostCommand[]): void;
+  /** New memberships and screening ends, after they are written. */
+  arrived?(guildId: string, arrivals: readonly MemberArrival[]): void;
+  /** A role was made or changed, after it is written. */
+  roleChanged?(guildId: string): void;
   /** Sends Request Guild Members for all members; throws when it cannot. */
   requestMembers(shardId: number, guildId: string, nonce: string): void;
 }
@@ -170,7 +175,10 @@ const byGuildId = (data: { guild_id: string }) => data.guild_id;
 
 const saveRole = within(payloads.role, byGuildId, (context, server, { role }) => {
   server.roles.set(role.roleId, role);
-  enqueue(context, server, (store) => store.saveRole(server.guildId, role));
+  enqueue(context, server, async (store) => {
+    await store.saveRole(server.guildId, role);
+    context.deps.roleChanged?.(server.guildId);
+  });
 });
 
 const saveChannel = within(payloads.channel, byGuildId, (context, server, _, raw) => {
@@ -182,7 +190,10 @@ const saveChannel = within(payloads.channel, byGuildId, (context, server, _, raw
 const saveMember = within(payloads.member, byGuildId, (context, server, _, raw) => {
   const member = payloads.memberBody.parse(raw);
   context.sync.change(server.guildId, member.userId, member);
-  enqueue(context, server, (store) => store.saveMember(server.guildId, member));
+  enqueue(context, server, async (store) => {
+    const arrival = await store.saveMember(server.guildId, member);
+    if (arrival) context.deps.arrived?.(server.guildId, [arrival]);
+  });
 });
 
 const HANDLERS: Readonly<Record<string, Handler>> = {
@@ -297,7 +308,8 @@ function createSync(context: Context): MemberSync {
       enqueue(context, server, async (store) => {
         // Never fresh over a write that failed or a server that is gone.
         if (server.dirty || server.broken || server.presence !== 'present') return;
-        await store.saveMemberList(guildId, members);
+        const arrivals = await store.saveMemberList(guildId, members);
+        if (arrivals.length > 0) deps.arrived?.(guildId, arrivals);
         context.sync.saved(guildId);
         deps.logger.info('mirror.synced', { guildId, members: members.length });
       });

@@ -45,8 +45,15 @@ const channel = z
   });
 
 const member = z
-  .object({ user: z.object({ id }), roles: z.array(id), joined_at: time })
-  .transform((data): MirrorMember => ({ userId: data.user.id, joinedAt: data.joined_at ?? null, roleIds: data.roles }));
+  .object({ user: z.object({ id }), roles: z.array(id), joined_at: time, pending: z.boolean().optional() })
+  .transform(
+    ({ user, roles, joined_at: joinedAt, pending }): MirrorMember => ({
+      userId: user.id,
+      joinedAt: joinedAt ?? null,
+      roleIds: roles,
+      ...(pending !== undefined && { pending }),
+    }),
+  );
 
 export const payloads = {
   ready: z.object({ guilds: z.array(z.object({ id })), shard: z.tuple([z.int(), z.int().min(1)]).optional() }),
