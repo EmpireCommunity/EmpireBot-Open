@@ -1,7 +1,14 @@
-import { createHash } from 'node:crypto';
+import { createHash, randomBytes } from 'node:crypto';
 
-import type { BotPart, ComponentContext, HandlerContext, SelectSpec } from '@empirecommunity/bot-contracts';
+import type {
+  BotPart,
+  ComponentContext,
+  HandlerContext,
+  MessageSpec,
+  SelectSpec,
+} from '@empirecommunity/bot-contracts';
 import {
+  type Failure,
   MAX_SELECTION,
   type PermissionEdit,
   type PermissionService,
@@ -186,9 +193,45 @@ const onSubject =
     await handle(context, state);
   };
 
+type Edit = Parameters<PermissionService['edit']>[0];
+
+/** Changes that wait for a yes: too long for a custom id. In memory, so a restart asks for the choice again. */
+const MAX_WAITING = 1000;
+type Change = Omit<Edit, 'staff' | 'confirmed'>;
+type Waiting = Map<string, { readonly userId: string; readonly change: Change }>;
+
+function ask(waiting: Waiting, context: ComponentContext, change: Change, outcome: Failure) {
+  const token = randomBytes(12).toString('base64url');
+  waiting.set(token, { userId: context.actor.userId, change });
+  const [oldest] = waiting.keys();
+  if (waiting.size > MAX_WAITING && oldest !== undefined) waiting.delete(oldest);
+  return {
+    key: outcome.reasonKey,
+    lines: (outcome.held ?? []).map(({ roleId, count }) => ({
+      key: 'core.permissions.heldLine',
+      params: { role: roleId, count },
+    })),
+    buttons: [{ action: 'perm-confirm', shortId: token, labelKey: 'core.permissions.confirm', style: 'danger' }],
+  } satisfies MessageSpec;
+}
+
+// The change that was asked about, once, by who was asked. The revision it was made over still has to stand.
+const confirming =
+  (services: PermissionScreenServices, waiting: Waiting): Component =>
+  async (context) => {
+    const found = waiting.get(context.shortId);
+    if (!found || found.userId !== context.actor.userId || found.change.guildId !== context.guildId) {
+      return context.reply({ key: 'errors.stale_revision' });
+    }
+    waiting.delete(context.shortId);
+    const outcome = await services.permissions.edit({ ...found.change, staff: staffOf(context), confirmed: true });
+    await context.update({ key: outcome.ok ? 'core.permissions.confirmed' : outcome.reasonKey });
+  };
+
 // The screen then shows what is stored, which after a stale revision is what someone else wrote.
 const editing = (
   services: PermissionScreenServices,
+  waiting: Waiting,
   editOf: (context: ComponentContext, state: State) => PermissionEdit | null,
 ) =>
   onSubject(services, async (context, state) => {
@@ -196,23 +239,33 @@ const editing = (
     if (!edit) return context.reply({ key: 'errors.invalid_input' });
     const { subject, revision, seconds } = state;
     const { guildId } = context;
-    const outcome = await services.permissions.edit({ guildId, revision, staff: staffOf(context), subject, edit });
+    const change = { guildId, revision, subject, edit };
+    const outcome = await services.permissions.edit({ ...change, staff: staffOf(context) });
     const screen =
       seconds === null
         ? await subjectScreen(services, context, subject)
         : await cooldownScreen(services, context, subject, seconds);
-    await redraw(context, screen, outcome.ok ? null : outcome.reasonKey);
+    const refusal = outcome.ok
+      ? null
+      : outcome.held
+        ? ask(waiting, context, change, outcome)
+        : { key: outcome.reasonKey, ...(outcome.params && { params: outcome.params }) };
+    await redraw(context, screen, refusal);
     if (outcome.ok && 'list' in edit && outcome.cleared.length > 0) {
       const ids = outcome.cleared.join(', ');
       await context.reply({ key: `core.permissions.cleared.${edit.list}`, params: { ids } });
     }
   });
 
-const effectEdit = (services: PermissionScreenServices, list: SubjectType, effect: 'allow' | 'deny') =>
-  editing(services, ({ values }) => ({ list, effect, ids: values }));
+const effectEdit = (
+  services: PermissionScreenServices,
+  waiting: Waiting,
+  list: SubjectType,
+  effect: 'allow' | 'deny',
+) => editing(services, waiting, ({ values }) => ({ list, effect, ids: values }));
 
-const cooldownEdit = (services: PermissionScreenServices, list: SubjectType) =>
-  editing(services, ({ values }, { seconds }) =>
+const cooldownEdit = (services: PermissionScreenServices, waiting: Waiting, list: SubjectType) =>
+  editing(services, waiting, ({ values }, { seconds }) =>
     // The writer bounds the value, as it does for any other.
     seconds === null ? null : { list, cooldownSeconds: seconds, ids: values },
   );
@@ -226,6 +279,7 @@ const picked = (services: PermissionScreenServices, kind: PermissionSubject['kin
 };
 
 export function permissionHandlers(services: PermissionScreenServices): Pick<BotPart, 'commands' | 'components'> {
+  const waiting: Waiting = new Map();
   return {
     commands: {
       'core.permissions': async (context) => {
@@ -241,11 +295,12 @@ export function permissionHandlers(services: PermissionScreenServices): Pick<Bot
       'perm-open': onSubject(services, async (context, { subject }) =>
         redraw(context, await subjectScreen(services, context, subject)),
       ),
-      'perm-allow': effectEdit(services, 'role', 'allow'),
-      'perm-deny': effectEdit(services, 'role', 'deny'),
-      'perm-allow-channel': effectEdit(services, 'channel', 'allow'),
-      'perm-deny-channel': effectEdit(services, 'channel', 'deny'),
-      'perm-clean': editing(services, () => ({ removeGone: true })),
+      'perm-allow': effectEdit(services, waiting, 'role', 'allow'),
+      'perm-deny': effectEdit(services, waiting, 'role', 'deny'),
+      'perm-allow-channel': effectEdit(services, waiting, 'channel', 'allow'),
+      'perm-deny-channel': effectEdit(services, waiting, 'channel', 'deny'),
+      'perm-clean': editing(services, waiting, () => ({ removeGone: true })),
+      'perm-confirm': confirming(services, waiting),
       'perm-cooldown': onSubject(services, async (context, { subject }) =>
         redraw(context, await cooldownScreen(services, context, subject, null)),
       ),
@@ -256,8 +311,8 @@ export function permissionHandlers(services: PermissionScreenServices): Pick<Bot
         if (seconds === undefined) return context.reply({ key: 'errors.invalid_input' });
         await redraw(context, await cooldownScreen(services, context, subject, seconds));
       }),
-      'perm-cooldown-role': cooldownEdit(services, 'role'),
-      'perm-cooldown-channel': cooldownEdit(services, 'channel'),
+      'perm-cooldown-role': cooldownEdit(services, waiting, 'role'),
+      'perm-cooldown-channel': cooldownEdit(services, waiting, 'channel'),
     },
   };
 }

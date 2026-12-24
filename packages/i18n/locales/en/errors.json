@@ -1,4 +1,12 @@
 {
+  "role_grants": "That role has a capability of this bot, or power from a setting of a feature, so it cannot be given this way.",
+  "role_restricts": "That role keeps you from something, so you cannot take it off yourself.",
+  "role_channel_access": "That role opens something in a channel that you do not have there.",
+  "role_self_given": "Members get that role by themselves (setting {{setting}}), so it cannot have a capability or power. Take it out of the setting first.",
+  "role_not_offered": "That role is not offered.",
+  "role_not_given": "Discord did not confirm the role change. Try again in a moment.",
+  "confirm_role_held": "Members already hold this role and would get the capability. Confirm to save it.",
+  "confirm_role_settings": "Check before saving: {{holders}} members already hold a role you are adding, and {{hidden}} channels are hidden from the bot, so what they give a role cannot be checked.",
   "unknown": "That action is not available.",
   "guild_only": "This only works inside a server.",
   "server_not_allowed": "This bot is not available in this server.",

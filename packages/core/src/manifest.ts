@@ -86,7 +86,7 @@ export const coreManifest = {
     ...screen(...language, 'button', ['language-set']),
     ...screen(...alerts, 'select', ['alerts-channel']),
     ...screen(...alerts, 'button', ['alerts-off']),
-    ...screen(...permissions, 'button', ['perm-home', 'perm-page', 'perm-open', 'perm-clean', 'perm-cooldown']),
+    ...screen(...permissions, 'button', ['perm-home', 'perm-page', 'perm-open', 'perm-clean', 'perm-cooldown', 'perm-confirm']),
     ...screen(...permissions, 'select', [
       'perm-capability',
       'perm-command',

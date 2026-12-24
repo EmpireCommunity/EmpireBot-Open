@@ -40,6 +40,9 @@ describe('holding a capability', () => {
       rules: [],
       channel: null,
       roleOverwriteAllows: [],
+      roleGrants: [],
+      roleRestricts: false,
+      powerSettings: [],
       verifiedAt: null,
       suspended: false,
     } satisfies AuthorizationFacts;
@@ -47,7 +50,7 @@ describe('holding a capability', () => {
     const rule = { sensitive: false, setup: capability === 'core.setup' };
 
     const allowed =
-      decide(request, facts, { capability: rule, botUserId: undefined, originDeclared: false, requireTwoFactor: true, now: new Date() }) ===
+      decide(request, facts, { capability: rule, botUserId: undefined, originDeclared: false, requireTwoFactor: true, now: new Date(), rolePower: [] }) ===
       null;
     const holds = holdsCapability(
       {

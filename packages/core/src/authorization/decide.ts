@@ -25,6 +25,8 @@ export interface Circumstances {
   readonly originDeclared: boolean;
   readonly requireTwoFactor: boolean;
   readonly now: Date;
+  /** The capabilities the target role counts as granted through `powerRoles`; null when a setting cannot be read. */
+  readonly rolePower: readonly string[] | null;
 }
 
 type Interaction = Extract<AuthorizationRequest, { actor: { kind: 'member' } }>['interaction'];
@@ -48,10 +50,19 @@ function mirrorAllows(request: AuthorizationRequest, facts: AuthorizationFacts, 
   return interactionOf(request) !== undefined && !sensitive && !changesRole;
 }
 
+/** The actor's roles without @everyone: the interaction's, which is newer, or else the mirror's. */
+export function actorRoleIds(request: AuthorizationRequest, facts: AuthorizationFacts): readonly string[] {
+  const { actor } = request;
+  if (actor.kind === 'system') return [];
+  const mirrored = facts.members.find((member) => member.userId === actor.userId)?.roleIds;
+  return interactionOf(request)?.actorRoleIds ?? mirrored ?? [];
+}
+
 function standingOf(
   request: AuthorizationRequest,
   facts: AuthorizationFacts & { readonly guild: NonNullable<AuthorizationFacts['guild']> },
   botUserId: string | undefined,
+  rolePower: Circumstances['rolePower'],
 ): Standing {
   const mirrored = (userId: string) => facts.members.find((member) => member.userId === userId)?.roleIds;
   const interaction = interactionOf(request);
@@ -63,16 +74,16 @@ function standingOf(
     roles: new Map(facts.roles.map((role) => [role.roleId, role])),
     fresh: facts.mirror.fresh,
     bot: botUserId !== undefined && botRoles ? { userId: botUserId, roleIds: botRoles } : null,
-    actor:
-      actor.kind === 'system'
-        ? null
-        : { userId: actor.userId, roleIds: interaction?.actorRoleIds ?? mirrored(actor.userId) ?? [] },
+    actor: actor.kind === 'system' ? null : { userId: actor.userId, roleIds: actorRoleIds(request, facts) },
     delivered:
       interaction?.targetUserId === undefined
         ? null
         : { userId: interaction.targetUserId, roleIds: interaction.targetRoleIds },
     mirrored,
     roleOverwriteAllows: facts.roleOverwriteAllows,
+    roleGrants: facts.roleGrants,
+    roleRestricts: facts.roleRestricts,
+    rolePower,
   };
 }
 
@@ -106,14 +117,14 @@ function recentlyVerified(verifiedAt: Date | null, now: Date): boolean {
 export function decide(
   request: AuthorizationRequest,
   facts: AuthorizationFacts,
-  { capability, botUserId, originDeclared, requireTwoFactor, now }: Circumstances,
+  { capability, botUserId, originDeclared, requireTwoFactor, now, rolePower }: Circumstances,
 ): Refusal | null {
   if (!isWellFormed(request, capability)) return 'denied';
   if (request.actor.kind === 'system' && !originDeclared) return 'denied';
   const sensitive = capability?.sensitive === true;
   const { guild } = facts;
   if (!guild || !mirrorAllows(request, facts, sensitive)) return 'permissions_unavailable';
-  const standing = standingOf(request, { ...facts, guild }, botUserId);
+  const standing = standingOf(request, { ...facts, guild }, botUserId, rolePower);
   const { actor } = standing;
   if (actor) {
     // An interaction proves membership; for the others the mirror must list the person.

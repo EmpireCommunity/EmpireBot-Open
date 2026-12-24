@@ -69,6 +69,8 @@ export interface AlertService {
   deliver(): Promise<void>;
   /** What moderation tells staff about temporary bans. */
   readonly staffNotices: ModerationStaffPort;
+  /** One line to the alert channel, or to the owner. False when it may still arrive if told again. */
+  tell(guildId: string, line: AlertLine): Promise<boolean>;
 }
 
 export interface AlertOptions {
@@ -389,6 +391,28 @@ function channelOf(context: Context): Pick<AlertService, 'channel' | 'setChannel
   };
 }
 
+// Apart from the volume of the change alerts, like the other things staff are told of once.
+function tellingOf(context: Context): AlertService['tell'] {
+  const { pool, logger } = context.options;
+  const to = (guildId: string, target: AlertTarget, line: AlertLine) =>
+    send(context, guildId, target, [line], postLimit(context));
+  return async (guildId, line) => {
+    try {
+      const destination = await loadAlertDestination(pool, guildId);
+      if (!destination) return false;
+      const { channelId, ownerId } = destination;
+      const channel = channelId === null ? 'refused' : await to(guildId, { channelId }, line);
+      if (channel === 'sent') return true;
+      const owner = await to(guildId, { ownerId }, line);
+      // Refused by both is done: no retry would get through.
+      return owner === 'sent' || (owner === 'refused' && channel === 'refused');
+    } catch (error) {
+      logger.warn('alerts.failed', { guildId, ...errorSummary(error) });
+      return false;
+    }
+  };
+}
+
 export function createAlertService(options: AlertOptions): AlertService {
   const declared = declaredNames(options.manifests);
   const context: Context = { options, declared, windows: new Map(), lost: new Map(), moves: new Map() };
@@ -400,6 +424,7 @@ export function createAlertService(options: AlertOptions): AlertService {
       context.lost.set(guildId, waiting.slice(-MAX_LOST));
     },
     deliver: deliveryOf(context),
+    tell: tellingOf(context),
     staffNotices: createStaffNotices({
       ...options,
       send: (guildId, to, lines) => send(context, guildId, to, lines, postLimit(context)),

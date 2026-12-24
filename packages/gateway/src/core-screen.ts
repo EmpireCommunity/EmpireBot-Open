@@ -10,10 +10,14 @@ export type Screen =
 export const staffOf = ({ actor, interaction, channelId }: HandlerContext): Staff => ({ actor, interaction, channelId });
 
 /** Redraws the screen with what is stored now, then says why the choice was not applied, if it was not. */
-export async function redraw(context: ComponentContext, screen: Screen, refusal?: string | null): Promise<void> {
+export async function redraw(
+  context: ComponentContext,
+  screen: Screen,
+  refusal?: string | MessageSpec | null,
+): Promise<void> {
   if (!screen.ok) return context.reply({ key: screen.reasonKey });
   await context.update(screen.screen);
-  if (refusal) await context.reply({ key: refusal });
+  if (refusal) await context.reply(typeof refusal === 'string' ? { key: refusal } : refusal);
 }
 
 /** A select menu shows 25 at most. */

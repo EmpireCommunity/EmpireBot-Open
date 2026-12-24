@@ -30,6 +30,22 @@ export type InteractionContext = {
   | { readonly targetUserId?: never; readonly targetRoleIds?: never }
 );
 
+/** How a role is given when no staff member gives it each time (docs/contracts/permissions.md, "Role contents"). */
+export type RolePurpose = 'join' | 'verification' | 'panel';
+
+export interface RoleTarget {
+  readonly roleId: string;
+  /** The member who gets or loses it; absent while the role is only being configured. */
+  readonly userId?: string;
+  /** Absent: add. */
+  readonly change?: 'add' | 'remove';
+  /**
+   * Set by the service that asks, never from input. On a member's own request, `verification` picks that row of role
+   * contents. On a staff member's, the role is being configured to be given that way, and both rows apply.
+   */
+  readonly purpose?: RolePurpose;
+}
+
 interface AuthorizationScope {
   readonly guildId: string;
   /** Channel rules apply only when present. */
@@ -37,7 +53,7 @@ interface AuthorizationScope {
   /** Key of the command whose command rules apply. */
   readonly command?: string;
   /** With `roleId` it is a role change, otherwise an action on the member. */
-  readonly target?: { readonly userId: string } | { readonly roleId: string; readonly userId?: string };
+  readonly target?: { readonly userId: string } | RoleTarget;
 }
 
 type MemberRequest = { readonly actor: MemberActor; readonly interaction?: InteractionContext } & (

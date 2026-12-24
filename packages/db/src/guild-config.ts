@@ -93,12 +93,54 @@ async function writeSetting(client: Client, audit: StaffAudit, setting: NewSetti
   return rows[0]?.revision ?? null;
 }
 
-/** The new revision, or null when the writer's was stale: then nothing changes. */
-export async function saveSetting(pool: Pool, audit: StaffAudit, setting: NewSetting): Promise<number | null> {
+/** What the roles being added to a setting are to the server, read in the transaction that saves them. */
+export async function loadRoleStanding(
+  client: Client,
+  guildId: string,
+  roleIds: readonly string[],
+  moduleIds: readonly string[],
+): Promise<{
+  /** Those of them that are granted a capability. */
+  readonly granted: readonly string[];
+  /** Members who hold any of them. */
+  readonly holders: number;
+  readonly hiddenChannels: number;
+  /** Of `moduleIds`. */
+  readonly settings: readonly (StoredSetting & { readonly moduleId: string })[];
+}> {
+  const { rows } = await client.query<Awaited<ReturnType<typeof loadRoleStanding>>>(
+    `SELECT
+       ARRAY(SELECT DISTINCT role_id::text FROM empirebot.permission_grant
+              WHERE guild_id = $1 AND role_id = ANY($2::bigint[]) AND effect = 'allow') AS granted,
+       (SELECT count(DISTINCT user_id)::int FROM empirebot.member_role
+         WHERE guild_id = $1 AND role_id = ANY($2::bigint[])) AS holders,
+       (SELECT count(*)::int FROM empirebot.guild_channel WHERE guild_id = $1 AND hidden) AS "hiddenChannels",
+       (SELECT coalesce(jsonb_agg(jsonb_build_object(
+                 'moduleId', module_id, 'schemaVersion', schema_version, 'data', data, 'revision', revision)), '[]')
+          FROM empirebot.guild_setting WHERE guild_id = $1 AND module_id = ANY($3::text[])) AS settings`,
+    [guildId, roleIds, moduleIds],
+  );
+  const [standing] = rows;
+  if (!standing) throw new Error('the query of the roles returned nothing');
+  return standing;
+}
+
+/**
+ * The new revision, or null when nothing changes: the writer's revision was stale, or `before`, run first in the same
+ * transaction, returned null. What it returns is added to the detail of the audit row.
+ */
+export async function saveSetting(
+  pool: Pool,
+  audit: StaffAudit,
+  setting: NewSetting,
+  before: (client: Client) => Promise<Readonly<Record<string, number>> | null> = async () => ({}),
+): Promise<number | null> {
   return transaction(pool, async (client) => {
+    const detail = await before(client);
+    if (detail === null) return null;
     const revision = await writeSetting(client, audit, setting);
     if (revision === null) return null;
-    const entry = { targetKind: 'module', targetId: setting.moduleId, detail: { revision } } as const;
+    const entry = { targetKind: 'module', targetId: setting.moduleId, detail: { revision, ...detail } } as const;
     await insertStaffActions(client, audit, [entry]);
     return revision;
   });

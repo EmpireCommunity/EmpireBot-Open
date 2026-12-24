@@ -32,7 +32,24 @@ SELECT
     WHERE c.guild_id = $1 AND o ->> 'roleId' = $6::text) AS "roleOverwriteAllows",
   (SELECT verified_at FROM empirebot.staff_verification WHERE user_id = $7::bigint) AS "verifiedAt",
   EXISTS (SELECT 1 FROM empirebot.staff_suspension
-           WHERE guild_id = $1 AND user_id = $7::bigint AND lifted_at IS NULL AND suspends) AS suspended`;
+           WHERE guild_id = $1 AND user_id = $7::bigint AND lifted_at IS NULL AND suspends) AS suspended,
+  (SELECT coalesce(jsonb_agg(jsonb_build_object(
+            'roleId', role_id::text, 'capability', capability, 'effect', effect)), '[]')
+     FROM empirebot.permission_grant
+    WHERE guild_id = $1 AND $6::text IS NOT NULL
+      AND (capability = ANY($8::text[]) OR capability IN (
+            SELECT capability FROM empirebot.permission_grant
+             WHERE guild_id = $1 AND role_id = $6::text::bigint AND effect = 'allow'))) AS "roleGrants",
+  (EXISTS (SELECT 1 FROM empirebot.permission_grant
+            WHERE guild_id = $1 AND role_id = $6::text::bigint AND effect = 'deny')
+   OR EXISTS (SELECT 1 FROM empirebot.command_rule
+               WHERE guild_id = $1 AND subject_type = 'role' AND subject_id = $6::text::bigint AND effect = 'deny')
+   OR EXISTS (SELECT 1 FROM empirebot.guild_channel c, jsonb_array_elements(c.overwrites) o
+               WHERE c.guild_id = $1 AND o ->> 'roleId' = $6::text AND o ->> 'deny' <> '0')) AS "roleRestricts",
+  (SELECT coalesce(jsonb_agg(jsonb_build_object(
+            'moduleId', module_id, 'schemaVersion', schema_version, 'data', data, 'revision', revision)), '[]')
+     FROM empirebot.guild_setting
+    WHERE guild_id = $1 AND $6::text IS NOT NULL AND module_id = ANY($9::text[])) AS "powerSettings"`;
 
 type Row = Omit<AuthorizationFacts, 'mirror'> & { readonly mirror: AuthorizationFacts['mirror'] | null };
 
@@ -42,7 +59,8 @@ export async function loadAuthorizationFacts(
   query: AuthorizationQuery,
 ): Promise<AuthorizationFacts> {
   const { guildId, userIds, capability, command, channelId, roleId, actorId } = query;
-  const values = [guildId, userIds, capability, command, channelId, roleId, actorId];
+  const { powerCapabilities, powerModules } = query;
+  const values = [guildId, userIds, capability, command, channelId, roleId, actorId, powerCapabilities, powerModules];
   const { rows } = await pool.query<Row>(FACTS, values);
   const [facts] = rows;
   if (!facts) throw new Error('the query of the permission check returned nothing');

@@ -25,6 +25,10 @@
       "types": "./dist/moderation/bot.d.ts",
       "default": "./dist/moderation/bot.js"
     },
+    "./roles": {
+      "types": "./dist/roles/index.d.ts",
+      "default": "./dist/roles/index.js"
+    },
     "./sample": {
       "types": "./dist/sample/index.d.ts",
       "default": "./dist/sample/index.js"
@@ -45,6 +49,7 @@
   "dependencies": {
     "@empirecommunity/bot-contracts": "workspace:*",
     "@empirecommunity/bot-db": "workspace:*",
-    "@empirecommunity/bot-domain": "workspace:*"
+    "@empirecommunity/bot-domain": "workspace:*",
+    "zod": "^4.6.7"
   }
 }

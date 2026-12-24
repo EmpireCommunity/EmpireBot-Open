@@ -61,6 +61,15 @@ export interface PermissionSnapshot {
   /** The actor's roles as the mirror has them. */
   readonly actorRoleIds: readonly string[];
   readonly stored: PermissionSet;
+  /** The stored settings of the modules whose roles members get by themselves. */
+  readonly settings: readonly (StoredSetting & { readonly moduleId: string })[];
+  /** How many members hold each role that was asked about; a role nobody holds is left out. */
+  readonly holders: readonly RoleHolders[];
+}
+
+export interface RoleHolders {
+  readonly roleId: string;
+  readonly count: number;
 }
 
 export interface PermissionChanges {

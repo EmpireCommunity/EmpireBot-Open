@@ -1,6 +1,6 @@
 import { setTimeout as sleep } from 'node:timers/promises';
 
-import type { MirrorStore, ModerationPort } from '@empirecommunity/bot-contracts';
+import type { MirrorStore, ModerationPort, RolePort } from '@empirecommunity/bot-contracts';
 import {
   type AlertSender,
   type AlertService,
@@ -22,6 +22,7 @@ import { pause } from './pause.js';
 import type { GatewayPorts } from './ports.js';
 import { createRegistry, type InstalledModule } from './registry.js';
 import { NO_MENTIONS } from './responder.js';
+import { createRolePort } from './role-port.js';
 import { type DeliveredChannel, deliveredChannelOf } from './roles.js';
 import { createRouter } from './router.js';
 
@@ -54,6 +55,8 @@ export interface BotApp {
   botUserId(): string | undefined;
   /** What the moderation service asks of Discord; it fails while the bot is not connected. */
   readonly moderation: ModerationPort;
+  /** The role changes and channel reads; they fail while the bot is not connected. */
+  readonly roles: RolePort;
   /** Posts one alert. Rejects for a server the bot is not in, or does not serve. */
   readonly sendAlert: AlertSender['send'];
   /**
@@ -176,15 +179,21 @@ export function createBotApp(options: BotAppOptions): BotApp {
     await postAlert(client.rest, to, alertMessages(translator, locale, about), directChannels, signal);
   };
 
+  // Throws while the bot is not connected, or does not serve that server.
+  const serving = (guildId: string) => {
+    const guild = client?.guilds.cache.get(guildId);
+    if (!client || !guild || !isAllowedGuild(guildId)) throw new Error('the bot is not in that server');
+    return { rest: client.rest, guild };
+  };
   const moderation = createModerationPort({
     translator,
     resolveLocale: (query) => options.ports.resolveLocale(query),
     connection(guildId) {
-      const guild = client?.guilds.cache.get(guildId);
-      if (!client || !guild || !isAllowedGuild(guildId)) throw new Error('the bot is not in that server');
-      return { rest: client.rest, guild: guildViewOf(guild) };
+      const { rest, guild } = serving(guildId);
+      return { rest, guild: guildViewOf(guild) };
     },
   });
+  const roles = createRolePort((guildId) => serving(guildId).rest);
 
   const enforceAllowList = async (guildIds: Iterable<string>) => {
     for (const guildId of guildIds) {
@@ -260,6 +269,7 @@ export function createBotApp(options: BotAppOptions): BotApp {
   return {
     fatal,
     moderation,
+    roles,
     sendAlert,
     async start() {
       logger.info('guild.allow_list', { mode: allowed.size === 0 ? 'open' : 'list', allowed: allowed.size });

@@ -13,4 +13,10 @@ export type Refusal =
   | 'role_above_you'
   | 'role_above_bot'
   | 'role_not_assignable'
-  | 'role_permissions';
+  | 'role_permissions'
+  /** A capability of the bot, granted or through a module's setting, that may not come with it. */
+  | 'role_grants'
+  /** A member may not take off a role that keeps them from something. */
+  | 'role_restricts'
+  /** The role opens a channel that the staff member does not have that much of. */
+  | 'role_channel_access';

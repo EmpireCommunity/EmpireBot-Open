@@ -1,0 +1,5 @@
+{
+  "alerts": {
+    "unsafe": "O cargo <@&{{role}}> está configurado para ser dado automaticamente, mas deixou de ser seguro, então o bot parou de dá-lo. Confira as permissões dele, os canais que ele libera e as capacidades que tem."
+  }
+}

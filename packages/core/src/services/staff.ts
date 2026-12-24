@@ -3,6 +3,7 @@ import type {
   InteractionContext,
   MemberActor,
   PanelActor,
+  RoleHolders,
   StaffAudit,
 } from '@empirecommunity/bot-contracts';
 
@@ -18,10 +19,16 @@ export type Staff = { readonly channelId?: string | null } & (
   | { readonly actor: PanelActor; readonly interaction?: never }
 );
 
-/** `reasonKey` is an i18n key under "errors". */
-export type Outcome<Result extends object = object> =
-  | ({ readonly ok: true } & Result)
-  | { readonly ok: false; readonly reasonKey: string };
+/** Why nothing was written. `reasonKey` is an i18n key under "errors", and `params` what it names. */
+export interface Failure {
+  readonly ok: false;
+  readonly reasonKey: string;
+  readonly params?: Readonly<Record<string, string | number>>;
+  /** With `errors.confirm_role_held`: send again with `confirmed` to write it. */
+  readonly held?: readonly RoleHolders[];
+}
+
+export type Outcome<Result extends object = object> = ({ readonly ok: true } & Result) | Failure;
 
 export const refuse = (code: string) => ({ ok: false, reasonKey: `errors.${code}` }) as const;
 

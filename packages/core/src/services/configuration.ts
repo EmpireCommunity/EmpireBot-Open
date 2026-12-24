@@ -1,8 +1,24 @@
-import type { Authorize, Locale, ModuleManifest, SettingsDeclaration } from '@empirecommunity/bot-contracts';
-import { loadModuleSwitch, loadSetting, type Pool, saveModuleSwitch, saveSetting } from '@empirecommunity/bot-db';
+import type {
+  Authorize,
+  Locale,
+  ModuleManifest,
+  RolePurpose,
+  SettingsDeclaration,
+} from '@empirecommunity/bot-contracts';
+import {
+  type Client,
+  loadModuleSwitch,
+  loadRoleStanding,
+  loadSetting,
+  lockRevision,
+  type Pool,
+  saveModuleSwitch,
+  saveSetting,
+} from '@empirecommunity/bot-db';
 
-import { errorSummary, type Logger } from '../logger.js';
-import { auditOf, isRevision, type Outcome, refuse, requestFor, type Staff } from './staff.js';
+import type { Logger } from '../logger.js';
+import { parseSettings, rolesIn, selfGivenRoles } from './settings.js';
+import { auditOf, type Failure, isRevision, type Outcome, refuse, requestFor, type Staff } from './staff.js';
 
 /** Module switches, module settings and the server language (docs/contracts/module.md, "Settings and switches"). */
 
@@ -42,8 +58,12 @@ export interface ConfigurationService {
   isModuleEnabled(query: { readonly guildId: string; readonly moduleId: string }): Promise<boolean>;
   setModuleEnabled(request: Switching & { readonly enabled: boolean }): Promise<Outcome>;
   readSettings(query: { readonly guildId: string; readonly moduleId: string }): Promise<Settings>;
+  /**
+   * A role added to a setting that gives power, or that members get by themselves, is checked first. `confirmed`
+   * accepts what cannot be checked: members who hold the role already, and channels hidden from the bot.
+   */
   writeSettings(
-    request: Switching & { readonly revision: number; readonly value: unknown },
+    request: Switching & { readonly revision: number; readonly value: unknown; readonly confirmed?: boolean },
   ): Promise<Outcome<{ revision: number }>>;
   setServerLocale(request: Omit<Switching, 'moduleId'> & { readonly locale: Locale }): Promise<Outcome>;
 }
@@ -72,6 +92,68 @@ export function createConfigurationService(deps: {
     const decision = await authorize(requestFor(guildId, staff, capability));
     return decision.allowed ? null : ({ ok: false, reasonKey: decision.reasonKey } as const);
   };
+
+  const powering = deps.manifests.flatMap(({ id, settings }) =>
+    settings?.powerRoles?.length ? [{ id, settings }] : [],
+  );
+  const offering = deps.manifests.filter(({ settings }) => Object.keys(settings?.selfRoles ?? {}).length > 0);
+  const listing = [...new Set([...powering, ...offering].map(({ id }) => id))];
+
+  interface Added {
+    /** Roles that members will get by themselves, and how. */
+    readonly offered: readonly { readonly roleId: string; readonly purpose: RolePurpose }[];
+    /** Roles that get power or exemption. */
+    readonly powered: readonly string[];
+  }
+
+  // Only what is new: an entry left unchanged is not checked against who saves the rest.
+  async function addedRoles(
+    guildId: string,
+    moduleId: string,
+    declaration: SettingsDeclaration,
+    value: Readonly<Record<string, unknown>>,
+  ): Promise<Added> {
+    const { powerRoles = [], selfRoles = {} } = declaration;
+    if (powerRoles.length === 0 && Object.keys(selfRoles).length === 0) return { offered: [], powered: [] };
+    const stored = parseSettings(declaration, await loadSetting(pool, guildId, moduleId));
+    const before = stored.ok ? stored.value : {};
+    const added = (key: string) => {
+      const had = rolesIn(before, key);
+      return rolesIn(value, key).filter((roleId) => !had.includes(roleId));
+    };
+    return {
+      offered: Object.entries(selfRoles).flatMap(([key, purpose]) => added(key).map((roleId) => ({ roleId, purpose }))),
+      powered: [...new Set(powerRoles.flatMap(added))],
+    };
+  }
+
+  // Under the permission revision lock, so that a grant and a setting cannot cross.
+  async function checkRoles(
+    client: Client,
+    guildId: string,
+    { offered, powered }: Added,
+    confirmed: boolean,
+  ): Promise<Failure | { readonly ok: true; readonly detail: Record<string, number> }> {
+    await lockRevision(client, guildId);
+    const offeredIds = offered.map(({ roleId }) => roleId);
+    const standing = await loadRoleStanding(client, guildId, [...offeredIds, ...powered], listing);
+    // authorize read grants and power settings before the lock: they are read again under it.
+    if (standing.granted.some((roleId) => offeredIds.includes(roleId))) return refuse('role_grants');
+    for (const { id, settings } of offeredIds.length > 0 ? powering : []) {
+      const parsed = parseSettings(settings, standing.settings.find(({ moduleId }) => moduleId === id) ?? null);
+      if (!parsed.ok) return refuse('permissions_unavailable');
+      const listed = (settings.powerRoles ?? []).flatMap((key) => rolesIn(parsed.value, key));
+      if (listed.some((roleId) => offeredIds.includes(roleId))) return refuse('role_grants');
+    }
+    const selfGiven = selfGivenRoles(offering, standing.settings);
+    const taken = powered.find((roleId) => selfGiven.has(roleId));
+    if (taken !== undefined) return { ...refuse('role_self_given'), params: { setting: selfGiven.get(taken) ?? '' } };
+    const hidden = offeredIds.length > 0 ? standing.hiddenChannels : 0;
+    if (!confirmed && (standing.holders > 0 || hidden > 0)) {
+      return { ...refuse('confirm_role_settings'), params: { holders: standing.holders, hidden } };
+    }
+    return { ok: true, detail: hidden > 0 ? { hiddenChannels: hidden } : {} };
+  }
 
   const service: ConfigurationService = {
     async listModules({ guildId, staff }) {
@@ -104,33 +186,37 @@ export function createConfigurationService(deps: {
     },
 
     async readSettings({ guildId, moduleId }) {
-      const { schema, defaults, version, upgrade } = declarationOf(moduleId);
       const stored = await loadSetting(pool, guildId, moduleId);
-      if (!stored) return { revision: 0, value: schema.parse(defaults) };
-      const { data, schemaVersion, revision } = stored;
-      let failure: ReturnType<typeof errorSummary> | undefined;
-      // Data of a later version is not known to this one.
-      if (schemaVersion <= version) {
-        try {
-          const parsed = schema.safeParse(schemaVersion < version ? upgrade(data, schemaVersion) : data);
-          if (parsed.success) return { revision, value: parsed.data };
-        } catch (error) {
-          // An upgrade that throws is stored data that does not validate.
-          failure = errorSummary(error);
-        }
-      }
-      logger.error('settings.invalid', { guildId, module: moduleId, ...failure });
+      const parsed = parseSettings(declarationOf(moduleId), stored);
+      if (parsed.ok) return { revision: stored?.revision ?? 0, value: parsed.value };
+      logger.error('settings.invalid', { guildId, module: moduleId, ...parsed.failure });
       throw new InvalidSettingsError(moduleId);
     },
 
-    async writeSettings({ guildId, moduleId, revision, value, staff }) {
-      const { schema, version, capability } = declarationOf(moduleId);
+    async writeSettings({ guildId, moduleId, revision, value, staff, confirmed = false }) {
+      const declaration = declarationOf(moduleId);
+      const { schema, version, capability } = declaration;
       const denied = await allowed(guildId, staff, capability);
       if (denied) return denied;
       const parsed = schema.safeParse(value);
       if (!parsed.success || !isRevision(revision)) return refuse('invalid_input');
+      const roles = await addedRoles(guildId, moduleId, declaration, parsed.data);
+      // Nobody offers a role they could not give: the staff member's row and that of the way it will be given.
+      for (const { roleId, purpose } of roles.offered) {
+        const request = requestFor(guildId, staff, capability);
+        const decision = await authorize({ ...request, target: { roleId, purpose } });
+        if (!decision.allowed) return { ok: false, reasonKey: decision.reasonKey };
+      }
       const setting = { moduleId, schemaVersion: version, data: parsed.data, expected: revision };
-      const saved = await saveSetting(pool, auditOf(guildId, staff, capability), setting);
+      let refused: Failure | undefined;
+      const saved = await saveSetting(pool, auditOf(guildId, staff, capability), setting, async (client) => {
+        if (roles.offered.length === 0 && roles.powered.length === 0) return {};
+        const checked = await checkRoles(client, guildId, roles, confirmed);
+        if (checked.ok) return checked.detail;
+        refused = checked;
+        return null;
+      });
+      if (refused) return refused;
       return saved === null ? refuse('stale_revision') : { ok: true, revision: saved };
     },
 

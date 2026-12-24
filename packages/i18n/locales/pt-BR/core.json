@@ -164,6 +164,9 @@
       "cooldown_channel": "Canais com este tempo de espera",
       "seconds": "Escolha um tempo de espera"
     },
+    "heldLine": "<@&{{role}}>: {{count}}",
+    "confirm": "Confirmar",
+    "confirmed": "Salvo.",
     "cleared": {
       "role": "Retirado deste menu: cargo de ID {{ids}}.",
       "channel": "Retirado deste menu: canal de ID {{ids}}."
