@@ -1,12 +1,18 @@
 {
   "alerts": {
     "unsafe": "O cargo <@&{{role}}> está configurado para ser dado automaticamente, mas deixou de ser seguro, então o bot parou de dá-lo. Confira as permissões dele, os canais que ele libera e as capacidades que tem.",
+    "missing": "Um cargo configurado para ser dado sozinho não existe mais, então ninguém o recebe. Escolha de novo nas configurações do comando de cargos.",
     "raid": "Muita gente entrou de uma vez: nenhum cargo de entrada será dado por 10 minutos. Quem entrou nesse período pode se verificar, ou a equipe pode dar o cargo.",
-    "dropped_one": "{{count}} membro ficou sem cargo de entrada: entrou gente demais de uma vez.",
-    "dropped_other": "{{count}} membros ficaram sem cargo de entrada: entrou gente demais de uma vez.",
-    "staffBelow": "O cargo de equipe <@&{{role}}> está abaixo do cargo do bot, então quem tivesse o token do bot poderia dá-lo. Suba-o acima do cargo do bot.",
-    "dropped_many": "{{count}} membros ficaram sem cargo de entrada: entrou gente demais de uma vez.",
-    "noManageRoles": "O bot não tem Gerenciar cargos, então não deu o cargo. Conceda a permissão ao cargo do bot."
+    "dropped_one": "{{count}} membro ficou sem o cargo de entrada: entraram muitos de uma vez, ou não deu para conferir as permissões por 10 minutos.",
+    "dropped_other": "{{count}} membros ficaram sem o cargo de entrada: entraram muitos de uma vez, ou não deu para conferir as permissões por 10 minutos.",
+    "staffBelow": "Estes cargos de equipe estão abaixo do cargo do bot, então quem tivesse o token do bot poderia dá-los. Suba-os acima do cargo do bot.",
+    "staffBelowRole": "• <@&{{role}}>",
+    "staffBelowMore_one": "e mais {{count}}",
+    "staffBelowMore_many": "e mais {{count}}",
+    "staffBelowMore_other": "e mais {{count}}",
+    "dropped_many": "{{count}} membros ficaram sem o cargo de entrada: entraram muitos de uma vez, ou não deu para conferir as permissões por 10 minutos.",
+    "noManageRoles": "O bot não tem Gerenciar cargos, então não deu o cargo. Conceda a permissão ao cargo do bot.",
+    "refused": "O Discord recusou dar um cargo, então o bot não dá nenhum aqui por 10 minutos. Confira as permissões e o cargo do bot, e se este servidor exige autenticação de dois fatores do dono do bot."
   },
   "commands": {
     "name": "cargos",

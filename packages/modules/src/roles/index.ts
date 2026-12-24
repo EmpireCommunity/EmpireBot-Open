@@ -64,7 +64,8 @@ export const rolesManifest = {
     },
     upgrade: (data: unknown) => data,
     capability: 'roles.configure',
-    announce: ['joinRoleIds', 'verificationRoleId'],
+    // Every key staff choose: the other two are written by the bot.
+    announce: ['joinRoleIds', 'verificationRoleId', 'verificationChannelId', 'minAccountAgeDays', 'raidPause'],
     selfRoles: { joinRoleIds: 'join', verificationRoleId: 'verification' },
   },
   // Settings hold role ids, never member ids.

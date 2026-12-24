@@ -136,6 +136,8 @@ function saveAll(context: Context, server: Server): void {
 
 function markLeft(context: Context, server: Server): void {
   server.dirty = false;
+  // What waited for the member list goes with the server.
+  if (server.held) server.held = [];
   enqueue(context, server, (store) => store.markLeft(server.guildId));
 }
 

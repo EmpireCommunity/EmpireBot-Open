@@ -69,8 +69,8 @@ export interface AlertService {
   deliver(): Promise<void>;
   /** What moderation tells staff about temporary bans. */
   readonly staffNotices: ModerationStaffPort;
-  /** One line to the alert channel, or to the owner. False when it may still arrive if told again. */
-  tell(guildId: string, line: AlertLine): Promise<boolean>;
+  /** One notice to the alert channel, or to the owner. False when it may still arrive if told again. */
+  tell(guildId: string, line: AlertLine | readonly AlertLine[]): Promise<boolean>;
 }
 
 export interface AlertOptions {
@@ -398,7 +398,7 @@ function tellingOf(context: Context): AlertService['tell'] {
     try {
       const destination = await loadAlertDestination(pool, guildId);
       if (!destination) return false;
-      const to = (target: AlertTarget) => send(context, guildId, target, [line], postLimit(context));
+      const to = (target: AlertTarget) => send(context, guildId, target, [line].flat(), postLimit(context));
       // Refused by both is done: no retry would get through.
       return (await channelElseOwner(to, destination)).posted !== 'failed';
     } catch (error) {

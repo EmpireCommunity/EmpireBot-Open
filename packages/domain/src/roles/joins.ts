@@ -16,6 +16,10 @@ const RAID_WINDOW_MS = 60_000;
 export const RAID_PAUSE_MS = 10 * 60_000;
 /** A join found later than this gets no role. */
 const LATE_JOIN_MS = 24 * 60 * 60_000;
+/** While the server cannot be judged, its queue waits this long before trying again. */
+export const UNAVAILABLE_RETRY_MS = 30_000;
+/** A member who cannot be judged for this long is dropped, and counted with those a full queue drops. */
+export const UNJUDGED_MAX_MS = 10 * 60_000;
 /** Staff hear how many were dropped at most this often. */
 const TELL_DROPPED_MS = 10 * 60_000;
 
@@ -35,15 +39,22 @@ export interface JoinQueue {
   stop(): Promise<void>;
 }
 
+interface Waiting {
+  readonly userId: string;
+  /** Since when they could not be judged. */
+  since?: number;
+}
+
 interface Server {
-  readonly waiting: string[];
+  readonly waiting: Waiting[];
   working: Promise<void> | null;
-  /** When the latest joins were, for the raid pause. */
-  joins: number[];
+  /** When each of the latest to join did, for the raid pause: a member counts once. */
+  readonly joins: Map<string, number>;
   pausedUntil: number;
   dropped: number;
   tellAfter: number;
   timer: NodeJS.Timeout | undefined;
+  retry: NodeJS.Timeout | undefined;
 }
 
 interface Settings {
@@ -61,9 +72,18 @@ export function createJoinQueue(options: JoinQueueOptions): JoinQueue {
   const serverOf = (guildId: string) => {
     const known = servers.get(guildId);
     if (known) return known;
-    const made = { waiting: [], working: null, joins: [], pausedUntil: 0, dropped: 0, tellAfter: 0, timer: undefined };
+    const made: Server = {
+      waiting: [],
+      working: null,
+      joins: new Map(),
+      pausedUntil: 0,
+      dropped: 0,
+      tellAfter: 0,
+      timer: undefined,
+      retry: undefined,
+    };
     servers.set(guildId, made);
-    return made as Server;
+    return made;
   };
 
   const settingsOf = async (guildId: string): Promise<Settings | null> => {
@@ -88,23 +108,53 @@ export function createJoinQueue(options: JoinQueueOptions): JoinQueue {
     await alerts.tell(guildId, { key: 'roles.alerts.dropped', params: { count } });
   }
 
+  // False while nothing can be judged, such as before the mirror is up to date again.
+  async function give(guildId: string, userId: string): Promise<boolean> {
+    const settings = await settingsOf(guildId);
+    for (const roleId of settings?.joinRoleIds ?? []) {
+      const outcome = await roles.join({ guildId, userId }, roleId);
+      if (!outcome.ok && outcome.reasonKey === 'errors.permissions_unavailable') return false;
+    }
+    return true;
+  }
+
+  // Nobody behind the first can be judged either. Who has waited too long goes; for the rest, it tries again later.
+  async function wait(guildId: string, server: Server): Promise<void> {
+    const at = now();
+    for (const member of server.waiting) member.since ??= at;
+    const kept = server.waiting.filter(({ since = at }) => at - since < UNJUDGED_MAX_MS);
+    const gone = server.waiting.length - kept.length;
+    server.waiting.splice(0, server.waiting.length, ...kept);
+    total -= gone;
+    server.dropped += gone;
+    server.retry = setTimeout(() => {
+      server.retry = undefined;
+      start(guildId, server);
+    }, UNAVAILABLE_RETRY_MS).unref();
+    if (gone > 0) await tellDropped(guildId, server);
+  }
+
   async function work(guildId: string, server: Server): Promise<void> {
-    for (let userId = server.waiting.shift(); userId !== undefined; userId = server.waiting.shift()) {
+    for (let member = server.waiting.shift(); member !== undefined; member = server.waiting.shift()) {
       total -= 1;
       // A join that waited into a pause would get its role during it.
       if (now() < server.pausedUntil) continue;
       try {
-        const settings = await settingsOf(guildId);
-        for (const roleId of settings?.joinRoleIds ?? []) await roles.join({ guildId, userId }, roleId);
+        if (await give(guildId, member.userId)) continue;
       } catch (error) {
         logger.error('roles.join_failed', { guildId, ...errorSummary(error) });
+        continue;
       }
+      if (stopped) return;
+      server.waiting.unshift(member);
+      total += 1;
+      return wait(guildId, server);
     }
   }
 
   // The reference is cleared after it is set, also when the whole queue is skipped without waiting on anything.
   function start(guildId: string, server: Server): void {
-    if (server.working || stopped || server.waiting.length === 0) return;
+    if (server.working || server.retry || stopped || server.waiting.length === 0) return;
     server.working = work(guildId, server).finally(() => {
       server.working = null;
       start(guildId, server);
@@ -112,10 +162,11 @@ export function createJoinQueue(options: JoinQueueOptions): JoinQueue {
   }
 
   // Counts one join; the one that completes the window starts the pause, for those after it.
-  async function count(guildId: string, server: Server, joinedAt: number): Promise<void> {
-    server.joins = [...server.joins.filter((at) => at > joinedAt - RAID_WINDOW_MS), joinedAt];
-    if (server.joins.length < RAID_JOINS) return;
-    server.joins = [];
+  async function count(guildId: string, server: Server, userId: string, joinedAt: number): Promise<void> {
+    for (const [other, at] of server.joins) if (at <= joinedAt - RAID_WINDOW_MS) server.joins.delete(other);
+    server.joins.set(userId, joinedAt);
+    if (server.joins.size < RAID_JOINS) return;
+    server.joins.clear();
     server.pausedUntil = now() + RAID_PAUSE_MS;
     logger.warn('roles.raid_pause', { guildId });
     await alerts.tell(guildId, { key: 'roles.alerts.raid' });
@@ -126,7 +177,7 @@ export function createJoinQueue(options: JoinQueueOptions): JoinQueue {
       server.dropped += 1;
       return;
     }
-    server.waiting.push(userId);
+    server.waiting.push({ userId });
     total += 1;
   }
 
@@ -143,7 +194,7 @@ export function createJoinQueue(options: JoinQueueOptions): JoinQueue {
       const server = serverOf(guildId);
       for (const { userId, kind, pending, at } of due) {
         const paused = now() < server.pausedUntil;
-        if (settings.raidPause && !paused && kind === 'joined') await count(guildId, server, at);
+        if (settings.raidPause && !paused && kind === 'joined') await count(guildId, server, userId, at);
         // Unknown counts as still on the rules screening: its end brings the member here again.
         if (!paused && pending === false) add(guildId, server, userId);
       }
@@ -158,6 +209,7 @@ export function createJoinQueue(options: JoinQueueOptions): JoinQueue {
       stopped = true;
       for (const server of servers.values()) {
         clearTimeout(server.timer);
+        clearTimeout(server.retry);
         total -= server.waiting.splice(0).length;
       }
       await this.idle();

@@ -1,11 +1,16 @@
 {
   "alerts": {
     "unsafe": "The role <@&{{role}}> is set to be given by itself but is no longer safe to give, so the bot stopped giving it. Check its permissions, the channels it opens and its capabilities.",
+    "missing": "A role set to be given by itself no longer exists, so nobody gets it. Choose again in /roles settings.",
     "raid": "Many members joined at once: no join role is given for 10 minutes. Those who joined in that time can verify, or staff can give the role.",
-    "dropped_one": "{{count}} member got no join role: too many joined at once.",
-    "dropped_other": "{{count}} members got no join role: too many joined at once.",
-    "staffBelow": "The staff role <@&{{role}}> is below the bot's role, so whoever had the bot's token could give it. Move it above the bot's role.",
-    "noManageRoles": "The bot lacks Manage Roles, so it gave no role. Grant it to the bot's role."
+    "dropped_one": "{{count}} member got no join role: too many joined at once, or permissions could not be checked for 10 minutes.",
+    "dropped_other": "{{count}} members got no join role: too many joined at once, or permissions could not be checked for 10 minutes.",
+    "staffBelow": "These staff roles are below the bot's role, so whoever had the bot's token could give them. Move them above the bot's role.",
+    "staffBelowRole": "• <@&{{role}}>",
+    "staffBelowMore_one": "and {{count}} more",
+    "staffBelowMore_other": "and {{count}} more",
+    "noManageRoles": "The bot lacks Manage Roles, so it gave no role. Grant it to the bot's role.",
+    "refused": "Discord refused to give a role, so the bot gives none here for 10 minutes. Check the bot's permissions and role, and whether this server asks two-factor authentication of the bot owner."
   },
   "commands": {
     "name": "roles",

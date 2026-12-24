@@ -135,7 +135,10 @@ const UPSERT_MEMBERS = `INSERT INTO empirebot.member (guild_id, user_id, joined_
   SELECT $1, "userId", "joinedAt", pending FROM ${MEMBER_ROWS}
   ON CONFLICT (guild_id, user_id) DO UPDATE
     SET joined_at = coalesce(excluded.joined_at, member.joined_at), left_at = NULL,
-        pending = coalesce(excluded.pending, member.pending)`;
+        pending = coalesce(excluded.pending,
+          -- What was known of an earlier membership says nothing of this one.
+          CASE WHEN member.left_at IS NULL AND excluded.joined_at IS NOT DISTINCT FROM member.joined_at
+               THEN member.pending END)`;
 
 // Whoever is not in the list left; the list replaces every mirrored role.
 async function replaceMembers(client: Client, guildId: string, members: readonly MirrorMember[]) {

@@ -346,7 +346,7 @@ describe('role changes ordered by staff', () => {
     ['a role of their own', { roleId: 'color', userId: ACTOR }, 'target_self'],
     ['@everyone', { roleId: GUILD, userId: PEER }, 'role_not_assignable'],
     ['a role of an integration', { roleId: 'integration', userId: PEER }, 'role_not_assignable'],
-    ['a role the mirror does not know', { roleId: 'unknown', userId: PEER }, 'permissions_unavailable'],
+    ['a role the mirror does not know', { roleId: 'unknown', userId: PEER }, 'role_missing'],
   ])('%s', (_, target, expected) => {
     expect(change(target)).toBe(expected);
   });
