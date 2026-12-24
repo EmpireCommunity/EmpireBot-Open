@@ -1,6 +1,12 @@
-import { setTimeout as sleep } from 'node:timers/promises';
+import { setTimeout as sleep } from "node:timers/promises";
 
-import type { MessageSpec, MirrorStore, ModerationPort, RolePort } from '@empirecommunity/bot-contracts';
+import type {
+  MessageParams,
+  MessageSpec,
+  MirrorStore,
+  ModerationPort,
+  RolePort,
+} from "@empirecommunity/bot-contracts";
 import {
   type AlertSender,
   type AlertService,
@@ -9,8 +15,8 @@ import {
   errorSummary,
   type Logger,
   type Secret,
-} from '@empirecommunity/bot-core';
-import type { Translator } from '@empirecommunity/bot-i18n';
+} from "@empirecommunity/bot-core";
+import type { Translator } from "@empirecommunity/bot-i18n";
 import {
   ChannelType,
   Client,
@@ -23,23 +29,31 @@ import {
   RESTEvents,
   Routes,
   Status,
-} from 'discord.js';
+} from "discord.js";
 
-import { alertMessages, sendAlert as postAlert } from './alert-sender.js';
-import { coreBotPart, type CoreServices } from './core-commands.js';
-import { intentsOf } from './intents.js';
-import { createMemberEvents } from './member-events.js';
-import { type ChannelPlace, createMessagePipeline } from './message-pipeline.js';
-import { createMirror } from './mirror.js';
-import { createModerationPort, guildViewOf } from './moderation-port.js';
-import { pause } from './pause.js';
-import type { GatewayPorts } from './ports.js';
-import { createRegistry, type InstalledModule } from './registry.js';
-import { createRenderer } from './render.js';
-import { NO_MENTIONS } from './responder.js';
-import { createRolePort, until } from './role-port.js';
-import { type DeliveredChannel, deliveredChannelOf } from './roles.js';
-import { createRouter } from './router.js';
+import { alertMessages, sendAlert as postAlert } from "./alert-sender.js";
+import { coreBotPart, type CoreServices } from "./core-commands.js";
+import { intentsOf } from "./intents.js";
+import { createMemberEvents } from "./member-events.js";
+import {
+  type ChannelPlace,
+  createMessagePipeline,
+} from "./message-pipeline.js";
+import { createMirror } from "./mirror.js";
+import { createModerationPort, guildViewOf } from "./moderation-port.js";
+import { pause } from "./pause.js";
+import type { GatewayPorts } from "./ports.js";
+import { createRegistry, type InstalledModule } from "./registry.js";
+import {
+  createRenderer,
+  cutEscaped,
+  escapeParams,
+  MAX_CONTENT,
+} from "./render.js";
+import { NO_MENTIONS } from "./responder.js";
+import { createRolePort, until } from "./role-port.js";
+import { type DeliveredChannel, deliveredChannelOf } from "./roles.js";
+import { createRouter } from "./router.js";
 
 /** The gateway connection of the bot process: login, health, the allow list and what ends the process. */
 
@@ -51,7 +65,7 @@ export interface BotAppOptions {
   /** What the core's commands call. */
   readonly services: CoreServices;
   /** Asked to post what waits while connected, and told what the mirror removed. */
-  readonly alerts: Pick<AlertService, 'deliver' | 'lost'>;
+  readonly alerts: Pick<AlertService, "deliver" | "lost">;
   readonly logger: Logger;
   readonly token: Secret;
   /** Empty means every server. */
@@ -85,8 +99,19 @@ export interface BotApp {
     spec: MessageSpec,
     signal: AbortSignal,
   ): Promise<string>;
+  /**
+   * Posts a text that staff wrote, cut at what Discord takes, in the language of the server. Only the members listed can
+   * be pinged, whatever the text says.
+   */
+  postText(
+    guildId: string,
+    channelId: string,
+    compose: (say: (key: string, params?: MessageParams) => string) => string,
+    pingedUserIds: readonly string[],
+    signal: AbortSignal,
+  ): Promise<void>;
   /** Posts one alert. Rejects for a server the bot is not in, or does not serve. */
-  readonly sendAlert: AlertSender['send'];
+  readonly sendAlert: AlertSender["send"];
   /**
    * Rejects when the process must end: with a ConfigError when only a change by the operator can help, and with an
    * ordinary error when it should be started again, clean. After stop() the caller exits the process.
@@ -105,14 +130,21 @@ export const HEARTBEAT_MS = 15_000;
 /** How often the change notices are read. */
 export const ALERT_POLL_MS = 15_000;
 /** A shard in one of these has a connection: Discord sends the servers before the library calls it ready. */
-const SENDING: ReadonlySet<Status> = new Set([Status.Ready, Status.WaitingForGuilds]);
+const SENDING: ReadonlySet<Status> = new Set([
+  Status.Ready,
+  Status.WaitingForGuilds,
+]);
 
-const BAD_TOKEN = { key: 'DISCORD_BOT_TOKEN', reason: 'Discord refused it' };
+const BAD_TOKEN = { key: "DISCORD_BOT_TOKEN", reason: "Discord refused it" };
 const BAD_INTENTS = {
-  key: 'gateway intents',
-  reason: 'refused: turn on the Server Members Intent, and any other privileged one a module needs, in the portal',
+  key: "gateway intents",
+  reason:
+    "refused: turn on the Server Members Intent, and any other privileged one a module needs, in the portal",
 };
-const BAD_SHARDING = { key: 'gateway shards', reason: 'Discord refused the shard settings' };
+const BAD_SHARDING = {
+  key: "gateway shards",
+  reason: "Discord refused the shard settings",
+};
 
 // The close codes after which discord.js does not reconnect.
 const FATAL_CLOSE = new Map([
@@ -126,16 +158,24 @@ const FATAL_CLOSE = new Map([
 
 export function createBotApp(options: BotAppOptions): BotApp {
   const { logger, translator, allowedGuildIds } = options;
-  const modules = [{ manifest: coreManifest, bot: coreBotPart(options.services) }, ...options.modules];
+  const modules = [
+    { manifest: coreManifest, bot: coreBotPart(options.services) },
+    ...options.modules,
+  ];
   const intents = intentsOf(
     modules.map(({ manifest }) => manifest),
     options.messageContent,
   );
   // A message manager that keeps nothing: the pipeline reads the events as they come, and no second copy of a text stays.
-  const makeCache = Options.cacheWithLimits({ ...Options.DefaultMakeCacheSettings, MessageManager: 0 });
+  const makeCache = Options.cacheWithLimits({
+    ...Options.DefaultMakeCacheSettings,
+    MessageManager: 0,
+  });
   const allowed = new Set(allowedGuildIds);
-  const isAllowedGuild = (guildId: string) => allowed.size === 0 || allowed.has(guildId);
-  const createClient = options.createClient ?? ((clientOptions) => new Client(clientOptions));
+  const isAllowedGuild = (guildId: string) =>
+    allowed.size === 0 || allowed.has(guildId);
+  const createClient =
+    options.createClient ?? ((clientOptions) => new Client(clientOptions));
 
   let client: Client | null = null;
   let stopping = false;
@@ -155,24 +195,29 @@ export function createBotApp(options: BotAppOptions): BotApp {
     failWith(error);
   };
 
-  const refuse = (problem: { key: string; reason: string }) => fail(new ConfigError('bot', [problem]));
+  const refuse = (problem: { key: string; reason: string }) =>
+    fail(new ConfigError("bot", [problem]));
 
   const leaveGuild = async (guildId: string) => {
     if (!client || leaving.has(guildId)) return;
     leaving.add(guildId);
     try {
       await client.rest.delete(Routes.userGuild(guildId));
-      logger.info('guild.left', { guildId });
+      logger.info("guild.left", { guildId });
     } catch (error) {
       // It keeps refusing every interaction of this server.
-      logger.error('guild.leave_failed', { guildId, ...errorSummary(error) });
+      logger.error("guild.leave_failed", { guildId, ...errorSummary(error) });
     } finally {
       leaving.delete(guildId);
     }
   };
 
   const registry = createRegistry(modules, translator);
-  const members = createMemberEvents(modules, (query) => options.ports.isModuleEnabled(query), logger);
+  const members = createMemberEvents(
+    modules,
+    (query) => options.ports.isModuleEnabled(query),
+    logger,
+  );
 
   const router = createRouter({
     registry,
@@ -185,6 +230,7 @@ export function createBotApp(options: BotAppOptions): BotApp {
 
   const mirror = createMirror({
     arrived: members.arrived,
+    left: members.left,
     roleChanged: members.roleChanged,
     store: options.mirror,
     logger,
@@ -194,20 +240,33 @@ export function createBotApp(options: BotAppOptions): BotApp {
     requestMembers(shardId, guildId, nonce) {
       const shard = client?.ws.shards.get(shardId);
       // The library drops the promise of a send: without a connection it would end the process.
-      if (!shard || !SENDING.has(shard.status)) throw new Error('no shard to ask');
+      if (!shard || !SENDING.has(shard.status))
+        throw new Error("no shard to ask");
       // docs.discord.com/developers/events/gateway-events#request-guild-members: an empty query and no limit is all.
-      shard.send({ op: GatewayOpcodes.RequestGuildMembers, d: { guild_id: guildId, query: '', limit: 0, nonce } });
+      shard.send({
+        op: GatewayOpcodes.RequestGuildMembers,
+        d: { guild_id: guildId, query: "", limit: 0, nonce },
+      });
     },
   });
   // The library's cache of channels and threads: a message does not say where its channel sits.
   const channelPlace = (channelId: string): ChannelPlace | null => {
     const channel = client?.channels.cache.get(channelId);
     if (!channel || channel.isDMBased()) return null;
-    if (!channel.isThread()) return { threadParentId: null, categoryId: channel.parentId, privateThread: false };
+    if (!channel.isThread())
+      return {
+        threadParentId: null,
+        categoryId: channel.parentId,
+        privateThread: false,
+      };
     const { parent } = channel;
     if (!parent) return null;
     const privateThread = channel.type === ChannelType.PrivateThread;
-    return { threadParentId: parent.id, categoryId: parent.parentId, privateThread };
+    return {
+      threadParentId: parent.id,
+      categoryId: parent.parentId,
+      privateThread,
+    };
   };
   const messages = createMessagePipeline({
     modules,
@@ -224,23 +283,39 @@ export function createBotApp(options: BotAppOptions): BotApp {
   let delivering: Promise<void> = Promise.resolve();
   const directChannels = new Map<string, string>();
 
-  const sendAlert: AlertSender['send'] = async (guildId, to, lines, signal) => {
+  const sendAlert: AlertSender["send"] = async (guildId, to, lines, signal) => {
     const guild = client?.guilds.cache.get(guildId);
-    if (!client || !guild || !isAllowedGuild(guildId)) throw new Error('the bot is not in that server');
+    if (!client || !guild || !isAllowedGuild(guildId))
+      throw new Error("the bot is not in that server");
     // A channel reads the language of the server; the owner, by direct message, their own.
-    const userId = 'ownerId' in to ? to.ownerId : '0';
-    const query = { guildId, userId, userLocale: '', guildLocale: guild.preferredLocale };
+    const userId = "ownerId" in to ? to.ownerId : "0";
+    const query = {
+      guildId,
+      userId,
+      userLocale: "",
+      guildLocale: guild.preferredLocale,
+    };
     const locales = await options.ports.resolveLocale(query);
-    const locale = 'ownerId' in to ? locales.member : locales.guild;
+    const locale = "ownerId" in to ? locales.member : locales.guild;
     // An owner of several servers has to know which one a direct message is about.
-    const about = 'ownerId' in to ? [{ key: 'core.alerts.server', params: { server: guildId } }, ...lines] : lines;
-    await postAlert(client.rest, to, alertMessages(translator, locale, about), directChannels, signal);
+    const about =
+      "ownerId" in to
+        ? [{ key: "core.alerts.server", params: { server: guildId } }, ...lines]
+        : lines;
+    await postAlert(
+      client.rest,
+      to,
+      alertMessages(translator, locale, about),
+      directChannels,
+      signal,
+    );
   };
 
   // Throws while the bot is not connected, or does not serve that server.
   const serving = (guildId: string) => {
     const guild = client?.guilds.cache.get(guildId);
-    if (!client || !guild || !isAllowedGuild(guildId)) throw new Error('the bot is not in that server');
+    if (!client || !guild || !isAllowedGuild(guildId))
+      throw new Error("the bot is not in that server");
     return { rest: client.rest, guild };
   };
   const moderation = createModerationPort({
@@ -253,19 +328,69 @@ export function createBotApp(options: BotAppOptions): BotApp {
   });
   const roles = createRolePort((guildId) => serving(guildId).rest);
 
-  const postMessage: BotApp['postMessage'] = async (guildId, channelId, moduleId, spec, signal) => {
+  const postMessage: BotApp["postMessage"] = async (
+    guildId,
+    channelId,
+    moduleId,
+    spec,
+    signal,
+  ) => {
     const { rest, guild } = serving(guildId);
-    const query = { guildId, userId: '0', userLocale: '', guildLocale: guild.preferredLocale };
+    const query = {
+      guildId,
+      userId: "0",
+      userLocale: "",
+      guildLocale: guild.preferredLocale,
+    };
     const { guild: locale } = await options.ports.resolveLocale(query);
-    const renderer = createRenderer(translator, moduleId, (action) => registry.component(moduleId, action)?.declaration);
+    const renderer = createRenderer(
+      translator,
+      moduleId,
+      (action) => registry.component(moduleId, action)?.declaration,
+    );
     // No embed of ours, so any link preview is suppressed; nothing can mention.
     const body = {
       ...renderer.message(spec, { locale, gender: null }),
       flags: MessageFlags.SuppressEmbeds,
       allowed_mentions: { parse: [] },
     };
-    const posted = await until(signal, rest.post(Routes.channelMessages(channelId), { body, signal }));
+    const posted = await until(
+      signal,
+      rest.post(Routes.channelMessages(channelId), { body, signal }),
+    );
     return (posted as { readonly id: string }).id;
+  };
+
+  const postText: BotApp["postText"] = async (
+    guildId,
+    channelId,
+    compose,
+    pingedUserIds,
+    signal,
+  ) => {
+    const { rest, guild } = serving(guildId);
+    const query = {
+      guildId,
+      userId: "0",
+      userLocale: "",
+      guildLocale: guild.preferredLocale,
+    };
+    const { guild: locale } = await options.ports.resolveLocale(query);
+    const body = {
+      content: cutEscaped(
+        compose((key, params) =>
+          translator.translate(locale, key, escapeParams(params)),
+        ),
+        MAX_CONTENT,
+      ),
+      // A plain address stays a link, without its preview.
+      flags: MessageFlags.SuppressEmbeds,
+      allowed_mentions: { parse: [], users: pingedUserIds },
+    };
+    await until(
+      signal,
+      rest.post(Routes.channelMessages(channelId), { body, signal }),
+    );
   };
 
   const enforceAllowList = async (guildIds: Iterable<string>) => {
@@ -281,7 +406,8 @@ export function createBotApp(options: BotAppOptions): BotApp {
     if (!found) return;
     delivered.set(found.id, found.channel);
     const [oldest] = delivered.keys();
-    if (delivered.size > MAX_DELIVERED && oldest !== undefined) delivered.delete(oldest);
+    if (delivered.size > MAX_DELIVERED && oldest !== undefined)
+      delivered.delete(oldest);
   };
 
   const wire = (next: Client) => {
@@ -292,34 +418,50 @@ export function createBotApp(options: BotAppOptions): BotApp {
     });
     next.on(Events.GuildCreate, (guild) => void enforceAllowList([guild.id]));
     // READY opens a new session; a resume does not send it. The library's "shard ready" comes only after the servers.
-    next.on(Events.Raw, (packet: { t?: string; d?: unknown }, shardId: number) => {
-      if (stopping || !packet.t) return;
-      if (packet.t === 'INTERACTION_CREATE') return keepChannel(packet.d);
-      mirror.dispatch(packet.t, packet.d, shardId);
-      messages.dispatch(packet.t, packet.d);
-    });
+    next.on(
+      Events.Raw,
+      (packet: { t?: string; d?: unknown }, shardId: number) => {
+        if (stopping || !packet.t) return;
+        if (packet.t === "INTERACTION_CREATE") return keepChannel(packet.d);
+        mirror.dispatch(packet.t, packet.d, shardId);
+        messages.dispatch(packet.t, packet.d);
+      },
+    );
     next.on(Events.ShardReady, (shardId) => {
-      logger.info('gateway.ready', { shardId });
+      logger.info("gateway.ready", { shardId });
       void enforceAllowList([...next.guilds.cache.keys()]);
     });
-    next.on(Events.ShardResume, (shardId) => logger.info('gateway.resumed', { shardId }));
-    next.on(Events.ShardReconnecting, (shardId) => logger.warn('gateway.reconnecting', { shardId }));
+    next.on(Events.ShardResume, (shardId) =>
+      logger.info("gateway.resumed", { shardId }),
+    );
+    next.on(Events.ShardReconnecting, (shardId) =>
+      logger.warn("gateway.reconnecting", { shardId }),
+    );
     next.on(Events.ShardDisconnect, ({ code }, shardId) => {
-      logger.fatal('gateway.closed', { shardId, code });
+      logger.fatal("gateway.closed", { shardId, code });
       const problem = FATAL_CLOSE.get(code);
       if (problem) refuse(problem);
     });
-    next.on(Events.ShardError, (error, shardId) => logger.warn('gateway.error', { shardId, ...errorSummary(error) }));
-    next.on(Events.Error, (error) => logger.error('client.error', errorSummary(error)));
+    next.on(Events.ShardError, (error, shardId) =>
+      logger.warn("gateway.error", { shardId, ...errorSummary(error) }),
+    );
+    next.on(Events.Error, (error) =>
+      logger.error("client.error", errorSummary(error)),
+    );
     // A 401 on a request that carried the bot token. Interaction callbacks carry none.
     next.rest.on(RESTEvents.Response, (request, response) => {
-      if (response.status === 401 && request.data.auth !== false) refuse(BAD_TOKEN);
+      if (response.status === 401 && request.data.auth !== false)
+        refuse(BAD_TOKEN);
     });
   };
 
   // Each attempt takes a new client: one that failed to log in has been destroyed.
   const attempt = async () => {
-    client = createClient({ intents, makeCache, allowedMentions: { ...NO_MENTIONS, parse: [] } });
+    client = createClient({
+      intents,
+      makeCache,
+      allowedMentions: { ...NO_MENTIONS, parse: [] },
+    });
     wire(client);
     await client.login(options.token.reveal());
   };
@@ -330,8 +472,8 @@ export function createBotApp(options: BotAppOptions): BotApp {
   const abandon = (error: unknown) => {
     client?.removeAllListeners(Events.InteractionCreate);
     const { code } = errorSummary(error);
-    logger.error('gateway.connect_failed', errorSummary(error));
-    fail(Object.assign(new Error('the gateway connection failed'), { code }));
+    logger.error("gateway.connect_failed", errorSummary(error));
+    fail(Object.assign(new Error("the gateway connection failed"), { code }));
   };
 
   const isConnected = () => {
@@ -346,8 +488,12 @@ export function createBotApp(options: BotAppOptions): BotApp {
     roles,
     sendAlert,
     postMessage,
+    postText,
     async start() {
-      logger.info('guild.allow_list', { mode: allowed.size === 0 ? 'open' : 'list', allowed: allowed.size });
+      logger.info("guild.allow_list", {
+        mode: allowed.size === 0 ? "open" : "list",
+        allowed: allowed.size,
+      });
       await mirror.markAllStale();
       heartbeat = setInterval(() => {
         if (isConnected()) void mirror.heartbeat();
@@ -355,16 +501,23 @@ export function createBotApp(options: BotAppOptions): BotApp {
       alertPoll = setInterval(() => {
         if (isConnected()) delivering = options.alerts.deliver();
       }, ALERT_POLL_MS).unref();
-      for (let wait = FIRST_RETRY_MS; !stopping && !isFatal; wait = Math.min(wait * 2, MAX_RETRY_MS)) {
+      for (
+        let wait = FIRST_RETRY_MS;
+        !stopping && !isFatal;
+        wait = Math.min(wait * 2, MAX_RETRY_MS)
+      ) {
         try {
           await attempt();
           return;
         } catch (error) {
           const { code } = errorSummary(error);
-          if (code === 'TokenInvalid') return refuse(BAD_TOKEN);
+          if (code === "TokenInvalid") return refuse(BAD_TOKEN);
           if (stopping || isFatal) return;
           if (client && client.ws.shards.size > 0) return abandon(error);
-          logger.warn('gateway.login_failed', { ...errorSummary(error), retrySeconds: wait / 1000 });
+          logger.warn("gateway.login_failed", {
+            ...errorSummary(error),
+            retrySeconds: wait / 1000,
+          });
           await pause(wait, stopWaiting.signal);
         }
       }
@@ -377,7 +530,12 @@ export function createBotApp(options: BotAppOptions): BotApp {
       clearInterval(heartbeat);
       clearInterval(alertPoll);
       client?.removeAllListeners(Events.InteractionCreate);
-      const drained = Promise.all([router.idle(), mirror.stop().then(members.stop), messages.stop(), delivering]);
+      const drained = Promise.all([
+        router.idle(),
+        mirror.stop().then(members.stop),
+        messages.stop(),
+        delivering,
+      ]);
       await Promise.race([drained, sleep(DRAIN_MS, undefined, { ref: false })]);
       await client?.destroy();
     },

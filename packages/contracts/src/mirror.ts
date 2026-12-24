@@ -3,7 +3,7 @@
  * part reads the gateway, bot-db writes the rows. Ids and permission bits are strings.
  */
 
-import type { LostCommand } from './alerts.js';
+import type { LostCommand } from "./alerts.js";
 
 export interface MirrorRole {
   readonly roleId: string;
@@ -50,6 +50,8 @@ export interface MirrorMember {
   readonly roleIds: readonly string[];
   /** Still on the rules screening. Absent when Discord did not say, which counts as still on it. */
   readonly pending?: boolean;
+  /** An application's account. Told with an arrival, never stored. */
+  readonly bot?: boolean;
 }
 
 /** What join roles wait for, told by the write that first saw it. */
@@ -57,10 +59,21 @@ export interface MemberArrival {
   readonly userId: string;
   readonly joinedAt: string | null;
   /**
-   * `joined`: a membership the mirror had not seen, or one of which it did not know whether screening had ended.
-   * `screened`: rules screening ended.
+   * `joined`: a membership the mirror had not seen. `screened`: rules screening ended. `learned`: a member who was
+   * there already, of whom the mirror did not know whether screening had ended.
    */
-  readonly kind: 'joined' | 'screened';
+  readonly kind: "joined" | "screened" | "learned";
+  readonly pending: boolean | null;
+  readonly bot: boolean;
+}
+
+/** Someone the mirror had as a member who left. */
+export interface MemberDeparture {
+  readonly userId: string;
+  /** The account's name as the event carried it, never a display name or nickname. Not stored. */
+  readonly username: string;
+  readonly bot: boolean;
+  /** What the mirror knew of rules screening; null when it did not. */
   readonly pending: boolean | null;
 }
 
@@ -80,15 +93,31 @@ export interface MirrorStore {
   /** With its member roles, grants and command rules, except the allow rules. */
   deleteRole(guildId: string, roleId: string): Promise<readonly LostCommand[]>;
   saveChannel(guildId: string, channel: MirrorChannel): Promise<void>;
-  deleteChannel(guildId: string, channelId: string): Promise<readonly LostCommand[]>;
-  saveMember(guildId: string, member: MirrorMember): Promise<MemberArrival | null>;
-  removeMember(guildId: string, userId: string): Promise<void>;
+  deleteChannel(
+    guildId: string,
+    channelId: string,
+  ): Promise<readonly LostCommand[]>;
+  saveMember(
+    guildId: string,
+    member: MirrorMember,
+  ): Promise<MemberArrival | null>;
+  /** Null when it was not a member already. */
+  removeMember(
+    guildId: string,
+    userId: string,
+  ): Promise<{ readonly pending: boolean | null } | null>;
   /** Only ever the complete list: whoever is not in it has left, and the server becomes fresh. */
-  saveMemberList(guildId: string, members: readonly MirrorMember[]): Promise<readonly MemberArrival[]>;
+  saveMemberList(
+    guildId: string,
+    members: readonly MirrorMember[],
+  ): Promise<readonly MemberArrival[]>;
   markStale(guildId: string): Promise<void>;
   /** The bot was removed. The database sets the dates. */
   markLeft(guildId: string): Promise<void>;
   /** Marks as left the servers of this shard that are not in the list. */
-  markLeftExcept(guildIds: readonly string[], shard: MirrorShard): Promise<void>;
+  markLeftExcept(
+    guildIds: readonly string[],
+    shard: MirrorShard,
+  ): Promise<void>;
   heartbeat(guildIds: readonly string[]): Promise<void>;
 }

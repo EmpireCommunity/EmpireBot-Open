@@ -1,13 +1,16 @@
-import type { Person } from '@empirecommunity/bot-contracts';
+import type { Person } from "@empirecommunity/bot-contracts";
 
-import type { Pool } from './connection.js';
+import type { Pool } from "./connection.js";
 
 /** What joining and roles reads of the mirror, beside what the permission check reads. */
 
 /** Null when the mirror does not know: that counts as still on the rules screening. */
-export async function loadMemberPending(pool: Pick<Pool, 'query'>, { guildId, userId }: Person): Promise<boolean | null> {
+export async function loadMemberPending(
+  pool: Pick<Pool, "query">,
+  { guildId, userId }: Person,
+): Promise<boolean | null> {
   const { rows } = await pool.query<{ pending: boolean | null }>(
-    'SELECT pending FROM empirebot.member WHERE guild_id = $1 AND user_id = $2 AND left_at IS NULL',
+    "SELECT pending FROM empirebot.member WHERE guild_id = $1 AND user_id = $2 AND left_at IS NULL",
     [guildId, userId],
   );
   return rows[0]?.pending ?? null;
@@ -29,7 +32,7 @@ export interface ServerRoles {
 }
 
 export async function loadServerRoles(
-  pool: Pick<Pool, 'query'>,
+  pool: Pick<Pool, "query">,
   guildId: string,
   botUserId: string,
   sensitive: readonly string[],
@@ -47,6 +50,20 @@ export async function loadServerRoles(
               WHERE guild_id = g.id AND user_id = $2) AS "botRoleIds"
        FROM empirebot.guild g WHERE g.id = $1`,
     [guildId, botUserId, sensitive],
+  );
+  return rows[0] ?? null;
+}
+
+/** What a welcome message says of the server. */
+export async function loadServerSummary(
+  pool: Pick<Pool, "query">,
+  guildId: string,
+): Promise<{ readonly name: string; readonly members: number } | null> {
+  const { rows } = await pool.query<{ name: string; members: number }>(
+    `SELECT g.name,
+            (SELECT count(*)::int FROM empirebot.member WHERE guild_id = g.id AND left_at IS NULL) AS members
+       FROM empirebot.guild g WHERE g.id = $1`,
+    [guildId],
   );
   return rows[0] ?? null;
 }

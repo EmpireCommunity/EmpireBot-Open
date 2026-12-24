@@ -1,0 +1,54 @@
+{
+  "commands": {
+    "name": "boas-vindas",
+    "description": "Mensagens de boas-vindas e de despedida",
+    "settings": {
+      "name": "configurar",
+      "description": "Configurar as mensagens de boas-vindas e de despedida"
+    }
+  },
+  "components": {
+    "welcome-text": {
+      "title": "Texto de boas-vindas",
+      "fields": {
+        "text": "Texto (vazio remove)"
+      }
+    },
+    "farewell-text": {
+      "title": "Texto de despedida",
+      "fields": {
+        "text": "Texto (vazio remove)"
+      }
+    }
+  },
+  "settings": {
+    "screen": "Boas-vindas e despedida",
+    "welcome": {
+      "off": "Boas-vindas: sem canal",
+      "channel": "Boas-vindas em <#{{channel}}>",
+      "pick": "Canal das boas-vindas",
+      "write": "Escrever as boas-vindas"
+    },
+    "farewell": {
+      "off": "Despedida: sem canal",
+      "channel": "Despedida em <#{{channel}}>",
+      "pick": "Canal da despedida",
+      "write": "Escrever a despedida"
+    },
+    "noText": "-# Ainda sem texto: nada é publicado.",
+    "text": "> {{text}}",
+    "help": "-# Boas-vindas: {member}, {server}, {count}. Despedida: {username}, {server}, {count}. Só quem é recebido é notificado; links no formato [texto](endereço) são recusados.",
+    "errors": {
+      "unavailable": "Não deu para ler o servidor agora. Tente de novo em instantes.",
+      "botChannel": "O bot não consegue ver e escrever nesse canal.",
+      "actorChannel": "Você não consegue ver e escrever nesse canal, então não pode escolhê-lo nem escrever o texto dele.",
+      "maskedLink": "Um link no formato [texto](endereço) esconde para onde vai. Escreva o próprio endereço."
+    }
+  },
+  "more_one": "e mais {{count}}",
+  "more_many": "e mais {{count}}",
+  "more_other": "e mais {{count}}",
+  "alerts": {
+    "postFailed": "O bot não conseguiu publicar em <#{{channel}}>. Confira se ele consegue ver e escrever lá."
+  }
+}

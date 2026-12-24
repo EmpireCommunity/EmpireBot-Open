@@ -1,0 +1,53 @@
+{
+  "commands": {
+    "name": "welcome",
+    "description": "Welcome and farewell messages",
+    "settings": {
+      "name": "settings",
+      "description": "Set up the welcome and farewell messages"
+    }
+  },
+  "components": {
+    "welcome-text": {
+      "title": "Welcome text",
+      "fields": {
+        "text": "Text (empty takes it away)"
+      }
+    },
+    "farewell-text": {
+      "title": "Farewell text",
+      "fields": {
+        "text": "Text (empty takes it away)"
+      }
+    }
+  },
+  "settings": {
+    "screen": "Welcome and farewell",
+    "welcome": {
+      "off": "Welcome: no channel",
+      "channel": "Welcome in <#{{channel}}>",
+      "pick": "Channel for the welcome",
+      "write": "Write the welcome"
+    },
+    "farewell": {
+      "off": "Farewell: no channel",
+      "channel": "Farewell in <#{{channel}}>",
+      "pick": "Channel for the farewell",
+      "write": "Write the farewell"
+    },
+    "noText": "-# No text yet: nothing is posted.",
+    "text": "> {{text}}",
+    "help": "-# Welcome: {member}, {server}, {count}. Farewell: {username}, {server}, {count}. Only who is welcomed is pinged; links written as [text](address) are refused.",
+    "errors": {
+      "unavailable": "The server cannot be read right now. Try again in a moment.",
+      "botChannel": "The bot cannot view and write in that channel.",
+      "actorChannel": "You cannot view and write in that channel, so you cannot choose it or write its text.",
+      "maskedLink": "A link written as [text](address) hides where it goes. Write the address itself."
+    }
+  },
+  "more_one": "and {{count}} more",
+  "more_other": "and {{count}} more",
+  "alerts": {
+    "postFailed": "The bot could not post in <#{{channel}}>. Check that it can view and write there."
+  }
+}

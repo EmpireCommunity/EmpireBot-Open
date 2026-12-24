@@ -8,6 +8,13 @@ All notable changes to this project are documented here. The format follows
 
 ### Added
 
+- **Welcome and farewell** ([contract](docs/contracts/joining-roles.md#welcome-text)). The `welcome` module is installed,
+  off until a server turns it on: `/welcome settings` sets a channel and a text for each. Only the welcomed members can
+  be pinged, no display name is ever sent, bots are skipped, masked links are refused and each channel gets at most one
+  message in 10 s. Bot parts may declare `members.left`; a member whose rules screening was only now learned arrives as
+  `learned`, not as a newcomer; `BotApp.postText` posts a staff text. A save that offers several roles reads the
+  channels from Discord once. See the [README](README.md#welcome-and-farewell).
+
 - **Join roles and verification** ([contract](docs/contracts/joining-roles.md)). The `roles` module is installed, off
   until a server turns it on: `/roles settings` (up to three join roles, a verification role, channel and minimum account
   age, a raid pause), and a button or `/roles verify` for members. Join roles wait for rules screening; a role staff
@@ -39,8 +46,7 @@ All notable changes to this project are documented here. The format follows
   than this plus 1.
 - **Temporary bans.** `/moderation ban` takes an optional `duration` (1 hour to 90 days); the bot lifts the ban at its
   end, also while the module is off, and only when the ban in force is still the one it made. Staff are told of a ban
-  that was not lifted. Without `duration` a ban is permanent, as every ban made before is. Run `migrate` (migration
-  0009) before the new `bot`, then `command deploy`. An older `bot` on the new schema never lifts a temporary ban until
+  that was not lifted. Without `duration` a ban is permanent, as every ban made before is. Run `migrate` (migration 0009) before the new `bot`, then `command deploy`. An older `bot` on the new schema never lifts a temporary ban until
   it is upgraded again. It also has no text for a `replaced` case in history, and a suspension it records again over an
   alert-only row stays alert-only, so after rolling forward that person is not suspended.
 - Module manifests take `systemOrigins`: a `system` actor is refused unless its origin is declared with the capability.
@@ -114,7 +120,7 @@ All notable changes to this project are documented here. The format follows
 - A daily retention purge: data of members and of servers the bot was removed from once their grace has passed, audit
   entries and privacy requests after 1 year, two-factor records after 30 days, expired blocks.
 - Deletion tombstones, kept `TOMBSTONE_RETENTION_DAYS` (default 45), and `node apps/bot/dist/tombstones.js
-  (export <file> | apply <file>)` to delete again what an older backup brought back. An export keeps the entries the
+(export <file> | apply <file>)` to delete again what an older backup brought back. An export keeps the entries the
   file already holds, and applying skips what the database still knows.
 - Migration 0005: privacy requests, tombstones and the functions that pseudonymize and purge the audit log. The sample
   module has a table of its own, in a migration series that runs after it.

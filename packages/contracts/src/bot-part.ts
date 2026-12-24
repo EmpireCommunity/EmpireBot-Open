@@ -1,7 +1,7 @@
-import type { InteractionContext, MemberActor } from './authorization.js';
-import type { MessageHandler } from './messages.js';
-import type { MemberArrival } from './mirror.js';
-import type { Gender } from './records.js';
+import type { InteractionContext, MemberActor } from "./authorization.js";
+import type { MessageHandler } from "./messages.js";
+import type { MemberArrival, MemberDeparture } from "./mirror.js";
+import type { Gender } from "./records.js";
 
 /**
  * What the bot part of a module exports and what its handlers are given (docs/contracts/module.md). Narrow on purpose:
@@ -15,10 +15,13 @@ export interface ButtonSpec {
   readonly action: string;
   readonly shortId: string;
   readonly labelKey: string;
-  readonly style?: 'primary' | 'secondary' | 'success' | 'danger';
+  readonly style?: "primary" | "secondary" | "success" | "danger";
 }
 
-export type SelectOption = { readonly value: string; readonly selected?: boolean } & (
+export type SelectOption = {
+  readonly value: string;
+  readonly selected?: boolean;
+} & (
   | { readonly labelKey: string; readonly params?: MessageParams }
   /** Text from data, such as an identifier. Discord shows it as plain text. */
   | { readonly label: string }
@@ -34,11 +37,11 @@ export type SelectSpec = {
   readonly max?: number;
   readonly disabled?: boolean;
 } & (
-  | { readonly kind: 'string'; readonly options: readonly SelectOption[] }
+  | { readonly kind: "string"; readonly options: readonly SelectOption[] }
   /** Discord fills in the roles; `selected` are the ids shown as chosen, which must exist. */
-  | { readonly kind: 'role'; readonly selected?: readonly string[] }
+  | { readonly kind: "role"; readonly selected?: readonly string[] }
   | {
-      readonly kind: 'channel';
+      readonly kind: "channel";
       readonly selected?: readonly string[];
       /** Discord channel types to offer; all when absent. */
       readonly channelTypes?: readonly number[];
@@ -145,14 +148,17 @@ export interface AutocompleteContext extends HandlerContext {
 export type CommandHandler = (context: CommandContext) => Promise<void>;
 export type ComponentHandler = (context: ComponentContext) => Promise<void>;
 export type ModalHandler = (context: ModalContext) => Promise<void>;
-export type AutocompleteHandler = (context: AutocompleteContext) => Promise<void>;
+export type AutocompleteHandler = (
+  context: AutocompleteContext,
+) => Promise<void>;
 
 /**
  * What a module does about members and roles. Called only for servers where it is on, after the mirror was written; an
  * event is a hint, and what matters is read from the mirror or from Discord.
  */
 export interface MemberHandler {
-  arrived(guildId: string, arrivals: readonly MemberArrival[]): Promise<void>;
+  arrived?(guildId: string, arrivals: readonly MemberArrival[]): Promise<void>;
+  left?(guildId: string, departure: MemberDeparture): Promise<void>;
   /** A role was made or changed. */
   rolesChanged?(guildId: string): Promise<void>;
   /** The process is ending: nothing new is started. */

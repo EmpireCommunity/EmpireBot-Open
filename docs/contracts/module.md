@@ -39,18 +39,18 @@ Implemented by the runtime today: `id`, `queues`, `intents`, `capabilities`, `co
 the module's own rules may do without a person: [permissions.md](permissions.md#actor-and-capability)). `actions` and `events`
 arrive with their first producer ([jobs.md](jobs.md)).
 
-| Part | Rule |
-|---|---|
-| `id` | kebab-case, at most 32 characters |
-| `intents` | names from a closed list in `bot-contracts`; `GuildPresences` is not on it |
-| Command `key` | the module id, optionally followed by a group and a subcommand: at most 3 segments of 1 to 32 of `a-z 0-9 -`. A key is never both a command and a group. A slash command is `/<module id>` |
-| Command `type` | `chat` (default), `user` or `message` |
-| Command texts | `<module>.commands.<rest of the key>.description`, with `.options.<name>.description` and `.choices.<value>`; `.name` renames in pt-BR. A user or message command takes its name from `.name` (English as the base), has no description, and the name is unique per type |
-| `options` | `string`, `integer`, `number`, `boolean`, `user`, `channel`, `role`; required ones first; `choices` or `autocomplete`; length and value ranges. The router checks every received value again |
-| `defaultMemberPermissions` | on the manifest for `/<module id>`, and on a command only for `user` and `message`; never per subcommand |
-| `defer` | commands: `ephemeral` or `public`; components: `ephemeral` or `update`; absent when the handler answers at once or opens a modal |
-| `cooldownSeconds` | commands only |
-| `components` | `{ action, type: 'button' \| 'select' \| 'modal', capability \| public, command?, defer?, fields? }`. A received interaction of another type is refused. `command` names the command whose channel rules and denies apply, and is **required with `public: true`** (without it, the boot fails). A modal declares its text inputs, and its texts are `<module>.components.<action>.title` and `.fields.<id>` |
+| Part                       | Rule                                                                                                                                                                                                                                                                                                                                                                                                         |
+| -------------------------- | ------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------ |
+| `id`                       | kebab-case, at most 32 characters                                                                                                                                                                                                                                                                                                                                                                            |
+| `intents`                  | names from a closed list in `bot-contracts`; `GuildPresences` is not on it                                                                                                                                                                                                                                                                                                                                   |
+| Command `key`              | the module id, optionally followed by a group and a subcommand: at most 3 segments of 1 to 32 of `a-z 0-9 -`. A key is never both a command and a group. A slash command is `/<module id>`                                                                                                                                                                                                                   |
+| Command `type`             | `chat` (default), `user` or `message`                                                                                                                                                                                                                                                                                                                                                                        |
+| Command texts              | `<module>.commands.<rest of the key>.description`, with `.options.<name>.description` and `.choices.<value>`; `.name` renames in pt-BR. A user or message command takes its name from `.name` (English as the base), has no description, and the name is unique per type                                                                                                                                     |
+| `options`                  | `string`, `integer`, `number`, `boolean`, `user`, `channel`, `role`; required ones first; `choices` or `autocomplete`; length and value ranges. The router checks every received value again                                                                                                                                                                                                                 |
+| `defaultMemberPermissions` | on the manifest for `/<module id>`, and on a command only for `user` and `message`; never per subcommand                                                                                                                                                                                                                                                                                                     |
+| `defer`                    | commands: `ephemeral` or `public`; components: `ephemeral` or `update`; absent when the handler answers at once or opens a modal                                                                                                                                                                                                                                                                             |
+| `cooldownSeconds`          | commands only                                                                                                                                                                                                                                                                                                                                                                                                |
+| `components`               | `{ action, type: 'button' \| 'select' \| 'modal', capability \| public, command?, defer?, fields? }`. A received interaction of another type is refused. `command` names the command whose channel rules and denies apply, and is **required with `public: true`** (without it, the boot fails). A modal declares its text inputs, and its texts are `<module>.components.<action>.title` and `.fields.<id>` |
 
 ### Settings and switches
 
@@ -82,15 +82,15 @@ arrive with their first producer ([jobs.md](jobs.md)).
 The core declares its commands like a module, with keys `core.*`, but its slash command is `/bot`. Its manifest is in
 `bot-core`, its handlers in `bot-gateway`, and the bot factory always installs it.
 
-| Command | Capability |
-|---|---|
-| `/bot data export`, `/bot data delete` | public ([data.md](data.md#my-data)) |
-| `/bot preferences` (own language and gender) | public |
-| `/bot setup` (assistant and diagnostics) | `core.setup` |
-| `/bot modules`, `/bot language` | `core.modules.manage` |
-| `/bot permissions`, `/bot alerts` | `core.permissions.manage` |
-| `/bot block`, `/bot unblock` | `core.members.block` |
-| `/bot unsuspend` | `core.permissions.manage`, server owner only ([moderation.md](moderation.md#limit-and-suspension)) |
+| Command                                      | Capability                                                                                         |
+| -------------------------------------------- | -------------------------------------------------------------------------------------------------- |
+| `/bot data export`, `/bot data delete`       | public ([data.md](data.md#my-data))                                                                |
+| `/bot preferences` (own language and gender) | public                                                                                             |
+| `/bot setup` (assistant and diagnostics)     | `core.setup`                                                                                       |
+| `/bot modules`, `/bot language`              | `core.modules.manage`                                                                              |
+| `/bot permissions`, `/bot alerts`            | `core.permissions.manage`                                                                          |
+| `/bot block`, `/bot unblock`                 | `core.members.block`                                                                               |
+| `/bot unsuspend`                             | `core.permissions.manage`, server owner only ([moderation.md](moderation.md#limit-and-suspension)) |
 
 Configuration inside Discord (F-120) covers what is in this table. Each module brings its own settings panel.
 `/bot` has no `defaultMemberPermissions`: members use it, and staff without `Manage Server` must see it.
@@ -178,8 +178,7 @@ refusal is ephemeral. An interaction without a server is refused.
   `short id`: 1 to 30 of `A-Z a-z 0-9 _ -`), **untrusted input**: parsed strictly, state loaded from the database, and
   every click authorized again for the member who clicked. Logs carry its module and action, never the short id or the
   whole value.
-- Errors reach the member as a generic ephemeral message with a reference id. Missing permission or access (50013,
-  50001) is explained, not retried.
+- Errors reach the member as a generic ephemeral message with a reference id. Missing permission or access (50013, 50001) is explained, not retried.
 
 ## Events, jobs and output
 
@@ -213,8 +212,20 @@ and purge of [moderation](moderation.md) also run where it is off, and so does t
 
 ## Member events
 
-A bot part may handle member join, update and leave; they arrive with `GuildMembers` and run where its module is on. An
-event is a hint: what matters is decided by the member read from the mirror or from Discord.
+A bot part may declare `members`; its handlers run where its module is on, with the events that come with
+`GuildMembers`. An event is a hint: what matters is decided by the member read from the mirror or from Discord.
+
+| Handler                      | Is told, after the mirror wrote it                                                         |
+| ---------------------------- | ------------------------------------------------------------------------------------------ |
+| `arrived(guildId, arrivals)` | members first seen or past screening: `userId`, `joinedAt`, `pending`, `bot` and `kind`    |
+| `left(guildId, departure)`   | a member the mirror had who left: `userId`, `bot`, `pending` as last known, and `username` |
+| `rolesChanged(guildId)`      | a role was made or changed, or the server was read again                                   |
+| `stop()`                     | the process is ending                                                                      |
+
+`kind` is `joined` (a membership not seen before), `screened` (screening ended) or `learned` (a member who was there
+already, whose screening state the mirror did not know: **not a newcomer**). `username` is the account name from the
+leave event, never a display name or nickname, and neither it nor `bot` is stored. A leave that happens while the bot is
+not connected tells no handler.
 
 ## Sample module
 
@@ -230,12 +241,12 @@ and a manifest that only holds data about people is not listed as a module a ser
 
 ## Sensitive surfaces (T-23)
 
-| Id | Surface |
-|---|---|
-| MD-1 | Pipeline order and any path that reaches a handler without it |
+| Id   | Surface                                                                          |
+| ---- | -------------------------------------------------------------------------------- |
+| MD-1 | Pipeline order and any path that reaches a handler without it                    |
 | MD-2 | `custom_id`, modal fields, options and autocomplete as attacker-controlled input |
-| MD-3 | Bot output built from member or external text (mentions, links, embeds) |
-| MD-4 | A module loaded in a process runs with all that process can reach |
+| MD-3 | Bot output built from member or external text (mentions, links, embeds)          |
+| MD-4 | A module loaded in a process runs with all that process can reach                |
 
 ## Test plan (risk paths)
 
