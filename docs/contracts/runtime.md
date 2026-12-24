@@ -140,7 +140,9 @@ The guard above is worth nothing if its caller sets the dates, so **the database
 
 A trigger on `permission_grant`, `command_rule`, `guild_setting` and `guild_module` runs on every insert, update and
 delete. It writes an `audit_event` row (table, operation, server, key, old and new values; for settings, the module,
-revision and names of the changed keys) and a `change_notice`. An update that changes nothing, or only the author column
+revision, schema version and names of the changed keys) and a `change_notice`. The notice of a setting says when its
+schema version changed: in an update, or in an insert whose version differs from the one of the last removal of that
+setting. An update that changes nothing, or only the author column
 (an erase), writes neither. The record names the database role, not a person; the person is in the audit row the service
 writes in the same transaction.
 

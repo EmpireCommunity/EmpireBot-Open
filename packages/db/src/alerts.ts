@@ -149,8 +149,8 @@ const JUDGED = `
        ELSE (SELECT coalesce(jsonb_agg((n.key ->> 'moduleId') || '.' || a.name), '[]'::jsonb)
                FROM jsonb_array_elements_text(d.declared) AS a (name)
               WHERE (n.key -> 'changedKeys') ? a.name)
-         -- The module itself, when the schema version may have changed: it alone decides how the rest is read. A row
-         -- deleted and written again can change it, and the notice of neither half can tell.
+         -- The module itself, when the schema version may have changed: it alone decides how the rest is read. The
+         -- trigger marks a change of it; other roles than the bot are also counted whenever they may have made one.
          || CASE WHEN n.key -> 'versionChanged' = 'true'::jsonb
                    OR (n.db_role <> $4 AND (n.operation <> 'update' OR (n.key -> 'changedKeys') = '[]'::jsonb))
                  THEN jsonb_build_array(n.key ->> 'moduleId') ELSE '[]'::jsonb END

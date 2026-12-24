@@ -120,8 +120,10 @@ switches, settings keys a module declares sensitive, and a change of the alert c
   further ones are refused and nothing is written, so that every change made is announced and the messages of the moves
   stay bounded. The server owner is never refused, so they can always take the alerts back. Changes of one server are
   made one at a time, each announced in the channel the one before it set.
-- An update of a module's settings by a role other than `bot` that changed no key is announced too: the schema version
-  alone decides how the rest is read. A direct message says which server it is about.
+- The schema version of a module's settings alone decides how the rest is read, so a change of it is announced whatever
+  keys changed with it, from any role: in an update, or by removing the settings and writing them again. So are, from a
+  role other than `bot`, settings created, removed or rewritten without a change of keys. A direct message says which
+  server it is about.
 - With no channel configured, or when posting fails, the `bot` sends the server owner a direct message and the setup
   diagnostics report it.
 - Alerts are part of the core, not a module: no switch turns them off. Ids and capability names only, no mentions.

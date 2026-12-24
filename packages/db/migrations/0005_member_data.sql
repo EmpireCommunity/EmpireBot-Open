@@ -120,10 +120,73 @@ GRANT EXECUTE ON FUNCTION empirebot.purge_audit(bigint) TO empirebot_bot;
 -- From here on a server row goes only through purge_audit, which checks that its grace has passed.
 REVOKE DELETE ON empirebot.guild FROM empirebot_bot;
 
--- Change notices of settings ------------------------------------------------------------------------------------------
+-- Change records of settings -----------------------------------------------------------------------------------------
 
--- As in 0001, and it now says when the schema version of a setting changed: the version alone decides how the rest is
--- read, so such a change is announced whatever keys changed with it. Replacing keeps the owner and the rights.
+-- The schema version of a setting alone decides how the rest is read, so a change of it is announced whatever keys
+-- changed with it: in an update, or by removing the row and writing it again. For the second, the record of a removal
+-- keeps the version, and the notice of the next insert compares with it. That record is in the audit log, which the
+-- application roles cannot rewrite, so it outlives the posted notices.
+
+-- Both as in 0001 but for that. Replacing keeps the owner and the rights.
+CREATE OR REPLACE FUNCTION empirebot.record_change_audit() RETURNS trigger
+  LANGUAGE plpgsql
+  SECURITY INVOKER
+  SET search_path = pg_catalog, pg_temp
+AS $$
+DECLARE
+  -- The author and the time of the change are not part of what changed, and are never recorded here.
+  ignored constant text[] := ARRAY['updated_by', 'updated_at'];
+  key_columns constant text[] :=
+    ARRAY['guild_id', 'module_id', 'role_id', 'capability', 'command_key', 'subject_type', 'subject_id'];
+  old_row jsonb;
+  new_row jsonb;
+  current_row jsonb;
+  row_key jsonb;
+  record_detail jsonb;
+BEGIN
+  IF TG_OP <> 'INSERT' THEN
+    old_row := to_jsonb(OLD) - ignored;
+  END IF;
+  IF TG_OP <> 'DELETE' THEN
+    new_row := to_jsonb(NEW) - ignored;
+  END IF;
+  current_row := coalesce(new_row, old_row);
+  row_key := empirebot.change_key(TG_TABLE_NAME, current_row);
+
+  IF TG_OP = 'UPDATE' THEN
+    IF old_row = new_row THEN
+      RETURN NULL;
+    END IF;
+    -- A row never moves to another server or key: that is a delete and an insert, each recorded.
+    IF old_row -> 'guild_id' IS DISTINCT FROM new_row -> 'guild_id'
+       OR empirebot.change_key(TG_TABLE_NAME, old_row) <> row_key THEN
+      RAISE EXCEPTION 'the key of a recorded row cannot change' USING ERRCODE = 'integrity_constraint_violation';
+    END IF;
+  END IF;
+
+  IF TG_TABLE_NAME = 'guild_setting' THEN
+    record_detail := jsonb_build_object(
+      'key', row_key,
+      'revision', current_row -> 'revision',
+      'schemaVersion', current_row -> 'schema_version',
+      'changedKeys', empirebot.changed_setting_keys(old_row -> 'data', new_row -> 'data'));
+  ELSE
+    record_detail := jsonb_build_object('key', row_key, 'old', old_row - key_columns, 'new', new_row - key_columns);
+  END IF;
+
+  INSERT INTO empirebot.audit_event (guild_id, actor_kind, action, target_kind, target_id, outcome, detail)
+  VALUES (
+    (current_row ->> 'guild_id')::bigint,
+    'database',
+    TG_TABLE_NAME || '.' || lower(TG_OP),
+    TG_TABLE_NAME,
+    coalesce(current_row ->> 'role_id', current_row ->> 'command_key', current_row ->> 'module_id'),
+    'success',
+    record_detail);
+  RETURN NULL;
+END
+$$;
+
 CREATE OR REPLACE FUNCTION empirebot.record_change_notice() RETURNS trigger
   LANGUAGE plpgsql
   SECURITY DEFINER
@@ -135,6 +198,7 @@ DECLARE
   new_row jsonb;
   current_row jsonb;
   notice_key jsonb;
+  earlier_version jsonb;
 BEGIN
   IF TG_TABLE_SCHEMA <> 'empirebot'
      OR TG_TABLE_NAME NOT IN ('permission_grant', 'command_rule', 'guild_setting', 'guild_module') THEN
@@ -156,7 +220,18 @@ BEGIN
   IF TG_TABLE_NAME = 'guild_setting' THEN
     notice_key := notice_key || jsonb_build_object(
       'changedKeys', empirebot.changed_setting_keys(old_row -> 'data', new_row -> 'data'));
-    IF TG_OP = 'UPDATE' AND old_row -> 'schema_version' IS DISTINCT FROM new_row -> 'schema_version' THEN
+    IF TG_OP = 'INSERT' THEN
+      SELECT detail -> 'schemaVersion' INTO earlier_version
+        FROM empirebot.audit_event
+       WHERE guild_id = (current_row ->> 'guild_id')::bigint AND target_id = current_row ->> 'module_id'
+         AND actor_kind = 'database' AND action = 'guild_setting.delete'
+       ORDER BY id DESC
+       LIMIT 1;
+    ELSIF TG_OP = 'UPDATE' THEN
+      earlier_version := old_row -> 'schema_version';
+    END IF;
+    -- Null when there is no version to compare with.
+    IF earlier_version <> new_row -> 'schema_version' THEN
       notice_key := notice_key || jsonb_build_object('versionChanged', true);
     END IF;
   END IF;

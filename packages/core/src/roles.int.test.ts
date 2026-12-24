@@ -1,3 +1,4 @@
+import { sampleMigrations, sharedMigrations } from '@empirecommunity/bot-db';
 import { afterAll, beforeAll, describe, expect, it } from 'vitest';
 
 import { createTestDatabase, runMigrate, type TestDatabase, type TestRole } from './testkit/database.testkit.js';
@@ -5,7 +6,7 @@ import { createTestDatabase, runMigrate, type TestDatabase, type TestRole } from
 let database: TestDatabase;
 beforeAll(async () => {
   database = await createTestDatabase();
-  await runMigrate(database);
+  await runMigrate(database, { series: [sharedMigrations, sampleMigrations] });
   await database.pool('postgres').query("INSERT INTO empirebot.guild (id, name, owner_id) VALUES (1, 'g', 10)");
 });
 afterAll(() => database.drop());
@@ -32,14 +33,17 @@ const TABLES = [
   'schema_migration',
   'retention_setting',
   'permission_revision',
+  'privacy_request',
+  'deletion_tombstone',
+  'sample_greeting',
 ];
 
 // docs/contracts/runtime.md, "Database roles": S select, I insert, U update, D delete.
 const MIRROR = { bot: 'SIUD', web: 'S' };
 const SHARED = { bot: 'SIUD', web: 'SIUD' };
 const RIGHTS: Record<string, { bot: string; web: string }> = {
-  // bot writes guild by column only, never purge_after: see COLUMN_RIGHTS.
-  guild: { bot: 'SD', web: 'S' },
+  // bot writes guild by column only, never purge_after: see COLUMN_RIGHTS. It removes no server: purge_audit does.
+  guild: { bot: 'S', web: 'S' },
   guild_role: MIRROR,
   guild_channel: MIRROR,
   guild_sync: MIRROR,
@@ -57,6 +61,9 @@ const RIGHTS: Record<string, { bot: string; web: string }> = {
   schema_migration: { bot: '', web: '' },
   retention_setting: { bot: 'S', web: '' },
   permission_revision: { bot: 'SIUD', web: 'SIU' },
+  privacy_request: { bot: 'SIUD', web: '' },
+  deletion_tombstone: { bot: 'SID', web: '' },
+  sample_greeting: { bot: 'SIUD', web: '' },
 };
 
 // Where the grants on some columns say more than those on the table.
@@ -177,7 +184,8 @@ describe('rights of the application roles', () => {
       'postgres',
       `SELECT proname, prosecdef, proconfig FROM pg_proc WHERE pronamespace = 'empirebot'::regnamespace`,
     );
-    expect(rows.filter((row) => row.prosecdef).map((row) => row.proname)).toEqual(['record_change_notice']);
+    const definers = rows.filter((row) => row.prosecdef).map((row) => row.proname);
+    expect(definers.sort()).toEqual(['pseudonymize_audit', 'purge_audit', 'record_change_notice']);
     for (const row of rows) expect(row.proconfig).toEqual(['search_path=pg_catalog, pg_temp']);
   });
 
@@ -273,9 +281,51 @@ describe('change records', () => {
     );
 
     const { audit, notices } = await records();
-    expect(audit[0]?.detail).toEqual({ key: { moduleId: 'core' }, revision: 2, changedKeys: ['locale'] });
+    const detail = { key: { moduleId: 'core' }, revision: 2, schemaVersion: 1, changedKeys: ['locale'] };
+    expect(audit[0]?.detail).toEqual(detail);
     expect(notices[0]?.key).toEqual({ moduleId: 'core', changedKeys: ['locale'] });
     expect(JSON.stringify([audit, notices])).not.toMatch(/secretvalue|othervalue|424242|434343/);
+  });
+
+  describe('of a setting say when its schema version changed', () => {
+    const insert = (version: number) =>
+      run(
+        'empirebot_bot',
+        `INSERT INTO empirebot.guild_setting (guild_id, module_id, schema_version, data)
+         VALUES (1, 'sample', ${version}, '{}')`,
+      );
+    const remove = () => run('empirebot_bot', "DELETE FROM empirebot.guild_setting WHERE module_id = 'sample'");
+    const marked = async () =>
+      (await records()).notices.map(({ operation, key }) => [operation, (key as { versionChanged?: boolean }).versionChanged]);
+
+    it('in an update, also when a key changed with it', async () => {
+      await insert(1);
+      await clear();
+
+      await run(
+        'empirebot_bot',
+        `UPDATE empirebot.guild_setting SET schema_version = 2, data = '{"a": 1}' WHERE module_id = 'sample'`,
+      );
+
+      expect(await marked()).toEqual([['update', true]]);
+      await remove();
+    });
+
+    // The posted notices are gone by then: the comparison is with the audit record of the removal.
+    it.each([
+      ['another', 2, true],
+      ['the same', 1, undefined],
+    ])('in a row removed and written again with %s version, after the notices were posted', async (_, version, mark) => {
+      await run('postgres', "DELETE FROM empirebot.audit_event WHERE target_id = 'sample'");
+      await insert(1);
+      await remove();
+      await run('postgres', 'DELETE FROM empirebot.change_notice');
+
+      await insert(version);
+
+      expect(await marked()).toEqual([['insert', mark]]);
+      await remove();
+    });
   });
 
   it('are not written for an update that changes nothing or only the author', async () => {
