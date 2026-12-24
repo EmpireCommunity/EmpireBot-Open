@@ -8,7 +8,7 @@ import {
 } from '@empirecommunity/bot-contracts';
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 
-import { type ChannelPlace, createMessagePipeline, SWITCH_CACHE_MS } from './message-pipeline.js';
+import { type ChannelPlace, createMessagePipeline, SWITCH_CACHE_MS, SWITCH_TIMEOUT_MS } from './message-pipeline.js';
 import { DROP_REPORT_MS, MESSAGE_LIMITS, RECORD_BATCH, RECORD_DELAY_MS } from './message-queues.js';
 import type { InstalledModule } from './registry.js';
 import { recordingLogger } from './testkit/discord.testkit.js';
@@ -60,6 +60,7 @@ function setup(
     record?: (events: readonly RecordedEvent[]) => Promise<void>;
     consume?: (message: ConsumedMessage) => Promise<void>;
     enabled?: (query: { guildId: string; moduleId: string }) => Promise<boolean>;
+    places?: Record<string, ChannelPlace>;
   } = {},
 ) {
   const guarded: GuardedMessage[] = [];
@@ -87,7 +88,7 @@ function setup(
     ],
     isModuleEnabled: enabled,
     isAllowedGuild: (guildId) => guildId !== STRANGER,
-    channelPlace: (channelId) => PLACES[channelId] ?? null,
+    channelPlace: (channelId) => (options.places ?? PLACES)[channelId] ?? null,
     messageContent: options.messageContent ?? true,
     logger,
   });
@@ -143,7 +144,10 @@ describe('message intake', () => {
   it('keeps a private thread from the record, and still guards it', async () => {
     const test = setup();
 
+    const edit = { content: MARKED, edited_timestamp: '2026-01-01T00:00:01+00:00' };
+
     test.send(create(1, { channel_id: PRIVATE_THREAD }));
+    test.send({ ...removal(1), channel_id: PRIVATE_THREAD, ...edit }, 'MESSAGE_UPDATE');
     await test.pipeline.idle();
 
     expect(test.check).toHaveBeenCalledTimes(1);
@@ -166,6 +170,31 @@ describe('message intake', () => {
     expect(test.check).not.toHaveBeenCalled();
     expect(test.consumed).toHaveLength(3);
     expect(test.events).toMatchObject([{ kind: 'created', messageId: '3' }]);
+  });
+
+  it('places a message as it arrives, though its channel is gone once the switches are read', async () => {
+    const places = { ...PLACES };
+    const test = setup({ places });
+
+    test.send(create(1));
+    Reflect.deleteProperty(places, CHANNEL);
+    await test.pipeline.idle();
+
+    expect(test.events).toMatchObject([{ messageId: '1' }]);
+  });
+
+  it('gives up a read of the switches that does not end, and reads again', async () => {
+    let hangs = true;
+    const test = setup({ enabled: () => (hangs ? new Promise(() => undefined) : Promise.resolve(true)) });
+
+    test.send(create(1));
+    await vi.advanceTimersByTimeAsync(SWITCH_TIMEOUT_MS);
+    hangs = false;
+    test.send(create(2));
+    await test.pipeline.idle();
+
+    expect(test.events).toMatchObject([{ messageId: '2' }]);
+    expect(test.dropped()).toMatchObject([{ kind: 'switches_failed', count: 1 }]);
   });
 
   it('counts what it could not read the switches for, and reads again', async () => {
@@ -221,12 +250,13 @@ describe('message stages', () => {
     const action = vi.fn(async () => undefined);
     const test = setup({ check: async () => action });
 
-    test.send(create(1, { message_reference: { type: 1 }, content: '', member: undefined }));
+    test.send(create(1, { message_reference: { type: 1 }, member: undefined }));
     await test.pipeline.idle();
 
     expect(action).toHaveBeenCalledTimes(1);
     expect(test.consume).not.toHaveBeenCalled();
-    expect(test.events).toMatchObject([{ forwarded: true }]);
+    expect(test.events).toMatchObject([{ forwarded: true, content: '' }]);
+    expect(test.guarded[0]?.content).toBe('');
     expect(test.guarded[0]?.authorRoleIds).toBeNull();
   });
 

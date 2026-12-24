@@ -28,6 +28,8 @@ import type { InstalledModule } from './registry.js';
 
 /** Module switches are read again after this long. */
 export const SWITCH_CACHE_MS = 30_000;
+/** A read that has not ended by then failed: without a limit its server would wait on it for good. */
+export const SWITCH_TIMEOUT_MS = 15_000;
 
 /** Where a channel sits, or null when the bot does not know it, or the parent of a thread. */
 export type ChannelPlace = Pick<MessageLocation, 'threadParentId' | 'categoryId'> & { readonly privateThread: boolean };
@@ -107,15 +109,21 @@ export function createMessagePipeline(deps: MessagePipelineDependencies): Messag
     switches.set(guildId, entry);
     const read = async (moduleId: string) =>
       (await deps.isModuleEnabled({ guildId, moduleId })) ? [moduleId] : [];
-    entry.read = Promise.all(moduleIds.map(read)).then(
-      (on) => {
-        entry.on = new Set(on.flat());
-      },
-      (error: unknown) => {
-        entry.error = error;
-        switches.delete(guildId);
-      },
-    );
+    let timer: NodeJS.Timeout | undefined;
+    const late = new Promise<never>((_, reject) => {
+      timer = setTimeout(() => reject(new Error('the module switches were not read in time')), SWITCH_TIMEOUT_MS).unref();
+    });
+    entry.read = Promise.race([Promise.all(moduleIds.map(read)), late])
+      .then(
+        (on) => {
+          entry.on = new Set(on.flat());
+        },
+        (error: unknown) => {
+          entry.error = error;
+          switches.delete(guildId);
+        },
+      )
+      .finally(() => clearTimeout(timer));
     return entry;
   };
 
@@ -155,9 +163,8 @@ export function createMessagePipeline(deps: MessagePipelineDependencies): Messag
     }
   };
 
-  const created = (data: z.output<typeof messagePayloads.create>, on: Modules) => {
+  const created = (data: z.output<typeof messagePayloads.create>, place: ChannelPlace | null, on: Modules) => {
     const { guild_id: guildId, channel_id: channelId } = data;
-    const place = deps.channelPlace(channelId);
     if (!place) return drops.add(guildId, 'unknown_channel');
     const { threadParentId, categoryId, privateThread } = place;
     const message = {
@@ -169,12 +176,14 @@ export function createMessagePipeline(deps: MessagePipelineDependencies): Messag
       authorId: data.author.id,
       postedAt: data.timestamp,
     };
+    // The text of a forward is another person's.
+    const content = data.forwarded ? '' : data.content;
     // Queued before the guard is asked anything: its delete cannot come first.
     if (record && on.has(record.moduleId) && deps.messageContent && !privateThread) {
       records.push({
         ...message,
         kind: 'created',
-        content: data.content,
+        content,
         attachments: data.attachments.length,
         stickers: data.sticker_items?.length ?? 0,
         forwarded: data.forwarded,
@@ -185,7 +194,7 @@ export function createMessagePipeline(deps: MessagePipelineDependencies): Messag
     const guarded = {
       ...message,
       authorRoleIds: data.member?.roles ?? null,
-      content: deps.messageContent ? data.content : null,
+      content: deps.messageContent ? content : null,
     };
     track(
       check(guarded, on)
@@ -212,8 +221,10 @@ export function createMessagePipeline(deps: MessagePipelineDependencies): Messag
       const data = read(messagePayloads.create, guildId, raw);
       // The bot's own messages are a bot's.
       if (!data || data.author.bot || data.webhook_id || !MEMBER_MESSAGE_TYPES.has(data.type)) return;
+      // Placed as it arrives: the channel may be gone by the time the switches are read.
+      const place = deps.channelPlace(data.channel_id);
       withSwitches(guildId, (on) => {
-        if (on.size > 0) created(data, on);
+        if (on.size > 0) created(data, place, on);
       });
     },
     MESSAGE_UPDATE(guildId, raw) {
@@ -222,7 +233,7 @@ export function createMessagePipeline(deps: MessagePipelineDependencies): Messag
       if (data.type !== undefined && !MEMBER_MESSAGE_TYPES.has(data.type)) return;
       const { content, edited_timestamp: editedAt } = data;
       // Without an edit time Discord only added an embed or the like.
-      if (content === undefined || !editedAt) return;
+      if (content === undefined || !editedAt || deps.channelPlace(data.channel_id)?.privateThread) return;
       recorded({ kind: 'edited', guildId, channelId: data.channel_id, messageId: data.id, content, editedAt });
     },
     MESSAGE_DELETE(guildId, raw) {

@@ -16,6 +16,7 @@ import {
   Client,
   type ClientOptions,
   Events,
+  GatewayIntentBits,
   GatewayOpcodes,
   Options,
   RESTEvents,
@@ -191,7 +192,8 @@ export function createBotApp(options: BotAppOptions): BotApp {
     isModuleEnabled: (query) => options.ports.isModuleEnabled(query),
     isAllowedGuild,
     channelPlace,
-    messageContent: options.messageContent ?? false,
+    // What was asked of Discord, not the key alone: without the intent the text arrives empty.
+    messageContent: intents.includes(GatewayIntentBits.MessageContent),
     logger,
   });
 

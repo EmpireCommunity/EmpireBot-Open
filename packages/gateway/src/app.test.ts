@@ -136,6 +136,23 @@ describe('message events', () => {
     await test.app.stop();
   });
 
+  it('takes no text for read when no installed module asked for the intent, whatever the key says', async () => {
+    const log = recording();
+    const [installed] = log.modules;
+    const manifest = { ...present(installed).manifest, intents: ['GuildMessages'] as const };
+    const test = start({ modules: [{ ...present(installed), manifest }], messageContent: true });
+    await test.app.start();
+    const held = { isDMBased: () => false, isThread: () => false, parentId: null };
+    test.current().channels.cache.set(CHANNEL, held as never);
+    const d = { guild_id: ALLOWED, channel_id: CHANNEL, id: '1', type: 0, author: { id: '2' }, content: '' };
+
+    const packet = { t: 'MESSAGE_CREATE', d: { ...d, timestamp: '2026-01-01T00:00:00Z', attachments: [] } };
+    test.current().emit(Events.Raw, packet, 0);
+    await test.app.stop();
+
+    expect(log.events).toEqual([]);
+  });
+
   it('places a message by the channels the library holds, and reads it from the payload', async () => {
     const log = recording();
     const test = start({ modules: log.modules, messageContent: true });
