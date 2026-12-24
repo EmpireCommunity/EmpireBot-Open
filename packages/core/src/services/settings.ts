@@ -48,3 +48,20 @@ export function selfGivenRoles(manifests: readonly ModuleManifest[], stored: Sto
   }
   return found;
 }
+
+/** The settings whose `powerRoles` list one of the roles; null when those of a module cannot be read. */
+export function powerListing(
+  manifests: readonly ModuleManifest[],
+  stored: StoredSettings,
+  roleIds: readonly string[],
+): readonly SettingsDeclaration[] | null {
+  const found: SettingsDeclaration[] = [];
+  for (const { id, settings } of manifests) {
+    if (!settings?.powerRoles?.length) continue;
+    const parsed = parseSettings(settings, stored.find(({ moduleId }) => moduleId === id) ?? null);
+    if (!parsed.ok) return null;
+    const listed = settings.powerRoles.flatMap((key) => rolesIn(parsed.value, key));
+    if (listed.some((roleId) => roleIds.includes(roleId))) found.push(settings);
+  }
+  return found;
+}

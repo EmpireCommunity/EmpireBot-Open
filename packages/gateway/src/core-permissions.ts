@@ -225,7 +225,8 @@ const confirming =
     }
     waiting.delete(context.shortId);
     const outcome = await services.permissions.edit({ ...found.change, staff: staffOf(context), confirmed: true });
-    await context.update({ key: outcome.ok ? 'core.permissions.confirmed' : outcome.reasonKey });
+    if (outcome.ok) return context.update({ key: 'core.permissions.confirmed' });
+    await context.update({ key: outcome.reasonKey, ...(outcome.params && { params: outcome.params }) });
   };
 
 // The screen then shows what is stored, which after a stale revision is what someone else wrote.

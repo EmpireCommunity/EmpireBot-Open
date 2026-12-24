@@ -42,7 +42,8 @@ const refuse = (code: string) => ({ ok: false, reasonKey: `errors.${code}` }) as
 
 export function createRoleService(options: RoleServiceOptions): RoleService {
   const { authorizer, port, configuration, alerts, logger, callLimitMs = CALL_MS, now = Date.now } = options;
-  // Per server and role: when staff may be told again, never once they were. In memory: a restart tells again.
+  // Per server and role: when staff may be told again, never once they were, until the role is given again. In memory:
+  // a restart tells again.
   const told = new Map<string, number>();
 
   async function tellUnsafe(guildId: string, roleId: string): Promise<void> {
@@ -77,7 +78,10 @@ export function createRoleService(options: RoleServiceOptions): RoleService {
     } catch {
       result = 'unknown';
     }
-    if (result === 'done') return { ok: true };
+    if (result === 'done') {
+      told.delete(`${person.guildId}:${roleId}`);
+      return { ok: true };
+    }
     logger.warn('roles.not_given', { guildId: person.guildId, result });
     return refuse('role_not_given');
   }

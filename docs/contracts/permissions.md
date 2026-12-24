@@ -205,8 +205,9 @@ Who may add, change or remove an entry (each one is authorized; an entry sent ba
   as such (`namesRealEntry`). Settings that cannot be read do not refuse the grant: the check at each giving
   stands. The other way round, a module that saves a `powerRoles` setting refuses such a role. **All these writes,
   `roles` settings included, lock the server's permission revision**, so that they cannot cross.
-- **A role that members already hold:** before adding an `allow`, or a role to a `powerRoles` setting, the screen shows how
-  many members hold the role and asks for confirmation when anyone does.
+- **A role that members already hold:** before adding an `allow`, or a role to a `powerRoles` setting or to a self-given
+  setting, the screen shows how many members hold the role (of `@everyone`, the members present) and asks for
+  confirmation when anyone does.
 
 ## Hierarchy (actions on a member or a role)
 
@@ -232,6 +233,9 @@ it is in its configured set.
 | Staff, on their order | like giving |
 | A member, from themselves | the role is below the bot's, not `@everyone` or managed, and **does not restrict**: no `deny` grant, no `deny` command rule, no channel overwrite that denies it something. Taking such a role away would lift a restriction |
 | `roles.expiry` | the role is below the bot's, not `@everyone` or managed, whoever the member is, the server owner and the bot included |
+
+A `system` origin other than `roles.join` and `roles.expiry` may only add: a rule of another module cannot take a role
+back.
 
 The bot also needs the Discord permission itself; a missing one is explained to the actor. Each refusal says why
 without revealing other people's data. Bulk actions check every target and report those skipped.

@@ -112,8 +112,12 @@ export async function loadRoleStanding(
     `SELECT
        ARRAY(SELECT DISTINCT role_id::text FROM empirebot.permission_grant
               WHERE guild_id = $1 AND role_id = ANY($2::bigint[]) AND effect = 'allow') AS granted,
-       (SELECT count(DISTINCT user_id)::int FROM empirebot.member_role
-         WHERE guild_id = $1 AND role_id = ANY($2::bigint[])) AS holders,
+       (SELECT count(*)::int
+          FROM (SELECT user_id FROM empirebot.member_role WHERE guild_id = $1 AND role_id = ANY($2::bigint[])
+                 UNION
+                -- @everyone, which has the id of the server and no row of its own.
+                SELECT user_id FROM empirebot.member
+                 WHERE guild_id = $1 AND left_at IS NULL AND guild_id = ANY($2::bigint[])) m) AS holders,
        (SELECT count(*)::int FROM empirebot.guild_channel WHERE guild_id = $1 AND hidden) AS "hiddenChannels",
        (SELECT coalesce(jsonb_agg(jsonb_build_object(
                  'moduleId', module_id, 'schemaVersion', schema_version, 'data', data, 'revision', revision)), '[]')

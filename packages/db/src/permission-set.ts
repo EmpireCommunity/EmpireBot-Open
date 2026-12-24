@@ -67,8 +67,14 @@ async function loadSnapshot(
                       'moduleId', module_id, 'schemaVersion', schema_version, 'data', data, 'revision', revision)), '[]')
                FROM empirebot.guild_setting WHERE guild_id = $1 AND module_id = ANY($3::text[])) AS settings,
             (SELECT coalesce(jsonb_agg(jsonb_build_object('roleId', role_id::text, 'count', held)), '[]')
-               FROM (SELECT role_id, count(*)::int AS held FROM empirebot.member_role
-                      WHERE guild_id = $1 AND role_id = ANY($4::bigint[]) GROUP BY role_id) h) AS holders,
+               FROM (SELECT role_id, count(*)::int AS held
+                       FROM (SELECT role_id, user_id FROM empirebot.member_role
+                              WHERE guild_id = $1 AND role_id = ANY($4::bigint[])
+                              UNION
+                             -- @everyone, which has the id of the server and no row of its own.
+                             SELECT guild_id, user_id FROM empirebot.member
+                              WHERE guild_id = $1 AND left_at IS NULL AND guild_id = ANY($4::bigint[])) m
+                      GROUP BY role_id) h) AS holders,
             ${STORED}
        FROM empirebot.guild g WHERE g.id = $1`,
     [guildId, actorId, settingsOf, holdersOf],

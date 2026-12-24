@@ -17,7 +17,7 @@ import {
 } from '@empirecommunity/bot-db';
 
 import type { Logger } from '../logger.js';
-import { parseSettings, rolesIn, selfGivenRoles } from './settings.js';
+import { parseSettings, powerListing, rolesIn, selfGivenRoles } from './settings.js';
 import { auditOf, type Failure, isRevision, type Outcome, refuse, requestFor, type Staff } from './staff.js';
 
 /** Module switches, module settings and the server language (docs/contracts/module.md, "Settings and switches"). */
@@ -93,11 +93,9 @@ export function createConfigurationService(deps: {
     return decision.allowed ? null : ({ ok: false, reasonKey: decision.reasonKey } as const);
   };
 
-  const powering = deps.manifests.flatMap(({ id, settings }) =>
-    settings?.powerRoles?.length ? [{ id, settings }] : [],
-  );
+  const powering = deps.manifests.filter(({ settings }) => settings?.powerRoles?.length);
   const offering = deps.manifests.filter(({ settings }) => Object.keys(settings?.selfRoles ?? {}).length > 0);
-  const listing = [...new Set([...powering, ...offering].map(({ id }) => id))];
+  const read = [...new Set([...powering, ...offering].map(({ id }) => id))];
 
   interface Added {
     /** Roles that members will get by themselves, and how. */
@@ -106,16 +104,20 @@ export function createConfigurationService(deps: {
     readonly powered: readonly string[];
   }
 
-  // Only what is new: an entry left unchanged is not checked against who saves the rest.
+  // Only what is new: an entry left unchanged is not checked against who saves the rest. Null when what is stored is not
+  // the revision the writer read: what is new to it cannot be told.
   async function addedRoles(
     guildId: string,
     moduleId: string,
     declaration: SettingsDeclaration,
     value: Readonly<Record<string, unknown>>,
-  ): Promise<Added> {
+    revision: number,
+  ): Promise<Added | null> {
     const { powerRoles = [], selfRoles = {} } = declaration;
     if (powerRoles.length === 0 && Object.keys(selfRoles).length === 0) return { offered: [], powered: [] };
-    const stored = parseSettings(declaration, await loadSetting(pool, guildId, moduleId));
+    const read = await loadSetting(pool, guildId, moduleId);
+    if ((read?.revision ?? 0) !== revision) return null;
+    const stored = parseSettings(declaration, read);
     const before = stored.ok ? stored.value : {};
     const added = (key: string) => {
       const had = rolesIn(before, key);
@@ -136,15 +138,12 @@ export function createConfigurationService(deps: {
   ): Promise<Failure | { readonly ok: true; readonly detail: Record<string, number> }> {
     await lockRevision(client, guildId);
     const offeredIds = offered.map(({ roleId }) => roleId);
-    const standing = await loadRoleStanding(client, guildId, [...offeredIds, ...powered], listing);
+    const standing = await loadRoleStanding(client, guildId, [...offeredIds, ...powered], read);
     // authorize read grants and power settings before the lock: they are read again under it.
     if (standing.granted.some((roleId) => offeredIds.includes(roleId))) return refuse('role_grants');
-    for (const { id, settings } of offeredIds.length > 0 ? powering : []) {
-      const parsed = parseSettings(settings, standing.settings.find(({ moduleId }) => moduleId === id) ?? null);
-      if (!parsed.ok) return refuse('permissions_unavailable');
-      const listed = (settings.powerRoles ?? []).flatMap((key) => rolesIn(parsed.value, key));
-      if (listed.some((roleId) => offeredIds.includes(roleId))) return refuse('role_grants');
-    }
+    const listing = offeredIds.length > 0 ? powerListing(powering, standing.settings, offeredIds) : [];
+    if (!listing) return refuse('permissions_unavailable');
+    if (listing.length > 0) return refuse('role_grants');
     const selfGiven = selfGivenRoles(offering, standing.settings);
     const taken = powered.find((roleId) => selfGiven.has(roleId));
     if (taken !== undefined) return { ...refuse('role_self_given'), params: { setting: selfGiven.get(taken) ?? '' } };
@@ -200,7 +199,10 @@ export function createConfigurationService(deps: {
       if (denied) return denied;
       const parsed = schema.safeParse(value);
       if (!parsed.success || !isRevision(revision)) return refuse('invalid_input');
-      const roles = await addedRoles(guildId, moduleId, declaration, parsed.data);
+      const roles = await addedRoles(guildId, moduleId, declaration, parsed.data, revision);
+      if (!roles) return refuse('stale_revision');
+      // The stored settings cannot say it yet of a role new to both.
+      if (roles.offered.some(({ roleId }) => roles.powered.includes(roleId))) return refuse('role_grants');
       // Nobody offers a role they could not give: the staff member's row and that of the way it will be given.
       for (const { roleId, purpose } of roles.offered) {
         const request = requestFor(guildId, staff, capability);

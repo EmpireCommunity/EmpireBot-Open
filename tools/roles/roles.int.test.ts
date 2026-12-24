@@ -261,6 +261,112 @@ describe('a role that has power is never one that members get by themselves', ()
   });
 });
 
+describe('a role with a capability', () => {
+  beforeEach(async () => {
+    await grant(PLAIN, 'guard.configure');
+  });
+  const given = () => asStaff('roles.assign', { roleId: PLAIN, userId: JOINER });
+
+  it('is never one that members get by themselves', async () => {
+    expect(await offer([PLAIN])).toEqual(refusal('role_grants'));
+    expect(await offer([], PLAIN)).toEqual(refusal('role_grants'));
+    expect(await asStaff('roles.configure', { roleId: PLAIN, purpose: 'panel' }, OWNER)).toBe('role_grants');
+    expect(await asSystem('roles.join', { roleId: PLAIN, userId: JOINER })).toBe('role_grants');
+  });
+
+  it('is given by hand only by who holds the capability', async () => {
+    expect(await given()).toBe('role_grants');
+
+    await grant(MODS, 'guard.configure');
+
+    expect(await given()).toBeNull();
+  });
+});
+
+describe('a power setting that cannot be read', () => {
+  const unreadable = () =>
+    query(
+      `INSERT INTO empirebot.guild_setting (guild_id, module_id, schema_version, data) VALUES ($1, 'guard', 1, '{}')`,
+      [GUILD],
+    );
+
+  it('counts no role as without power, except for the owner', async () => {
+    await unreadable();
+
+    expect(await asStaff('roles.assign', { roleId: PLAIN, userId: JOINER })).toBe('permissions_unavailable');
+    expect(await asSystem('roles.join', { roleId: PLAIN, userId: JOINER })).toBe('permissions_unavailable');
+    expect(await offer([PLAIN])).toEqual(refusal('permissions_unavailable'));
+    expect(await asStaff('roles.assign', { roleId: PLAIN, userId: JOINER }, OWNER)).toBeNull();
+  });
+
+  it('refuses a save also when it stops reading after the role was checked', async () => {
+    const pool = database.pool('empirebot_bot');
+    const authorize: typeof authorizer.authorize = async (request) => {
+      const decision = await authorizer.authorize(request);
+      if (request.target) await unreadable();
+      return decision;
+    };
+    const late = createConfigurationService({ pool, authorize, manifests, logger });
+    const value = { joinRoleIds: [PLAIN], verificationRoleId: null };
+
+    const result = await late.writeSettings({ guildId: GUILD, moduleId: 'roles', revision: 0, value, staff: owner });
+
+    expect(result).toEqual(refusal('permissions_unavailable'));
+    expect(await stored('roles')).toBeUndefined();
+  });
+});
+
+describe('what a save names', () => {
+  it('is never one role in two uses', async () => {
+    expect(await offer([PLAIN], PLAIN)).toEqual(refusal('invalid_input'));
+    expect(await save('guard', { exemptRoleIds: [PLAIN], pickRoleIds: [PLAIN] })).toEqual(refusal('role_grants'));
+    expect([await stored('roles'), await stored('guard')]).toEqual([undefined, undefined]);
+  });
+
+  it('is stale when it names a revision other than the one it is compared with', async () => {
+    await offer([PLAIN]);
+    const pool = database.pool('empirebot_bot');
+    // Another save takes the role out while this one is being checked.
+    const authorize: typeof authorizer.authorize = async (request) => {
+      if (request.target) await offer([]);
+      return authorizer.authorize(request);
+    };
+    const racing = createConfigurationService({ pool, authorize, manifests, logger });
+    const value = { joinRoleIds: [PLAIN, PRIVATE], verificationRoleId: null };
+    const revision = (await revisionOf('roles')) + 1;
+
+    const result = await racing.writeSettings({ guildId: GUILD, moduleId: 'roles', revision, value, staff: owner });
+
+    expect(result).toEqual(refusal('stale_revision'));
+    expect(await stored('roles')).toMatchObject({ joinRoleIds: [PLAIN] });
+  });
+});
+
+describe('@everyone, which every member present holds', () => {
+  beforeEach(async () => {
+    await query('INSERT INTO empirebot.member (guild_id, user_id, left_at) VALUES ($1, $2, now()) ON CONFLICT DO NOTHING', [
+      GUILD,
+      id(15),
+    ]);
+  });
+
+  it('asks before it is exempted by a setting', async () => {
+    expect(await exempt([GUILD])).toEqual({ ...refusal('confirm_role_settings'), params: { holders: 5, hidden: 0 } });
+    expect(await stored('guard')).toBeUndefined();
+  });
+
+  it('asks before it is given a capability', async () => {
+    const read = await permissions.read({ guildId: GUILD, staff: owner });
+    if (!read.ok) throw new Error(read.reasonKey);
+    const subject = { kind: 'capability', key: 'guard.configure' } as const;
+    const edit = { list: 'role', effect: 'allow', ids: [GUILD] } as const;
+
+    const result = await permissions.edit({ guildId: GUILD, revision: read.revision, staff: owner, subject, edit });
+
+    expect(result).toEqual({ ...refusal('confirm_role_held'), held: [{ roleId: GUILD, count: 5 }] });
+  });
+});
+
 describe('what members get by themselves', () => {
   it('has no permission that Discord gives no name yet', async () => {
     await setPermissions(PLAIN, UNKNOWN_BIT);
@@ -313,6 +419,12 @@ describe('the two origins that change a role', () => {
     await grant(PLAIN, 'guard.configure', 'deny');
 
     expect(await off()).toBe('role_restricts');
+    // Nor is such a role offered in a panel.
+    expect(await asStaff('roles.configure', { roleId: PLAIN, purpose: 'panel' }, OWNER)).toBe('role_restricts');
+  });
+
+  it('changes nothing but a role', async () => {
+    expect(await asSystem('roles.join', { userId: JOINER } as RoleTarget)).toBe('denied');
   });
 });
 
@@ -470,5 +582,13 @@ describe('the role service', () => {
 
     expect(told).toEqual(Array(2).fill({ key: 'roles.alerts.unsafe', params: { role: PLAIN } }));
     expect(added).toEqual([]);
+
+    // Fixed, given again, and unsafe once more: that is news.
+    await setPermissions(PLAIN, 0n);
+    await join(one);
+    await setPermissions(PLAIN, MANAGE_ROLES);
+    await join(one);
+
+    expect(told).toHaveLength(3);
   });
 });

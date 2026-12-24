@@ -22,7 +22,7 @@ import {
 import { errorSummary, type Logger } from '../logger.js';
 import { auditOf, type Outcome, refuse, requestFor, type Staff } from '../services/staff.js';
 import { type AlertLine, declaredNames, identifier, lineOf, listed } from './classify.js';
-import { createStaffNotices } from './staff-notices.js';
+import { channelElseOwner, createStaffNotices } from './staff-notices.js';
 import { createSuspensionAlerts, type Posted } from './suspensions.js';
 
 /** The staff alert channel and what is posted there (docs/contracts/jobs.md, "Change alerts"). */
@@ -394,18 +394,13 @@ function channelOf(context: Context): Pick<AlertService, 'channel' | 'setChannel
 // Apart from the volume of the change alerts, like the other things staff are told of once.
 function tellingOf(context: Context): AlertService['tell'] {
   const { pool, logger } = context.options;
-  const to = (guildId: string, target: AlertTarget, line: AlertLine) =>
-    send(context, guildId, target, [line], postLimit(context));
   return async (guildId, line) => {
     try {
       const destination = await loadAlertDestination(pool, guildId);
       if (!destination) return false;
-      const { channelId, ownerId } = destination;
-      const channel = channelId === null ? 'refused' : await to(guildId, { channelId }, line);
-      if (channel === 'sent') return true;
-      const owner = await to(guildId, { ownerId }, line);
+      const to = (target: AlertTarget) => send(context, guildId, target, [line], postLimit(context));
       // Refused by both is done: no retry would get through.
-      return owner === 'sent' || (owner === 'refused' && channel === 'refused');
+      return (await channelElseOwner(to, destination)).posted !== 'failed';
     } catch (error) {
       logger.warn('alerts.failed', { guildId, ...errorSummary(error) });
       return false;

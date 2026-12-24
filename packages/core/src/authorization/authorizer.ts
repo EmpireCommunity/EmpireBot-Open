@@ -10,7 +10,7 @@ import type {
 import { insertDeniedAttempt, loadAuthorizationFacts, type Pool } from '@empirecommunity/bot-db';
 
 import { errorSummary, type Logger } from '../logger.js';
-import { parseSettings, rolesIn } from '../services/settings.js';
+import { powerListing } from '../services/settings.js';
 import { opensMoreThan } from './channel-access.js';
 import { actorRoleIds, type CapabilityRule, decide } from './decide.js';
 import { createDenialLog } from './denial-log.js';
@@ -48,18 +48,6 @@ type PowerModules = readonly (ModuleManifest & { readonly settings: NonNullable<
 
 const powerModulesOf = (manifests: readonly ModuleManifest[]): PowerModules =>
   manifests.filter((manifest): manifest is PowerModules[number] => (manifest.settings?.powerRoles?.length ?? 0) > 0);
-
-// The capabilities of the modules whose settings list the role, on or off; null when one cannot be read.
-function rolePowerOf(powered: PowerModules, roleId: string, facts: AuthorizationFacts): readonly string[] | null {
-  const capabilities: string[] = [];
-  for (const { id, settings } of powered) {
-    const parsed = parseSettings(settings, facts.powerSettings.find(({ moduleId }) => moduleId === id) ?? null);
-    if (!parsed.ok) return null;
-    const listed = (settings.powerRoles ?? []).some((key) => rolesIn(parsed.value, key).includes(roleId));
-    if (listed) capabilities.push(settings.capability);
-  }
-  return capabilities;
-}
 
 // A staff member gives or takes no role that opens a channel they have less of, read from Discord at that moment.
 async function channelAccess(
@@ -139,7 +127,10 @@ export function createAuthorizer(options: AuthorizerOptions): Authorizer {
       const facts = await loadAuthorizationFacts(pool, queryOf(request, bot, powered));
       const { actor, target } = request;
       const originDeclared = actor.kind === 'system' && origins.has(`${actor.origin} ${request.capability}`);
-      const rolePower = target && 'roleId' in target ? rolePowerOf(powered, target.roleId, facts) : [];
+      // Of the modules whose settings list the role, on or off.
+      const listing =
+        target && 'roleId' in target ? powerListing(powered, facts.powerSettings, [target.roleId]) : [];
+      const rolePower = listing?.map((settings) => settings.capability) ?? null;
       const circumstances = { capability, botUserId: bot, originDeclared, requireTwoFactor, now: now(), rolePower };
       // Discord is asked only about a change that everything else allows.
       return decide(request, facts, circumstances) ?? (await channelAccess(options.channels, request, facts));

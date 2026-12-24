@@ -16,7 +16,7 @@ defineModule({
   id: 'moderation',               // kebab-case, unique; downstream ids start with "x-"
   intents: [...],                 // gateway intents it needs
   botPermissions: [...],          // permissions its features need, for the install link and diagnostics
-  settings: { version: 1, schema, defaults, upgrade, capability: 'moderation.configure', announce: ['logChannelId'], powerRoles: [] },
+  settings: { version: 1, schema, defaults, upgrade, capability: 'moderation.configure', announce: ['logChannelId'], powerRoles: [], selfRoles: {} },
   capabilities: [{ key: 'moderation.ban', sensitive: true }, { key: 'moderation.configure', sensitive: false }],
   commands: [{ key: 'moderation.ban', capability: 'moderation.ban', cooldownSeconds: 3, defer: 'ephemeral' }],
   actions: [...],                 // action types it handles (jobs.md)
@@ -69,6 +69,10 @@ arrive with their first producer ([jobs.md](jobs.md)).
   roles). [Role contents](permissions.md#role-contents) reads them for every installed module, on or off, and saving them
   takes the server's permission revision lock ([permissions.md](permissions.md#changing-grants-and-command-rules)). A
   module that reads roles without declaring them does not pass review.
+- `settings.selfRoles` (optional) maps a key to how members get its roles by themselves: `join`, `verification` or
+  `panel`. A role added under it is checked for that way ([role contents](permissions.md#role-contents)) before it is
+  saved, and [/bot permissions](permissions.md#changing-grants-and-command-rules) refuses it a capability. A key of
+  `selfRoles` or `powerRoles` is top-level and holds a role id, a list of ids or null; any other shape is not read.
 - `settings.schema` is an object schema. `settings.announce` (optional) lists top-level keys of it
   ([change alerts](jobs.md#change-alerts)); a change anywhere inside a listed key counts. A name the schema does not
   have, or a repeated one, fails the boot, as does a `capability` the module does not declare.

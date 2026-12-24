@@ -211,6 +211,11 @@ bot asks:
 - A channel overwrite that only opens a channel, added after a role was offered, does not make it unsafe: it opens that
   channel to whoever can choose the role.
 - A role given by hand while a temporary one is open is removed at its end.
+- Discord leaves out the channels that the bot cannot view, so giving a role by hand does not check them: a staff
+  member can give a role that opens a channel hidden from both.
+- Only the channels where an overwrite allows the role are compared. A role with `View Channel` for the whole server,
+  where `@everyone` has none, opens a channel that denies the staff member's own role.
+- Discord's own AutoMod has exempt roles, which this bot does not read: a role with no permission can carry that.
 - Verification protects nothing where `@everyone` already sees the channels; the screen says so.
 
 ## Changes this makes elsewhere

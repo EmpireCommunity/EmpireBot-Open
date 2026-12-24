@@ -18,7 +18,7 @@ export interface ChannelOverwrites {
 }
 
 export interface RolePort {
-  /** Every channel of the server with its role and member overwrites, read from Discord now. */
+  /** The channels of the server that the bot can view, with their role and member overwrites, read from Discord now. */
   channels(guildId: string, signal: AbortSignal): Promise<readonly ChannelOverwrites[]>;
   /** One role, never the member's whole list. */
   addRole(person: Person, roleId: string, options: CallOptions): Promise<CallResult>;
