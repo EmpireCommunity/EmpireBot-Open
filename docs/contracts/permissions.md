@@ -200,7 +200,7 @@ Who may add, change or remove an entry (each one is authorized; an entry sent ba
   a capability.
 - A rule for a command that accepts none ([member data and preferences](#command-rules)) is refused.
 - **Roles members get by themselves** (join, verification and panel roles, [joining-roles.md](joining-roles.md)) take no
-  capability: adding an `allow` for one is refused, never a `deny`, a removal or an entry sent back unchanged. The refusal
+  capability: adding an `allow` for one, or turning a `deny` into one, is refused, never a `deny`, a removal or an entry sent back unchanged. The refusal
   names the setting that holds the role. It comes after the role was found, so its id is of a real role and is recorded
   as such (`namesRealEntry`). Settings that cannot be read do not refuse the grant: the check at each giving
   stands. The other way round, a module that saves a `powerRoles` setting refuses such a role. **All these writes,

@@ -85,7 +85,7 @@ Rules: [joining-roles.md](joining-roles.md#stored-data).
 
 | Table | Personal data: purpose, retention, on erase |
 |---|---|
-| `member.pending` (new column; empty means unknown) | to see screening end; as the member row; deleted |
+| `member.pending` (new column; empty means unknown) | to see screening end; as the member row; kept while the member is in the server, as the id and roles are |
 | `temporary_role` | server, member, role, who gave it, end: to remove the role on time; until 1 day after it is closed; **kept while open**, so that erasing does not make a role permanent; the giver is removed |
 
 The member's temporary roles (role, end; no staff id) are part of "my data". A removed server loses all of it.

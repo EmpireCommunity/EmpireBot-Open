@@ -47,7 +47,8 @@ All three capabilities are **sensitive**. Replies are ephemeral.
 
 - **Join roles** wait for rules screening: none while the member is `pending`, given when that ends; **an unknown `pending`
   counts as pending**. A join found by the synchronization after a gap counts too, when it is at most 24 hours old and
-  later than the setting. Members already known are never given a join role again, so one that staff removed stays
+  later than the setting. **Screening ends only when a stored `true` becomes `false`**: from unknown to `false` gives
+  nothing, except for such a recent join. Members already known are never given a join role again, so one that staff removed stays
   removed.
 - **Raid pause** (a setting, on by default): after 50 joins in 1 minute no join role is given for 10 minutes and staff are
   told. Who would have got one in that time gets none: they verify, or staff give it. Until anti-raid exists, a join role
@@ -182,7 +183,7 @@ mirror already holds each member's current roles.
 
 | Data | Purpose | Retention | On erase |
 |---|---|---|---|
-| `member.pending` (new mirror column) | to see screening end, also across a restart | as the [member row](data.md#tables-of-f0) | deleted |
+| `member.pending` (new mirror column) | to see screening end, also across a restart | as the [member row](data.md#tables-of-f0) | kept while the member is in the server, as the id and roles are; deleted with the row |
 | `temporary_role` (slice 3): server, member, role, given by, end, state `pending`, `active` or closed | to remove the role on time | until a day after it is closed | **kept while open**, so that erasing does not make a role permanent; the giver is removed |
 | `audit_event`: staff grants and removals, and each temporary role that ends | accountability | 1 year | pseudonymized |
 
