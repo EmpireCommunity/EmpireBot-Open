@@ -90,7 +90,7 @@ export function createRoleService(options: RoleServiceOptions): RoleService {
     const until = await port.timedOutUntil(person, AbortSignal.timeout(callLimitMs));
     if (until !== null && Date.parse(until) > now()) return unverified('timedOut');
     const young = minAccountAgeDays > 0 && now() - createdAt(person.userId) < minAccountAgeDays * DAY_MS;
-    return young ? unverified('tooNew', { days: minAccountAgeDays }) : null;
+    return young ? unverified('tooNew', { count: minAccountAgeDays }) : null;
   }
 
   async function add(

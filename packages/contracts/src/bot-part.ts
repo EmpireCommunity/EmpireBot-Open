@@ -1,5 +1,6 @@
 import type { InteractionContext, MemberActor } from './authorization.js';
 import type { MessageHandler } from './messages.js';
+import type { MemberArrival } from './mirror.js';
 import type { Gender } from './records.js';
 
 /**
@@ -117,6 +118,8 @@ export interface ComponentContext extends ReplyingContext {
   readonly shortId: string;
   /** What was chosen in a select menu; empty for a button. */
   readonly values: readonly string[];
+  /** The message that holds the component: a copy elsewhere has the same custom id and another message id. */
+  readonly messageId: string;
   /** Replaces the message that holds the component. */
   update(message: MessageSpec): Promise<void>;
   showModal(modal: ModalSpec): Promise<void>;
@@ -144,6 +147,18 @@ export type ComponentHandler = (context: ComponentContext) => Promise<void>;
 export type ModalHandler = (context: ModalContext) => Promise<void>;
 export type AutocompleteHandler = (context: AutocompleteContext) => Promise<void>;
 
+/**
+ * What a module does about members and roles. Called only for servers where it is on, after the mirror was written; an
+ * event is a hint, and what matters is read from the mirror or from Discord.
+ */
+export interface MemberHandler {
+  arrived(guildId: string, arrivals: readonly MemberArrival[]): Promise<void>;
+  /** A role was made or changed. */
+  rolesChanged?(guildId: string): Promise<void>;
+  /** The process is ending: nothing new is started. */
+  stop?(): Promise<void>;
+}
+
 /** Handlers by command key and by action. They must match the manifest exactly, or the boot fails. */
 export interface BotPart {
   readonly moduleId: string;
@@ -153,6 +168,7 @@ export interface BotPart {
   /** Buttons and select menus. */
   readonly components?: Readonly<Record<string, ComponentHandler>>;
   readonly modals?: Readonly<Record<string, ModalHandler>>;
+  readonly members?: MemberHandler;
   /** The manifest then declares the `GuildMessages` intent. */
   readonly messages?: MessageHandler;
 }

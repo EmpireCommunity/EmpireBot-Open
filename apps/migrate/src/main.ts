@@ -10,6 +10,7 @@ import { sampleMigrations, sharedMigrations } from '@empirecommunity/bot-db';
 import { automodDataManifest } from '@empirecommunity/bot-modules/automod';
 import { messageLogDataManifest } from '@empirecommunity/bot-modules/message-log';
 import { moderationManifest } from '@empirecommunity/bot-modules/moderation';
+import { rolesManifest } from '@empirecommunity/bot-modules/roles';
 import { sampleDataManifest } from '@empirecommunity/bot-modules/sample';
 
 // Installed modules: an explicit list, the same as in apps/bot. Manifests only (docs/contracts/packages.md).
@@ -17,6 +18,7 @@ const manifests = [
   coreManifest,
   sampleDataManifest,
   moderationManifest,
+  rolesManifest,
   messageLogDataManifest,
   automodDataManifest,
 ];

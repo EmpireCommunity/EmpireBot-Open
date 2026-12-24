@@ -51,6 +51,9 @@ export interface RolesView {
   readonly revision: number;
   readonly settings: RolesSettings;
   readonly warnings: readonly RoleWarning[];
+  /** Those the server and the bot's view of it have now: a screen shows no other as chosen. */
+  readonly roleIds: readonly string[];
+  readonly channelIds: readonly string[];
   /** The channels each chosen role opens. */
   readonly opens: readonly { readonly roleId: string; readonly channelId: string }[];
 }
@@ -197,7 +200,9 @@ export function createRoleSetup(options: RoleSetupOptions): RoleSetup {
       const channels = await channelsOf(request.guildId);
       const { revision, value: settings } = current;
       const warnings = warningsOf(found.server, request.guildId, found.botId, settings, channels);
-      return { ok: true, revision, settings, warnings, opens: opensOf(settings, channels) };
+      const roleIds = found.server.roles.map(({ roleId }) => roleId);
+      const channelIds = channels.map(({ channelId }) => channelId);
+      return { ok: true, revision, settings, warnings, roleIds, channelIds, opens: opensOf(settings, channels) };
     },
 
     async save({ revision, patch, confirmed, ...request }) {

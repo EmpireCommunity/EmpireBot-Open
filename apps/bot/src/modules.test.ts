@@ -8,7 +8,10 @@ const translator = createTranslator(readCatalogs(catalogTrees));
 
 describe('the installed bot', () => {
   it('passes every boot check with the shipped catalogs, and has the 8 commands of moderation', () => {
-    const installed = installedModules({} as Parameters<typeof installedModules>[0]);
+    const installed = installedModules(
+      {} as Parameters<typeof installedModules>[0],
+      {} as Parameters<typeof installedModules>[1],
+    );
     expect(installed.map(({ manifest }) => manifest)).toEqual([...installedManifests]);
 
     const registry = createRegistry(installed, translator);

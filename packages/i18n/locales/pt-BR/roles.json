@@ -1,5 +1,89 @@
 {
   "alerts": {
-    "unsafe": "O cargo <@&{{role}}> está configurado para ser dado automaticamente, mas deixou de ser seguro, então o bot parou de dá-lo. Confira as permissões dele, os canais que ele libera e as capacidades que tem."
+    "unsafe": "O cargo <@&{{role}}> está configurado para ser dado automaticamente, mas deixou de ser seguro, então o bot parou de dá-lo. Confira as permissões dele, os canais que ele libera e as capacidades que tem.",
+    "raid": "Muita gente entrou de uma vez: nenhum cargo de entrada será dado por 10 minutos. Quem entrou nesse período pode se verificar, ou a equipe pode dar o cargo.",
+    "dropped_one": "{{count}} membro ficou sem cargo de entrada: entrou gente demais de uma vez.",
+    "dropped_other": "{{count}} membros ficaram sem cargo de entrada: entrou gente demais de uma vez.",
+    "staffBelow": "O cargo de equipe <@&{{role}}> está abaixo do cargo do bot, então quem tivesse o token do bot poderia dá-lo. Suba-o acima do cargo do bot.",
+    "dropped_many": "{{count}} membros ficaram sem cargo de entrada: entrou gente demais de uma vez."
+  },
+  "commands": {
+    "name": "cargos",
+    "description": "Cargos de entrada e verificação",
+    "settings": {
+      "name": "configurar",
+      "description": "Configurar cargos de entrada e verificação"
+    },
+    "verify": {
+      "name": "verificar",
+      "description": "Receber o cargo de verificação"
+    }
+  },
+  "settings": {
+    "screen": "Entrada e cargos",
+    "noJoinRole": "Cargo de entrada: nenhum",
+    "joinRole": "Cargo de entrada: <@&{{role}}>",
+    "noVerifyRole": "Cargo de verificação: nenhum",
+    "verifyRole": "Cargo de verificação: <@&{{role}}>",
+    "posted": "Botão publicado para <#{{channel}}>",
+    "notPosted": "Botão ainda não publicado em <#{{channel}}>",
+    "raid": {
+      "on": "Pausa antiraid: ligada (50 entradas em 1 minuto param os cargos de entrada por 10 minutos)",
+      "off": "Pausa antiraid: desligada"
+    },
+    "raidButton": {
+      "on": "Ligar a pausa antiraid",
+      "off": "Desligar a pausa antiraid"
+    },
+    "postButton": "Publicar o botão",
+    "confirm": "Salvar mesmo assim",
+    "back": "Voltar",
+    "opens": "<@&{{role}}> libera <#{{channel}}>",
+    "moreOpens_one": "e mais {{count}} canal",
+    "moreOpens_other": "e mais {{count}} canais",
+    "moreWarnings_one": "e mais {{count}} aviso",
+    "moreWarnings_other": "e mais {{count}} avisos",
+    "native": "-# O Discord pode bastar: nível de verificação e triagem de regras não precisam de bot. Deixe o cargo do bot logo acima dos cargos que ele dá e abaixo de todo cargo de equipe.",
+    "pick": {
+      "join": "Cargos de entrada (até 3)",
+      "verifyRole": "Cargo de verificação",
+      "channel": "Canal do botão",
+      "age": "Idade mínima da conta"
+    },
+    "age": {
+      "0": "Qualquer idade de conta",
+      "1": "Conta com pelo menos 1 dia",
+      "7": "Conta com pelo menos 7 dias",
+      "30": "Conta com pelo menos 30 dias"
+    },
+    "warnings": {
+      "noManageRoles": "⚠ O bot não tem Gerenciar cargos.",
+      "noChannel": "⚠ O bot não consegue ver e escrever no canal de verificação.",
+      "roleAbove": "⚠ <@&{{role}}> não está abaixo do cargo do bot, então o bot não consegue dá-lo.",
+      "staffBelow": "⚠ O cargo de equipe <@&{{role}}> está abaixo do cargo do bot. Suba-o.",
+      "openServer": "⚠ Todo mundo já vê alguns canais: a verificação não protege esses."
+    },
+    "errors": {
+      "unavailable": "Não deu para ler o servidor agora. Tente de novo em instantes.",
+      "botChannel": "O bot não consegue ver e escrever nesse canal.",
+      "actorChannel": "Você não consegue ver e escrever nesse canal, então não pode escolhê-lo.",
+      "notConfigured": "Escolha primeiro um cargo de verificação e um canal.",
+      "postFailed": "O Discord não aceitou a mensagem. Confira as permissões do bot no canal."
+    },
+    "moreOpens_many": "e mais {{count}} canais",
+    "moreWarnings_many": "e mais {{count}} avisos"
+  },
+  "verification": {
+    "message": "Aperte o botão abaixo para se verificar e liberar o acesso.",
+    "button": "Verificar"
+  },
+  "verify": {
+    "done": "Verificação concluída.",
+    "pending": "Aceite primeiro as regras do servidor e tente de novo.",
+    "timedOut": "Não dá para se verificar enquanto você está de castigo.",
+    "tooNew_one": "Sua conta precisa ter pelo menos {{count}} dia para se verificar aqui.",
+    "tooNew_other": "Sua conta precisa ter pelo menos {{count}} dias para se verificar aqui.",
+    "inProgress": "Sua verificação já está em andamento.",
+    "tooNew_many": "Sua conta precisa ter pelo menos {{count}} dias para se verificar aqui."
   }
 }
