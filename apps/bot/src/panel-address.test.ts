@@ -7,13 +7,23 @@ import { withPanelAddress } from './panel-address.js';
 const translator = createTranslator(readCatalogs(catalogTrees), () => undefined);
 
 describe('the address in the two-factor refusal', () => {
-  it.each(['en', 'pt-BR'])('is said in %s when PUBLIC_URL is set', (locale) => {
-    const text = withPanelAddress(translator, 'https://staff.example.invalid').translate(
-      locale,
-      'errors.two_factor_required',
-    );
+  // Between angle brackets Discord links it with no preview. Nothing escapes it, so a `_` stays as it is.
+  const address = 'https://staff.example.invalid/the_staff';
 
-    expect(text).toContain('<https://staff.example.invalid>');
+  it.each(['en', 'pt-BR'])('is said in %s when PUBLIC_URL is set', (locale) => {
+    const text = withPanelAddress(translator, address).translate(locale, 'errors.two_factor_required');
+
+    expect(text).toContain(`<${address}>`);
+    expect(text).not.toContain('{');
+  });
+
+  it('is that of the configuration, whatever a caller passes', () => {
+    const text = withPanelAddress(translator, address).translate('en', 'errors.two_factor_required', {
+      url: 'https://elsewhere.invalid',
+    });
+
+    expect(text).toContain(`<${address}>`);
+    expect(text).not.toContain('elsewhere');
   });
 
   it('is left out without PUBLIC_URL, and no other text changes', () => {
