@@ -370,9 +370,10 @@ describe('the data of a member and of a server', () => {
     for (const guildId of [HERE, THERE]) {
       await query('INSERT INTO empirebot.automod_state (guild_id) VALUES ($1)', [guildId]);
     }
-    await query('UPDATE empirebot.guild SET left_at = now() WHERE id = $1', [HERE]);
+    // The database judges that with its own clock.
+    await query(`UPDATE empirebot.guild SET left_at = now() - interval '31 days' WHERE id = $1`, [HERE]);
 
-    await service({ now: () => new Date(Date.now() + 31 * DAY), manifests }).purge();
+    await service().purge();
 
     expect(await count('guild', `id = ${HERE}`)).toBe(0);
     expect(await count('message_log_version')).toBe(0);

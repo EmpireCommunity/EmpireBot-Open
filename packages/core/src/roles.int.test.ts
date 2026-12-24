@@ -39,6 +39,9 @@ const TABLES = [
   'staff_suspension',
   'moderation_case',
   'moderation_counter',
+  'message_log_message',
+  'message_log_version',
+  'automod_state',
 ];
 
 // docs/contracts/runtime.md, "Database roles": S select, I insert, U update, D delete. Until the panel is built web
@@ -64,6 +67,9 @@ const RIGHTS: Record<string, { bot: string; web: string }> = {
   staff_suspension: { bot: 'SIUD', web: '' },
   moderation_case: { bot: 'SIUD', web: '' },
   moderation_counter: { bot: 'SIUD', web: '' },
+  message_log_message: { bot: 'SIUD', web: '' },
+  message_log_version: { bot: 'SIUD', web: '' },
+  automod_state: { bot: 'SIUD', web: '' },
   // web inserts by column only, never the date: see COLUMN_RIGHTS.
   staff_verification: { bot: 'SD', web: 'SD' },
   schema_migration: { bot: '', web: '' },
