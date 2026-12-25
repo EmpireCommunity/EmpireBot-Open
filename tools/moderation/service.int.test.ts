@@ -1361,6 +1361,28 @@ describe('a punishment by a rule', () => {
     expect(await punishments.punish(request('ban', MANY[1]))).toMatchObject({ ok: true, state: 'applied' });
   });
 
+  it('does not ban when an unmute starts after the case was written', async () => {
+    const punishments = rules();
+    await punishments.punishByRule(found('mute'));
+    let answer: () => void = () => undefined;
+    say.beforeAnswer = () => new Promise<void>((resolve) => (answer = resolve));
+    let unmuting: Promise<unknown> = Promise.resolve();
+    say.message = async () => {
+      unmuting = punishments.undo({ staff: staff(), kind: 'mute', targetId: MEMBER, reason: REASON });
+      await expect.poll(() => calls).toContain('untimeout');
+      return true;
+    };
+    calls = [];
+    say.beforeAnswer = () => new Promise<void>((resolve) => (answer = resolve));
+
+    const outcome = await punishments.punishByRule(found('ban'));
+    answer();
+    await unmuting;
+
+    expect(outcome).toMatchObject({ ok: true, state: 'failed' });
+    expect(calls).not.toContain('addBan');
+  });
+
   it('saves the ban again only after a reservation under way, which cannot write the stop back', async () => {
     await rules().punishByRule(found('ban', MANY[0]));
     const reserving = await database.pool('empirebot_bot').connect();

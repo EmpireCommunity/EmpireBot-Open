@@ -31,6 +31,7 @@ import { intentsOf } from './intents.js';
 import { createMemberEvents } from './member-events.js';
 import { type ChannelPlace, createMessagePipeline } from './message-pipeline.js';
 import { createMirror } from './mirror.js';
+import { type AutomodPort, createAutomodPort } from './automod-port.js';
 import { createModerationPort, guildViewOf } from './moderation-port.js';
 import { pause } from './pause.js';
 import type { GatewayPorts } from './ports.js';
@@ -72,6 +73,10 @@ export interface BotApp {
   botUserId(): string | undefined;
   /** What the moderation service asks of Discord; it fails while the bot is not connected. */
   readonly moderation: ModerationPort;
+  /** What automod asks of Discord; it fails while the bot is not connected. */
+  readonly automod: AutomodPort;
+  /** The language a server reads in. */
+  serverLocale(guildId: string): Promise<string>;
   /** The role changes and channel reads; they fail while the bot is not connected. */
   readonly roles: RolePort;
   /**
@@ -267,6 +272,13 @@ export function createBotApp(options: BotAppOptions): BotApp {
   });
   const roles = createRolePort((guildId) => serving(guildId).rest);
 
+  const automod = createAutomodPort(serving);
+  const serverLocale = async (guildId: string) => {
+    const { guild } = serving(guildId);
+    const query = { guildId, userId: '0', userLocale: '', guildLocale: guild.preferredLocale };
+    return (await options.ports.resolveLocale(query)).guild;
+  };
+
   const postMessage: BotApp['postMessage'] = async (guildId, channelId, moduleId, spec, signal) => {
     const { rest, guild } = serving(guildId);
     const query = { guildId, userId: '0', userLocale: '', guildLocale: guild.preferredLocale };
@@ -380,6 +392,8 @@ export function createBotApp(options: BotAppOptions): BotApp {
   return {
     fatal,
     moderation,
+    automod,
+    serverLocale,
     roles,
     sendAlert,
     postMessage,

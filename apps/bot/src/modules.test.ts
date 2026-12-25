@@ -12,6 +12,7 @@ describe('the installed bot', () => {
       {} as Parameters<typeof installedModules>[0],
       {} as Parameters<typeof installedModules>[1],
       {} as Parameters<typeof installedModules>[2],
+      { messages: { stage: 'guard' } } as Parameters<typeof installedModules>[3],
     );
     expect(installed.map(({ manifest }) => manifest)).toEqual([...installedManifests]);
 
@@ -20,6 +21,7 @@ describe('the installed bot', () => {
     for (const name of ['ban', 'unban', 'kick', 'mute', 'unmute', 'warn', 'unwarn', 'history']) {
       expect(registry.command('chat', `moderation.${name}`)?.moduleId).toBe('moderation');
     }
+    expect(registry.command('chat', 'automod.settings')?.moduleId).toBe('automod');
     expect(registry.command('chat', 'sample.hello')).toBeUndefined();
   });
 });

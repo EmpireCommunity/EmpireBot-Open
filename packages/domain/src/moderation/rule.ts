@@ -7,6 +7,7 @@ import {
   reserveCase,
   resumeRuleBans,
 } from '@empirecommunity/bot-db';
+import { DEFAULT_AUTOMOD_LIMIT } from '@empirecommunity/bot-core';
 
 import {
   authorizeStaff,
@@ -66,8 +67,6 @@ export type RulePunished = Punished & { readonly kind: 'mute' | 'ban' };
 
 /** The mute given instead of a ban once automatic bans are stopped. */
 export const STOPPED_BAN_MUTE_SECONDS = 86_400;
-/** Automatic bans, and mutes apart, in the window of punishments, when the host sets none. */
-const RULE_LIMIT = 10;
 const LONGEST: Readonly<Record<RulePunishment['kind'], number>> = { mute: 28 * 86_400, ban: 90 * 86_400 };
 /** As much as Discord deletes with a ban. */
 const MAX_DELETE_SECONDS = 604_800;
@@ -171,7 +170,7 @@ async function carryOut(
     requestId: requestIdOf(request),
     at,
     endsAt: new Date(at.getTime() + durationSeconds * 1000),
-    punishments: context.limit.rules ?? RULE_LIMIT,
+    punishments: context.limit.rules ?? DEFAULT_AUTOMOD_LIMIT,
     windowMinutes: context.limit.windowMinutes,
     capability: CAPABILITIES[kind],
   };
@@ -189,7 +188,9 @@ async function carryOut(
   }
   if (reserved.status === 'duplicate') return ruled(reserved.case);
   if (reserved.stoppedBans) void tellStopped(context, guildId, rule);
-  const done = await apply(context, request, reserved.case, asked.present);
+  // An unmute that started after the last check: the ban is not made, and the case closes as failed.
+  const withdrawn = () => yieldsToStaff(context, request) !== null;
+  const done = await apply(context, { ...request, withdrawn }, reserved.case, asked.present);
   tellPunished(context, reserved.case, done.state);
   return ruled(reserved.case, done);
 }

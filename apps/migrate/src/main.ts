@@ -7,7 +7,7 @@ import {
 } from '@empirecommunity/bot-core';
 import { migrate } from '@empirecommunity/bot-core/queues';
 import { sampleMigrations, sharedMigrations } from '@empirecommunity/bot-db';
-import { automodDataManifest } from '@empirecommunity/bot-modules/automod';
+import { automodManifest } from '@empirecommunity/bot-modules/automod';
 import { messageLogDataManifest } from '@empirecommunity/bot-modules/message-log';
 import { moderationManifest } from '@empirecommunity/bot-modules/moderation';
 import { rolesManifest } from '@empirecommunity/bot-modules/roles';
@@ -21,8 +21,8 @@ const manifests = [
   moderationManifest,
   rolesManifest,
   welcomeManifest,
+  automodManifest,
   messageLogDataManifest,
-  automodDataManifest,
 ];
 
 await runProcess('migrate', async () => {

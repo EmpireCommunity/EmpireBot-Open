@@ -26,3 +26,7 @@ export { createGreeter, GREETING_INTERVAL_MS, GREETINGS_NAMED } from './welcome/
 export type { Greeter, GreeterOptions, Greeting, WelcomeSettings } from './welcome/greeter.js';
 export { createWelcomeSetup } from './welcome/setup.js';
 export type { WelcomeSetup, WelcomeSetupOptions, WelcomeView } from './welcome/setup.js';
+export * from './automod/rules.js';
+export * from './automod/bait.js';
+export * from './automod/stage.js';
+export * from './automod/setup.js';

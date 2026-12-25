@@ -4,6 +4,10 @@ import { loadStaffFacts, type Pool, type StaffMemberFacts, type StaffServer } fr
 import { holdsCapability } from './holding.js';
 import { STAFF_PERMISSIONS } from './permissions.js';
 
+/** A staff role: one with a permission of the STAFF list or granted a sensitive capability. @everyone is none. */
+export const isStaffRole = (guildId: string, roleId: string, permissions: bigint | string, granted: boolean): boolean =>
+  roleId !== guildId && (granted || (BigInt(permissions) & STAFF_PERMISSIONS) !== 0n);
+
 /**
  * Who is staff in a server (docs/contracts/permissions.md, "Staff roles"): the list every contract means by "staff
  * role". `grantedRoleIds` are those granted a sensitive capability. A role nobody can resolve counts, as it may be any.
@@ -16,7 +20,7 @@ export function isStaffMember(guildId: string, userId: string, facts: StaffMembe
   return facts.roleIds.some((roleId) => {
     if (roleId === guildId) return false;
     const permissions = roles.get(roleId);
-    return permissions === undefined || (permissions & STAFF_PERMISSIONS) !== 0n || granted.has(roleId);
+    return permissions === undefined || isStaffRole(guildId, roleId, permissions, granted.has(roleId));
   });
 }
 

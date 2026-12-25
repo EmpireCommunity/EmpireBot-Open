@@ -74,6 +74,8 @@ export interface StaffMemberFacts {
   /** The roles granted (`allow`) one of the capabilities asked about. */
   readonly grantedRoleIds: readonly string[];
   readonly suspended: boolean;
+  /** The mirror this was read from is not fresh: a role given meanwhile may be missing. */
+  readonly mirrorStale?: boolean;
 }
 
 const STAFF_MEMBER = `
@@ -85,7 +87,10 @@ SELECT owner_id::text AS "ownerId",
   (SELECT coalesce(jsonb_agg(role_id::text), '[]') FROM empirebot.permission_grant
     WHERE guild_id = $1 AND effect = 'allow' AND capability = ANY($3::text[])) AS "grantedRoleIds",
   EXISTS (SELECT 1 FROM empirebot.staff_suspension
-           WHERE guild_id = $1 AND user_id = $2 AND lifted_at IS NULL AND suspends) AS suspended
+           WHERE guild_id = $1 AND user_id = $2 AND lifted_at IS NULL AND suspends) AS suspended,
+  NOT EXISTS (SELECT 1 FROM empirebot.guild_sync
+               WHERE guild_id = $1 AND synced_at IS NOT NULL AND state = 'fresh'
+                 AND heartbeat_at > now() - interval '60 seconds') AS "mirrorStale"
   FROM empirebot.guild WHERE id = $1`;
 
 /** Everything that says whether a member is staff; null for a server nobody knows. */

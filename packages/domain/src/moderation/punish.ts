@@ -118,7 +118,10 @@ const noticeOf = ({ kind, number, reason, endsAt }: ModerationCase, applied = tr
   applied,
 });
 
-type Delivery = Pick<PunishRequest, 'notice' | 'deleteMessageSeconds'>;
+type Delivery = Pick<PunishRequest, 'notice' | 'deleteMessageSeconds'> & {
+  /** Asked right before the call of a ban: whether something came up since the case was written. */
+  readonly withdrawn?: () => boolean;
+};
 
 async function call(context: Context, request: Delivery, theCase: ModerationCase, signal: AbortSignal) {
   const { port } = context;
@@ -127,6 +130,7 @@ async function call(context: Context, request: Delivery, theCase: ModerationCase
   if (signal.aborted) return 'unknown';
   try {
     if (theCase.kind === 'ban') {
+      if (request.withdrawn?.()) return 'refused';
       return await port.addBan(person, { ...options, deleteMessageSeconds: request.deleteMessageSeconds ?? 0 });
     }
     if (theCase.kind === 'kick') return await port.kick(person, options);

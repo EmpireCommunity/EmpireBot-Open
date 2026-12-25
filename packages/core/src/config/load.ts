@@ -226,11 +226,14 @@ function readAlertVolume(env: Environment) {
   return { volume, problems };
 }
 
+/** Automatic bans, and mutes apart, in the window of punishments, when the host sets none. */
+export const DEFAULT_AUTOMOD_LIMIT = 10;
+
 // docs/contracts/moderation.md, "Limit and suspension".
 function readPunishmentLimit(env: Environment) {
   const problems: ConfigProblem[] = [];
-  const read = (key: string, max: number) => {
-    const value = isSet(env, key) ? (env[key] ?? '') : '10';
+  const read = (key: string, max: number, fallback = 10) => {
+    const value = isSet(env, key) ? (env[key] ?? '') : String(fallback);
     const number = /^[0-9]{1,4}$/.test(value) ? Number(value) : 0;
     if (number < 1 || number > max) problems.push({ key, reason: `must be a number from 1 to ${max}` });
     return number;
@@ -238,7 +241,7 @@ function readPunishmentLimit(env: Environment) {
   const limit = {
     punishments: read('PUNISHMENT_LIMIT', 100),
     windowMinutes: read('PUNISHMENT_WINDOW_MINUTES', 1440),
-    rules: read('AUTOMOD_LIMIT', 100),
+    rules: read('AUTOMOD_LIMIT', 100, DEFAULT_AUTOMOD_LIMIT),
   };
   return { limit, problems };
 }
@@ -285,7 +288,7 @@ function load(processName: ProcessName, env: Environment) {
   const none = { volume: { threshold: 10, windowMinutes: 10 }, problems: [] };
   const alerts = processName === 'bot' ? readAlertVolume(env) : none;
   const punishments =
-    processName === 'bot' ? readPunishmentLimit(env) : { limit: { punishments: 10, windowMinutes: 10, rules: 10 }, problems: [] };
+    processName === 'bot' ? readPunishmentLimit(env) : { limit: { punishments: 10, windowMinutes: 10, rules: DEFAULT_AUTOMOD_LIMIT }, problems: [] };
   const grace = processName === 'migrate' ? readGraceDays(env) : { days: DEFAULT_GRACE_DAYS, problems: [] };
   const cases = readCaseDays(env, processName);
   const messages = processName === 'migrate' ? readMessageLogDays(env) : { days: 7, problems: [] };

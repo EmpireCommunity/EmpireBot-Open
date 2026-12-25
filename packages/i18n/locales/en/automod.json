@@ -1,0 +1,112 @@
+{
+  "commands": {
+    "name": "automod",
+    "description": "Bait channel, floods and repeated messages",
+    "settings": {
+      "name": "settings",
+      "description": "Set up the automatic rules"
+    }
+  },
+  "settings": {
+    "screen": "Automod",
+    "back": "Back",
+    "confirm": "Confirm",
+    "resume": "Resume automatic bans",
+    "section": {
+      "flood": "Flood",
+      "repeated": "Repeated messages",
+      "bait": "Bait channel",
+      "exempt": "Exempt roles and channels"
+    },
+    "flood": {
+      "off": "Flood: off",
+      "on": "Flood: {{messages}} messages in {{seconds}} s"
+    },
+    "repeated": {
+      "off": "Repeated messages: off",
+      "on": "Repeated messages: {{messages}} equal ones in {{seconds}} s"
+    },
+    "bait": {
+      "off": "Bait channel: off",
+      "on": "Bait channel: <#{{id}}>",
+      "notice": "Post a notice in the channel telling people not to write there."
+    },
+    "does": {
+      "delete": "→ delete",
+      "mute_10m": "→ delete and mute for 10 minutes",
+      "mute_1h": "→ delete and mute for 1 hour",
+      "mute_1d": "→ delete and mute for 1 day",
+      "mute_1w": "→ delete and mute for 1 week",
+      "ban_1d": "→ delete and ban for 1 day",
+      "ban_3d": "→ delete and ban for 3 days",
+      "ban_1w": "→ delete and ban for 1 week",
+      "ban_2w": "→ delete and ban for 2 weeks",
+      "ban_30d": "→ delete and ban for 30 days"
+    },
+    "exempt": "Exempt roles: {{roles}}. Exempt channels: {{channels}}.",
+    "staffExempt": "Staff roles, which no rule acts on ({{count}}):",
+    "hidden": "Channels hidden from the bot, which no rule covers ({{count}}):",
+    "named": {
+      "role": "• <@&{{id}}>",
+      "channel": "• <#{{id}}>",
+      "more": "and {{count}} more"
+    },
+    "needsModeration": "⚠ The moderation module is off: messages are deleted, but nobody is muted or banned.",
+    "noContent": "⚠ This bot does not read message content, so repeated messages are not detected.",
+    "missingPermissions": "⚠ The bot lacks these permissions:",
+    "bansStopped": "⚠ Automatic bans reached their limit: members are muted instead until the bans are resumed.",
+    "level": {
+      "off": "Off",
+      "strict": "Strict: {{messages}} in {{seconds}} s",
+      "normal": "Normal: {{messages}} in {{seconds}} s",
+      "relaxed": "Relaxed: {{messages}} in {{seconds}} s"
+    },
+    "action": {
+      "delete": "Delete",
+      "mute": "Delete and mute",
+      "ban": "Delete and ban"
+    },
+    "time": {
+      "10m": "10 minutes",
+      "1h": "1 hour",
+      "1d": "1 day",
+      "1w": "1 week",
+      "3d": "3 days",
+      "2w": "2 weeks",
+      "30d": "30 days"
+    },
+    "pick": {
+      "section": "What to set up",
+      "level": "Level",
+      "action": "Action",
+      "time": "Mute time",
+      "ban": "Ban time",
+      "channel": "Bait channel",
+      "roles": "Exempt roles",
+      "channels": "Exempt channels"
+    },
+    "errors": {
+      "unavailable": "The server cannot be read right now. Try again in a moment.",
+      "confirm_bait": "Anyone who writes in this channel will be punished. Post a notice there first, then confirm.",
+      "bait_not_text": "The bait channel has to be a text channel.",
+      "bait_system": "The server's system messages channel cannot be the bait.",
+      "bait_rules": "The rules channel cannot be the bait.",
+      "bait_alert": "The bot's alert channel cannot be the bait.",
+      "bait_exempt": "An exempt channel cannot be the bait.",
+      "bait_threads": "A channel with threads in use cannot be the bait.",
+      "bait_busy": "This channel had a message in the last 24 hours. Choose one where nobody writes.",
+      "bait_permissions": "The bot needs View Channel and Manage Messages in the bait channel."
+    },
+    "permission": {
+      "ViewChannel": "• View Channels",
+      "ManageMessages": "• Manage Messages",
+      "ModerateMembers": "• Timeout Members",
+      "BanMembers": "• Ban Members"
+    }
+  },
+  "reason": {
+    "bait": "Posted in the bait channel",
+    "flood": "Too many messages at once",
+    "repeated": "The same message many times"
+  }
+}

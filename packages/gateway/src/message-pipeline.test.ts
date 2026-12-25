@@ -10,7 +10,7 @@ import {
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 
 import { type ChannelPlace, createMessagePipeline, SWITCH_CACHE_MS, SWITCH_TIMEOUT_MS } from './message-pipeline.js';
-import { createShares, DROP_REPORT_MS, MESSAGE_LIMITS, RECORD_BATCH, RECORD_DELAY_MS } from './message-queues.js';
+import { createActionQueue, createDropCounter, createShares, DROP_REPORT_MS, MESSAGE_LIMITS, RECORD_BATCH, RECORD_DELAY_MS } from './message-queues.js';
 import type { InstalledModule } from './registry.js';
 import { recordingLogger } from './testkit/discord.testkit.js';
 
@@ -610,5 +610,18 @@ describe('a flood of one server', () => {
       kind: 'action',
       count: 500 - MESSAGE_LIMITS.actions.perServer,
     });
+  });
+});
+
+describe('a full action queue', () => {
+  it('tells an action that there was no room for it', async () => {
+    const actions = createActionQueue(createDropCounter(recordingLogger().logger), () => undefined);
+    let dropped = 0;
+    const action = Object.assign(async () => undefined, { dropped: () => void (dropped += 1) });
+
+    for (let index = 0; index <= MESSAGE_LIMITS.actions.perServer; index += 1) actions.push('1', action);
+    await Promise.all(actions.running());
+
+    expect(dropped).toBe(1);
   });
 });

@@ -176,7 +176,10 @@
     "over_limit": "{{rule}}: the limit of automatic punishments is reached, so ID {{member}} was not punished.",
     "bans_stopped": "{{rule}}: automatic bans reached their limit and are stopped. Members are timed out instead.",
     "more_actions": "And {{count}} more automatic actions.",
-    "unconfirmed": "{{rule}}: Discord did not confirm the punishment of ID {{member}}, case #{{number}}."
+    "unconfirmed": "{{rule}}: Discord did not confirm the punishment of ID {{member}}, case #{{number}}.",
+    "bait_unqualified": "{{rule}}: <#{{channel}}> no longer qualifies as a bait channel, so nothing was done there.",
+    "missing_permission": "{{rule}}: I lack a permission for what this rule does.",
+    "ban_saved_by": "The automatic ban was saved by ID {{member}}."
   },
   "errors": {
     "banned_outside": "That user is already banned outside the bot's cases, so a temporary ban would give that ban an end. Nothing was done.",

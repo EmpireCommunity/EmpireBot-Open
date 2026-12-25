@@ -22,6 +22,8 @@ export interface MemberWindows<T> {
   readonly size: number;
   /** Adds an entry and returns what is kept of the member, the oldest first. */
   add(guildId: string, userId: string, entry: T): readonly T[];
+  /** Whether an entry still held of the member matches, such as that of an event delivered twice. */
+  has(guildId: string, userId: string, match: (entry: T) => boolean): boolean;
   stop(): void;
 }
 
@@ -84,6 +86,8 @@ export function createMemberWindows<T>(
       }
       return member.entries.map((one) => one.entry);
     },
+    has: (guildId, userId, match) =>
+      members.get(`${guildId}:${userId}`)?.entries.some(({ entry }) => match(entry)) ?? false,
     stop: () => clearInterval(timer),
   };
 }

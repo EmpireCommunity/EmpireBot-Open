@@ -176,7 +176,10 @@
     "over_limit": "{{rule}}: o limite de punições automáticas foi atingido, então o ID {{member}} não foi punido.",
     "bans_stopped": "{{rule}}: os banimentos automáticos atingiram o limite e foram suspensos. Os membros são silenciados no lugar.",
     "more_actions": "E mais {{count}} ações automáticas.",
-    "unconfirmed": "{{rule}}: o Discord não confirmou a punição do ID {{member}}, caso #{{number}}."
+    "unconfirmed": "{{rule}}: o Discord não confirmou a punição do ID {{member}}, caso #{{number}}.",
+    "bait_unqualified": "{{rule}}: <#{{channel}}> deixou de servir como canal-isca, então nada foi feito nele.",
+    "missing_permission": "{{rule}}: falta uma permissão para o que esta regra faz.",
+    "ban_saved_by": "O banimento automático foi salvo pelo ID {{member}}."
   },
   "errors": {
     "banned_outside": "Esse usuário já está banido fora dos casos do bot, e um banimento temporário daria um fim a esse banimento. Nada foi feito.",
