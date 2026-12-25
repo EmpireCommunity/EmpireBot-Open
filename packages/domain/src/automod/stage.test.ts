@@ -269,4 +269,13 @@ describe('the stage of automod', () => {
 
     expect(await stage.check(message())).toBeTypeOf('function');
   });
+
+  it('counts a message delivered again once', async () => {
+    const { state, stage, message } = setUp();
+    const same = message();
+
+    for (let index = 0; index < 5; index += 1) await (await stage.check(same))?.();
+
+    expect(state.punished).toEqual([]);
+  });
 });

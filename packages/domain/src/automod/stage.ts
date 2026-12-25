@@ -268,6 +268,8 @@ export function createAutomodStage(deps: AutomodDependencies) {
     const { guildId, authorId, messageId, channelId, postedAt } = message;
     const settings = await deps.settings(guildId);
     if (!settings || isExempt(settings, message)) return null;
+    // Delivered again: it is counted once.
+    if (windows.has(guildId, authorId, (one) => one.messageId === messageId)) return null;
     const { threadParentId } = message;
     const current: Seen = { messageId, channelId, threadParentId, at: postedAt, text: hashOf(message.content) };
     const members = triggered.get(guildId) ?? new Map<string, Held>();
