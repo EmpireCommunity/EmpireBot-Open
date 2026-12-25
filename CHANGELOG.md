@@ -11,11 +11,17 @@ All notable changes to this project are documented here. The format follows
 - **Role panels** ([contract](docs/contracts/joining-roles.md#buttons-and-menus)). Staff with `roles.configure` set up to
   10 panels from `/roles settings`, each with up to 25 roles as buttons or a menu, optionally one at a time; members
   choose from the posted message or with `/roles pick`, and take a role off by choosing it again. A panel role takes no
-  dangerous permission, capability or power, restricts nothing and is not the verification role, checked when saved and
-  at each click. See the [README](README.md#join-roles-and-verification).
+  dangerous permission, capability or power, no permission that `@everyone` lacks, restricts nothing and is not the
+  verification role, checked when saved and at each click. Members are offered what was posted; a role new to a panel, or
+  a panel given another channel, asks of who saves what offering the role asks. A member can press a panel or
+  verification button every 2 seconds and change at most 10 roles in 5 minutes. See the
+  [README](README.md#join-roles-and-verification).
 
-  For a host that builds its own app: give `createRoleSetup` a `postPanel`, the role service's port `removeRole`, and
-  deploy the commands again. `ButtonSpec` may carry `params` for its label.
+  For a host that builds its own app: give `createRoleSetup` a `postPanel` and a `deletePost` (`BotApp.deleteMessage`),
+  and the role service's port `removeRole`; deploy the commands again. In a `RolePort` of your own,
+  `timedOutUntil` is now `member`, which answers `{ roleIds, timedOutUntil }`, or null for who is not a member.
+  `ButtonSpec` may carry `params` for its label, a component may declare `cooldownSeconds` (a `checkCooldown` of your own
+  honours `fixed`), and `writeSettings` takes `offeredAgain`.
 
 - **Welcome and farewell** ([contract](docs/contracts/joining-roles.md#welcome-text)). The `welcome` module is installed,
   off until a server turns it on: `/welcome settings` sets a channel and a text for each. Only the welcomed members can

@@ -49,7 +49,7 @@ arrive with their first producer ([jobs.md](jobs.md)).
 | `options` | `string`, `integer`, `number`, `boolean`, `user`, `channel`, `role`; required ones first; `choices` or `autocomplete`; length and value ranges. The router checks every received value again |
 | `defaultMemberPermissions` | on the manifest for `/<module id>`, and on a command only for `user` and `message`; never per subcommand |
 | `defer` | commands: `ephemeral` or `public`; components: `ephemeral` or `update`; absent when the handler answers at once or opens a modal |
-| `cooldownSeconds` | commands only |
+| `cooldownSeconds` | commands; on a component a [fixed cooldown](permissions.md#cooldown) of 1 s or more |
 | `components` | `{ action, type: 'button' \| 'select' \| 'modal', capability \| public, command?, defer?, fields? }`. A received interaction of another type is refused. `command` names the command whose channel rules and denies apply, and is **required with `public: true`** (without it, the boot fails). A modal declares its text inputs, and its texts are `<module>.components.<action>.title` and `.fields.<id>`; `showModal` may give each input a starting value (`values`, by field id) |
 
 ### Settings and switches
@@ -103,7 +103,7 @@ interaction token: `guildId`, `channelId`, `requestId` (the interaction id, not 
 (roles, [permissions.md](permissions.md#where-roles-and-permissions-come-from)), `locales: { member, guild }` and what
 was sent (of a component also `messageId`, the message it is on). It answers with i18n keys. Replies are **ephemeral
 unless asked otherwise**; a public one uses the server language, and its visibility must match a declared `defer`.
-Parameters are escaped by the context. Buttons are `{ action, shortId, labelKey, style }` and select menus `{ kind:
+Parameters are escaped by the context. Buttons are `{ action, shortId, labelKey, params?, style? }` and select menus `{ kind:
 'string' | 'role' | 'channel', action, shortId, placeholderKey, min?, max?, disabled? }`, each menu on its own row, five
 rows in all: the context builds the `custom_id` with the id of the handler's own module. A `string` menu takes
 `options`, each `{ value, selected? }` with a `labelKey` (and `params?`) or a `label` shown as it is; a `role` or
@@ -165,11 +165,12 @@ refusal is ephemeral. An interaction without a server is refused.
    rules, denies, grants and recent two-factor for sensitive capabilities. **The router names no `target`**: it cannot
    know that a command acts on someone, so this step checks **neither hierarchy nor role contents**
    ([permissions.md](permissions.md)).
-5. [Cooldown](permissions.md#cooldown). The port receives the channel, the thread parent and the actor's roles.
+5. [Cooldown](permissions.md#cooldown). The port receives the channel, the thread parent and the actor's roles. A
+   component's fixed cooldown is checked before step 2.
 6. Input validation, then the handler.
 
 - Steps 2 to 5 share a deadline of 2 s. A check that fails or does not answer in time refuses with the generic error.
-  A blocked member gets no response at all. `authorize` is called for public commands too.
+  A blocked member gets no response at all, but from a fixed cooldown. `authorize` is called for public commands too.
 - Autocomplete refusals answer with an empty list, and cooldown does not apply to it.
 - The deferred response is sent only after step 6 has accepted the input, so a refusal never comes out public. An error
   after a public defer deletes the placeholder and follows up in private.
