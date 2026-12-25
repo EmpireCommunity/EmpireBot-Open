@@ -37,8 +37,11 @@ export interface Target {
   /** For logs: what names it. Never the short id, which may be personal data, or the whole custom id. */
   readonly fields: Readonly<Record<string, string>>;
   readonly access: Access;
-  /** The command and what its manifest declares, which an override may change; null where there is no cooldown. */
-  readonly cooldown: { readonly command: string; readonly seconds: number } | null;
+  /**
+   * The command and what its manifest declares, which an override may change; null where there is no cooldown. A
+   * component's is `fixed`: no override, and checked before anything is read.
+   */
+  readonly cooldown: { readonly command: string; readonly seconds: number; readonly fixed?: true } | null;
   /** The one member the command is about, when it can be only one and Discord sent their member data. */
   readonly targetMember: { readonly targetUserId: string; readonly targetRoleIds: readonly string[] } | null;
   readonly defer: DeferMode | null;
@@ -180,12 +183,13 @@ function componentTarget(
   const parts = parseCustomId(interaction.customId);
   const entry = parts && registry.component(parts.module, parts.action);
   if (!parts || !entry || !matchesType(interaction, entry)) return null;
-  const { command, defer = null } = entry.declaration;
+  const { command, defer = null, cooldownSeconds: seconds } = entry.declaration;
   return {
     moduleId: entry.moduleId,
     fields: { module: parts.module, action: parts.action },
     access: access(entry.declaration, command),
-    cooldown: null,
+    // No command key has a colon.
+    cooldown: seconds === undefined ? null : { command: `${entry.moduleId}:components`, seconds, fixed: true },
     targetMember: null,
     // A modal that did not come from a message has none to update.
     defer: defer === 'update' && !interaction.isMessageComponent() ? 'ephemeral' : defer,

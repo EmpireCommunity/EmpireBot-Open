@@ -41,6 +41,14 @@ describe('a cooldown', () => {
     return { clock, ...createCooldownService({ pool: pool as never, now: () => clock.time }) };
   };
 
+  it('reads nothing for a fixed one', async () => {
+    const pool = { query: async () => Promise.reject(new Error('read')) };
+    const { check } = createCooldownService({ pool: pool as never });
+
+    expect(await check({ ...query, fixed: true })).toEqual({ allowed: true });
+    expect(await check({ ...query, fixed: true })).toMatchObject({ allowed: false });
+  });
+
   it('refuses until it ends, per member and command', async () => {
     const { check, clock } = service();
     expect(await check(query)).toEqual({ allowed: true });
