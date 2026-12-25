@@ -6,6 +6,7 @@ import type {
   ComponentContext,
   MessageLine,
   MessageSpec,
+  Person,
   SelectSpec,
 } from '@empirecommunity/bot-contracts';
 import type {
@@ -32,6 +33,7 @@ import {
 
 /** Kept short so that the screen stays within one message. */
 const MAX_WARNINGS = 4;
+const MAX_PERMISSIONS_NAMED = 3;
 const MAX_OPENS = 5;
 /** Changes that wait for a yes: too long for a custom id. In memory, so a restart asks for the choice again. */
 const MAX_WAITING = 1000;
@@ -74,7 +76,7 @@ export function panelMessage(shown: ShownPanel): MessageSpec {
 }
 
 export interface RoleServices {
-  readonly roles: Pick<RoleService, 'verify' | 'choose'>;
+  readonly roles: Pick<RoleService, 'verify' | 'choose' | 'atLimit'>;
   readonly setup: RoleSetup;
   readonly joins: JoinQueue;
 }
@@ -97,6 +99,9 @@ function memberComponents({ roles, setup }: RoleServices): NonNullable<BotPart['
   const panelOf = async (context: ComponentContext, panelId: string) =>
     (await setup.panels(context.guildId, viewerOf(context))).find(({ panel }) => panel.id === panelId);
   const own = (shown: ShownPanel): MessageSpec => ({ ...offering(shown), selects: [menuOf(shown, 'mine')] });
+  const personOf = ({ guildId, actor }: ComponentContext): Person => ({ guildId, userId: actor.userId });
+  // Before anything is read for a menu.
+  const tooMany = (context: ComponentContext) => context.reply({ key: 'roles.pick.limit' });
 
   return {
     choose: async (context) => {
@@ -105,13 +110,20 @@ function memberComponents({ roles, setup }: RoleServices): NonNullable<BotPart['
       await context.reply(answered(outcome, roleId));
     },
     chosen: async (context) => {
+      if (roles.atLimit(personOf(context))) return tooMany(context);
       const [roleId = ''] = context.values;
       const panelId = context.shortId;
       const outcome = await roles.choose({ ...chosenBy(context), panelId, roleId, messageId: context.messageId });
-      // Drawn again, or Discord would keep the choice and send nothing when it is made again. Never an older message.
-      const shown = await panelOf(context, panelId);
-      if (shown && shown.messageId === context.messageId) await context.update(panelMessage(shown));
-      await context.reply(answered(outcome, roleId));
+      // Never an older message.
+      const found = await setup.posted(context.guildId, panelId);
+      const shown = found?.messageId === context.messageId ? found : undefined;
+      if (outcome.ok) {
+        // Drawn again, or Discord would keep the choice and send nothing when it is made again.
+        if (shown) await context.update(panelMessage(shown));
+        return context.reply(answered(outcome, roleId));
+      }
+      // A refusal leaves the posted message as it is: the menu to choose from again comes with the answer.
+      await context.reply({ ...answered(outcome, roleId), ...(shown && { selects: [menuOf(shown, 'mine')] }) });
     },
     pick: async (context) => {
       const shown = await panelOf(context, context.values[0] ?? '');
@@ -119,6 +131,7 @@ function memberComponents({ roles, setup }: RoleServices): NonNullable<BotPart['
       await context.update(own(shown));
     },
     mine: async (context) => {
+      if (roles.atLimit(personOf(context))) return tooMany(context);
       const [roleId = ''] = context.values;
       const panelId = context.shortId;
       const shown = await panelOf(context, panelId);
@@ -238,10 +251,23 @@ export function screenOf(view: RolesView): MessageSpec {
 
 type Panel = RolesView['settings']['panels'][number];
 
+const sameRoles = (one: readonly string[], other: readonly string[]) =>
+  one.length === other.length && one.every((id) => other.includes(id));
+
+// Whether a panel was saved with something that its message does not show yet.
+function postedState(panel: Panel, { settings, roleIds }: RolesView): 'notPosted' | 'posted' | 'changed' {
+  const posted = settings.postedPanels[panel.id];
+  if (!posted) return 'notPosted';
+  // A role deleted since cannot be posted.
+  const offered = panel.roleIds.filter((id) => roleIds.includes(id));
+  const same = posted.exclusive === panel.exclusive && posted.menu === panel.menu;
+  return same && sameRoles(posted.roleIds, offered) ? 'posted' : 'changed';
+}
+
 /** The panels, and what one of them offers and where. The one named, or the first. */
 export function panelScreen(view: RolesView, chosen?: string): MessageSpec {
   const { revision, settings, roleIds, channelIds, opens, warnings } = view;
-  const { panels, panelMessageIds } = settings;
+  const { panels } = settings;
   const panel = panels.find(({ id }) => id === chosen) ?? panels[0];
   const created = { action: 'panel-new', shortId: String(revision), labelKey: 'roles.settings.panel.new' } as const;
   const back = { action: 'back', shortId: 'back', labelKey: 'roles.settings.back' } as const;
@@ -251,7 +277,7 @@ export function panelScreen(view: RolesView, chosen?: string): MessageSpec {
   const offered = (roleId: string) => panel.roleIds.includes(roleId);
   const opened = opens.filter(({ roleId }) => offered(roleId));
   const above = warnings.filter((warning) => warning.code === 'roleAbove' && offered(warning.roleId));
-  const state = panel.id in panelMessageIds ? 'posted' : 'notPosted';
+  const state = postedState(panel, view);
   const toggle = (action: string, label: string) => ({ action, shortId, labelKey: `roles.settings.panel.${label}` });
   return {
     key: 'roles.settings.panel.screen',
@@ -272,11 +298,11 @@ export function panelScreen(view: RolesView, chosen?: string): MessageSpec {
         shortId: String(revision),
         placeholderKey: 'roles.settings.panel.pick',
         kind: 'string',
-        options: panels.map(({ id, roleIds: held }, at) => ({
-          value: id,
-          labelKey: 'roles.settings.panel.option',
-          params: { number: at + 1, length: held.length },
-          selected: id === panel.id,
+        options: panels.map((one, at) => ({
+          value: one.id,
+          labelKey: `roles.settings.panel.${postedState(one, view) === 'changed' ? 'optionChanged' : 'option'}`,
+          params: { number: at + 1, length: one.roleIds.length },
+          selected: one.id === panel.id,
         })),
       },
       {
@@ -310,17 +336,26 @@ export function panelScreen(view: RolesView, chosen?: string): MessageSpec {
   };
 }
 
+// A refusal as lines of a screen: the permissions it names each take their own.
+function refusalOf({ reasonKey, params }: Extract<Chosen, { ok: false }>): MessageLine[] {
+  const named = String(params?.['permissions'] ?? '').split(',').filter(Boolean);
+  return [
+    { key: reasonKey, ...(params && { params }) },
+    ...named.slice(0, MAX_PERMISSIONS_NAMED).map((name) => ({ key: `roles.permission.${name}` })),
+  ];
+}
+
 /** What was refused is a line of the screen, not a second reply. `panelId` draws the screen of the panels. */
 async function redraw(
   context: ComponentContext,
   { setup }: RoleServices,
-  refusal?: MessageLine,
+  refusal: readonly MessageLine[] = [],
   panelId?: string,
 ): Promise<void> {
   const view = await setup.view(askingOf(context));
   if (!view.ok) return context.reply({ key: view.reasonKey });
   const screen = panelId === undefined ? screenOf(view) : panelScreen(view, panelId);
-  await context.update(refusal ? { ...screen, lines: [...(screen.lines ?? []), refusal] } : screen);
+  await context.update(refusal.length > 0 ? { ...screen, lines: [...(screen.lines ?? []), ...refusal] } : screen);
 }
 
 interface Waiting {
@@ -358,10 +393,7 @@ function components(services: RoleServices): NonNullable<BotPart['components']> 
         ],
       });
     }
-    const refusal = outcome.ok
-      ? undefined
-      : { key: outcome.reasonKey, ...(outcome.params && { params: outcome.params }) };
-    await redraw(context, services, refusal, panelId);
+    await redraw(context, services, outcome.ok ? [] : refusalOf(outcome), panelId);
   };
 
   // A change of one panel, over the panels as they were when the screen was drawn: an older one is refused.
@@ -404,7 +436,7 @@ function components(services: RoleServices): NonNullable<BotPart['components']> 
     },
     post: async (context) => {
       const outcome = await services.setup.post(askingOf(context));
-      await redraw(context, services, outcome.ok ? undefined : { key: outcome.reasonKey });
+      await redraw(context, services, outcome.ok ? [] : refusalOf(outcome));
     },
     confirm: async (context) => {
       const found = waiting.get(context.shortId);
@@ -415,14 +447,14 @@ function components(services: RoleServices): NonNullable<BotPart['components']> 
       await save(context, found.revision, found.patch, true, found.panelId);
     },
     back: (context) => redraw(context, services),
-    panels: (context) => redraw(context, services, undefined, ''),
-    'panel-list': (context) => redraw(context, services, undefined, context.values[0] ?? ''),
+    panels: (context) => redraw(context, services, [], ''),
+    'panel-list': (context) => redraw(context, services, [], context.values[0] ?? ''),
     'panel-new': async (context) => {
       const view = await services.setup.view(askingOf(context));
       if (!view.ok) return context.reply({ key: view.reasonKey });
       const { panels } = view.settings;
       if (panels.length >= MAX_PANELS) {
-        return redraw(context, services, line('errors.panelLimit'), '');
+        return redraw(context, services, [line('errors.panelLimit')], '');
       }
       const id = randomBytes(4).toString('hex');
       const panel = { id, channelId: null, roleIds: [], menu: false, exclusive: false };
@@ -436,7 +468,7 @@ function components(services: RoleServices): NonNullable<BotPart['components']> 
     'panel-post': async (context) => {
       const [panelId = ''] = context.shortId.split('-');
       const outcome = await services.setup.post({ ...askingOf(context), panelId });
-      await redraw(context, services, outcome.ok ? undefined : { key: outcome.reasonKey }, panelId);
+      await redraw(context, services, outcome.ok ? [] : refusalOf(outcome), panelId);
     },
   };
 }

@@ -112,11 +112,12 @@ function onOrder(standing: Standing, role: FactRole): Refusal | null {
 function offered(standing: Standing, role: FactRole, purpose: RoleTarget['purpose']): Refusal | null {
   if (purpose === undefined) return null;
   // Against @everyone, which whoever gets the role has at least.
-  if (purpose === 'verification') {
-    const everyone = effectivePermissions(standing.roles, standing.guildId, []);
-    return ofOwnAccord(standing, role, 'verification', everyone);
+  const everyone = effectivePermissions(standing.roles, standing.guildId, []);
+  if (purpose === 'verification') return ofOwnAccord(standing, role, 'verification', everyone);
+  if (purpose === 'panel') {
+    // As at the click, so that no role is offered that some member would be refused.
+    return standing.roleRestricts ? 'role_restricts' : ofOwnAccord(standing, role, 'self', everyone);
   }
-  if (purpose === 'panel' && standing.roleRestricts) return 'role_restricts';
   return ofOwnAccord(standing, role, 'rule', 0n);
 }
 

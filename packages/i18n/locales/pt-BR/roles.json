@@ -84,7 +84,7 @@
       "role": "• <@&{{role}}>",
       "asMenu": "Aparece como menu",
       "asButtons": "Aparece como botões",
-      "one": "Um cargo deste painel por vez",
+      "one": "Um cargo deste painel por vez: escolher tira os outros, mesmo recebidos à mão ou de outro painel",
       "any": "Qualquer quantidade destes cargos",
       "useMenu": "Mostrar como menu",
       "useButtons": "Mostrar como botões",
@@ -96,7 +96,9 @@
       "pickRoles": "Cargos oferecidos (até 25)",
       "pickChannel": "Canal do painel",
       "option": "Painel {{number}} (cargos: {{length}})",
-      "help": "-# Publique de novo depois de mudar: até lá a mensagem publicada mantém a lista, a não ser que alguém use o menu dela. Ela só oferece o que ainda está no painel."
+      "help": "-# Os membros recebem o que a mensagem publicada lista, menos o que você tirar do painel. Publique de novo após mudar.",
+      "changed": "Publicado em <#{{channel}}>: há mudanças não publicadas",
+      "optionChanged": "Painel {{number}} (cargos: {{length}}, mudanças não publicadas)"
     },
     "panelsButton": "Painéis",
     "errors": {
@@ -108,7 +110,8 @@
       "actorChannel": "Você não consegue ver e escrever nesse canal, então não pode escolhê-lo.",
       "notConfigured": "Escolha primeiro um cargo de verificação e um canal.",
       "postFailed": "O Discord não aceitou a mensagem. Confira as permissões do bot no canal.",
-      "posting": "O botão já está sendo publicado."
+      "posting": "O botão já está sendo publicado.",
+      "panelPermission": "Não salvo: <@&{{role}}> tem permissões que @everyone não tem. Um cargo de painel só pode ter as de @everyone. Remova:"
     },
     "moreOpens_many": "e mais {{count}} canais",
     "moreWarnings_many": "e mais {{count}} avisos"
@@ -121,7 +124,7 @@
     "button": "{{name}}"
   },
   "pick": {
-    "lostOther": "Seu outro cargo foi removido, mas o novo não foi dado. Escolha de novo.",
+    "lostOther": "Um cargo que você tinha foi retirado, mas o novo não foi dado. Escolha de novo.",
     "added": "Agora você tem <@&{{role}}>.",
     "removed": "<@&{{role}}> foi removido.",
     "pending": "Aceite as regras do servidor primeiro e tente de novo.",
@@ -130,7 +133,8 @@
     "noPermission": "Não consegui mudar o cargo: falta uma permissão ao bot. A equipe foi avisada.",
     "none": "Ainda não há cargos para escolher aqui.",
     "which": "De quais cargos você quer escolher?",
-    "panel": "Escolha um grupo"
+    "panel": "Escolha um grupo",
+    "limit": "Você mudou seus cargos vezes demais. Espere alguns minutos e tente de novo."
   },
   "verification": {
     "message": "Aperte o botão abaixo para se verificar e liberar o acesso.",
@@ -144,6 +148,40 @@
     "tooNew_other": "Sua conta precisa ter pelo menos {{count}} dias para se verificar aqui.",
     "inProgress": "Sua verificação já está em andamento.",
     "tooNew_many": "Sua conta precisa ter pelo menos {{count}} dias para se verificar aqui.",
-    "noPermission": "Não consegui te dar o cargo: falta uma permissão ao bot. A equipe foi avisada."
+    "noPermission": "Não consegui te dar o cargo: falta uma permissão ao bot. A equipe foi avisada.",
+    "limit": "Você mudou seus cargos vezes demais. Espere alguns minutos e tente de novo."
+  },
+  "permission": {
+    "CreateInstantInvite": "• Criar convite",
+    "AddReactions": "• Adicionar reações",
+    "PrioritySpeaker": "• Voz prioritária",
+    "Stream": "• Vídeo",
+    "ViewChannel": "• Ver canais",
+    "SendMessages": "• Enviar mensagens",
+    "SendTTSMessages": "• Enviar mensagens em texto para voz",
+    "EmbedLinks": "• Inserir links",
+    "AttachFiles": "• Anexar arquivos",
+    "ReadMessageHistory": "• Ver histórico de mensagens",
+    "UseExternalEmojis": "• Usar emojis externos",
+    "ViewGuildInsights": "• Ver análises do servidor",
+    "Connect": "• Conectar",
+    "Speak": "• Falar",
+    "UseVAD": "• Usar detecção de voz",
+    "ChangeNickname": "• Alterar apelido",
+    "UseApplicationCommands": "• Usar comandos de aplicativos",
+    "RequestToSpeak": "• Pedir para falar",
+    "CreatePublicThreads": "• Criar tópicos públicos",
+    "CreatePrivateThreads": "• Criar tópicos privados",
+    "UseExternalStickers": "• Usar figurinhas externas",
+    "SendMessagesInThreads": "• Enviar mensagens em tópicos",
+    "UseEmbeddedActivities": "• Usar atividades",
+    "UseSoundboard": "• Usar efeitos sonoros",
+    "CreateGuildExpressions": "• Criar expressões",
+    "CreateEvents": "• Criar eventos",
+    "UseExternalSounds": "• Usar sons externos",
+    "SendVoiceMessages": "• Enviar mensagens de voz",
+    "SetVoiceChannelStatus": "• Definir status do canal de voz",
+    "SendPolls": "• Criar enquetes",
+    "UseExternalApps": "• Usar apps externos"
   }
 }

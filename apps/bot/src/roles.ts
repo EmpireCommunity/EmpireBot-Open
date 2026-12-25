@@ -47,6 +47,8 @@ export function composeRoles(options: {
       app().postMessage(guildId, channelId, 'roles', verificationMessage, signal),
     postPanel: async (guildId, channelId, shown, signal) =>
       app().postMessage(guildId, channelId, 'roles', panelMessage(shown), signal),
+    deletePost: async (guildId, channelId, messageId, signal) =>
+      app().deleteMessage(guildId, channelId, messageId, signal),
     alerts,
     sensitive: manifests.flatMap(({ capabilities = [] }) =>
       capabilities.filter(({ sensitive }) => sensitive).map(({ key }) => key),

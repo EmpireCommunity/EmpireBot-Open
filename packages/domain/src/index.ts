@@ -12,6 +12,7 @@ export type { JoinQueue, JoinQueueOptions } from './roles/joins.js';
 export { botManagesRoles, createRoleSetup } from './roles/setup.js';
 export type {
   Panel,
+  PostedPanel,
   RoleSetup,
   RoleSetupOptions,
   RolesPatch,

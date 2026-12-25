@@ -12,6 +12,7 @@ export { effectivePermissions, highestPosition } from './authorization/roles.js'
 export {
   DANGEROUS_PERMISSIONS,
   KNOWN_PERMISSIONS,
+  MEMBER_PERMISSIONS,
   STAFF_PERMISSIONS,
   VIEW_AND_SPEAK_PERMISSIONS,
 } from './authorization/permissions.js';

@@ -10,18 +10,30 @@ export const MAX_PANELS = 10;
 export const MAX_PANEL_ROLES = 25;
 /** More roles than this are a menu: one row holds five buttons. */
 export const MAX_PANEL_BUTTONS = 5;
+/** How long a member waits between clicks on a panel or verification button. */
+const CLICK_SECONDS = 2;
 
 const snowflake = z.string().regex(/^[0-9]{1,20}$/);
 const distinct = (ids: readonly string[]) => new Set(ids).size === ids.length;
+
+const panelRoles = z.array(snowflake).max(MAX_PANEL_ROLES).refine(distinct, 'a role appears twice');
 
 const panel = z.strictObject({
   /** Short, and unique in the server: it is part of the custom ids. */
   id: z.string().regex(/^[a-z0-9]{1,8}$/),
   channelId: snowflake.nullable(),
-  roleIds: z.array(snowflake).max(MAX_PANEL_ROLES).refine(distinct, 'a role appears twice'),
+  roleIds: panelRoles,
   menu: z.boolean(),
   /** One role of the panel at a time. */
   exclusive: z.boolean(),
+});
+
+/** The message posted for a panel, and what it offers: members are offered that until it is posted again. */
+const posted = z.strictObject({
+  messageId: snowflake,
+  roleIds: panelRoles,
+  exclusive: z.boolean(),
+  menu: z.boolean(),
 });
 
 // Every part of the settings screen asks again, and changes what it shows.
@@ -46,8 +58,8 @@ export const rolesSettingsSchema = z
       .max(MAX_PANELS)
       .refine((all) => distinct(all.map(({ id }) => id)), 'a panel appears twice')
       .default([]),
-    /** The message the bot posted for each panel, by its id: only a click on it is accepted. */
-    panelMessageIds: z.record(z.string(), snowflake).default({}),
+    /** By panel id: only a click on the message posted for it is accepted. */
+    postedPanels: z.record(z.string(), posted).default({}),
     /** Every role some panel offers, kept beside `panels`: the core checks it as roles that members get by themselves. */
     panelRoleIds: z
       .array(snowflake)
@@ -82,9 +94,9 @@ export const rolesManifest = {
     { key: 'roles.pick', public: true, defer: 'ephemeral', cooldownSeconds: 3 },
   ],
   components: [
-    { action: 'verify', type: 'button', public: true, command: 'roles.verify', defer: 'ephemeral' },
+    { action: 'verify', type: 'button', public: true, command: 'roles.verify', defer: 'ephemeral', cooldownSeconds: CLICK_SECONDS },
     // A panel's button, and its menu, which is drawn again so that the same role can be chosen again.
-    { action: 'choose', type: 'button', public: true, command: 'roles.pick', defer: 'ephemeral' },
+    { action: 'choose', type: 'button', public: true, command: 'roles.pick', defer: 'ephemeral', cooldownSeconds: CLICK_SECONDS },
     // The menu of a posted panel, then of `/roles pick`: the panel, and its role.
     ...(['chosen', 'pick', 'mine'] as const).map((action) => ({
       action,
@@ -92,6 +104,7 @@ export const rolesManifest = {
       public: true as const,
       command: 'roles.pick',
       defer: 'update' as const,
+      cooldownSeconds: CLICK_SECONDS,
     })),
     ...(['join', 'role', 'channel', 'age'] as const).map((action) => ({ action, type: 'select' as const, ...SCREEN })),
     ...(['raid', 'post', 'confirm', 'back'] as const).map((action) => ({ action, type: 'button' as const, ...SCREEN })),
@@ -119,12 +132,12 @@ export const rolesManifest = {
       raidPause: true,
       joinRolesSince: null,
       panels: [],
-      panelMessageIds: {},
+      postedPanels: {},
       panelRoleIds: [],
     },
     upgrade: (data: unknown) => data,
     capability: 'roles.configure',
-    // Every key staff choose: the other two are written by the bot.
+    // Every key staff choose: the rest are written by the bot.
     announce: ['joinRoleIds', 'verificationRoleId', 'verificationChannelId', 'minAccountAgeDays', 'raidPause', 'panels'],
     selfRoles: { joinRoleIds: 'join', verificationRoleId: 'verification', panelRoleIds: 'panel' },
   },

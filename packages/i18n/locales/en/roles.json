@@ -82,7 +82,7 @@
       "role": "• <@&{{role}}>",
       "asMenu": "Shown as a menu",
       "asButtons": "Shown as buttons",
-      "one": "One role of this panel at a time",
+      "one": "One role of this panel at a time: choosing takes off the others, also one got by hand or from another panel",
       "any": "Any number of these roles",
       "useMenu": "Show as a menu",
       "useButtons": "Show as buttons",
@@ -94,7 +94,9 @@
       "pickRoles": "Roles offered (up to 25)",
       "pickChannel": "Channel for the panel",
       "option": "Panel {{number}} (roles: {{length}})",
-      "help": "-# Post again after a change: until then the posted message keeps its list, unless someone uses its menu. It offers only what is still in the panel."
+      "help": "-# Members get what the posted message lists, minus what you take out of the panel. Post again after a change.",
+      "changed": "Posted in <#{{channel}}>: changes not posted yet",
+      "optionChanged": "Panel {{number}} (roles: {{length}}, changes not posted)"
     },
     "panelsButton": "Panels",
     "errors": {
@@ -106,7 +108,8 @@
       "actorChannel": "You cannot view and write in that channel, so you cannot choose it.",
       "notConfigured": "Choose a verification role and a channel first.",
       "postFailed": "Discord did not accept the message. Check the bot's permissions in the channel.",
-      "posting": "The button is already being posted."
+      "posting": "The button is already being posted.",
+      "panelPermission": "Not saved: <@&{{role}}> has permissions that @everyone lacks. A panel role may have only those of @everyone. Remove:"
     }
   },
   "panel": {
@@ -117,7 +120,7 @@
     "button": "{{name}}"
   },
   "pick": {
-    "lostOther": "Your other role was taken off, but the new one was not given. Choose it again.",
+    "lostOther": "A role you had was taken off, but the new one was not given. Choose it again.",
     "added": "You now have <@&{{role}}>.",
     "removed": "<@&{{role}}> was taken off.",
     "pending": "Accept the server rules first, then try again.",
@@ -126,7 +129,8 @@
     "noPermission": "I could not change the role: the bot is missing a permission. Staff have been told.",
     "none": "There are no roles to choose here yet.",
     "which": "Which roles do you want to choose from?",
-    "panel": "Choose a group"
+    "panel": "Choose a group",
+    "limit": "You changed your roles too many times. Wait a few minutes and try again."
   },
   "verification": {
     "message": "Press the button below to verify and get access.",
@@ -139,6 +143,40 @@
     "tooNew_one": "Your account must be at least {{count}} day old to verify here.",
     "tooNew_other": "Your account must be at least {{count}} days old to verify here.",
     "inProgress": "Your verification is already in progress.",
-    "noPermission": "I could not give you the role: the bot is missing a permission. Staff have been told."
+    "noPermission": "I could not give you the role: the bot is missing a permission. Staff have been told.",
+    "limit": "You changed your roles too many times. Wait a few minutes and try again."
+  },
+  "permission": {
+    "CreateInstantInvite": "• Create Invite",
+    "AddReactions": "• Add Reactions",
+    "PrioritySpeaker": "• Priority Speaker",
+    "Stream": "• Video",
+    "ViewChannel": "• View Channels",
+    "SendMessages": "• Send Messages",
+    "SendTTSMessages": "• Send Text-to-Speech Messages",
+    "EmbedLinks": "• Embed Links",
+    "AttachFiles": "• Attach Files",
+    "ReadMessageHistory": "• Read Message History",
+    "UseExternalEmojis": "• Use External Emojis",
+    "ViewGuildInsights": "• View Server Insights",
+    "Connect": "• Connect",
+    "Speak": "• Speak",
+    "UseVAD": "• Use Voice Activity",
+    "ChangeNickname": "• Change Nickname",
+    "UseApplicationCommands": "• Use Application Commands",
+    "RequestToSpeak": "• Request to Speak",
+    "CreatePublicThreads": "• Create Public Threads",
+    "CreatePrivateThreads": "• Create Private Threads",
+    "UseExternalStickers": "• Use External Stickers",
+    "SendMessagesInThreads": "• Send Messages in Threads",
+    "UseEmbeddedActivities": "• Use Activities",
+    "UseSoundboard": "• Use Soundboard",
+    "CreateGuildExpressions": "• Create Expressions",
+    "CreateEvents": "• Create Events",
+    "UseExternalSounds": "• Use External Sounds",
+    "SendVoiceMessages": "• Send Voice Messages",
+    "SetVoiceChannelStatus": "• Set Voice Channel Status",
+    "SendPolls": "• Create Polls",
+    "UseExternalApps": "• Use External Apps"
   }
 }
