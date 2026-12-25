@@ -251,4 +251,22 @@ describe('the stage of automod', () => {
     expect(state.deleted).toMatchObject([{ channelId: OTHER }]);
     expect(asked).toEqual([BAIT]);
   });
+
+  it('judges again a member whose action found no room', async () => {
+    const { state, stage, message, post } = setUp();
+    const action = await stage.check(message(BAIT));
+    action?.dropped?.();
+
+    await post(BAIT);
+
+    expect(state.punished).toHaveLength(1);
+  });
+
+  it('starts a new batch of follow-ups after one that found no room', async () => {
+    const { stage, message, post } = setUp();
+    await post(BAIT);
+    (await stage.check(message()))?.dropped?.();
+
+    expect(await stage.check(message())).toBeTypeOf('function');
+  });
 });

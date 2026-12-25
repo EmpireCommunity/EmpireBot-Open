@@ -117,6 +117,11 @@ const actionOf = (settings: AutomodSettings, rule: RuleName) => {
     : { kind: 'mute' as const, seconds: AUTOMOD_MUTE_SECONDS[mute] };
 };
 
+// Outside `check`, so that the closure holds nothing of the message.
+const forgetting = (members: Map<string, { readonly decided: unknown }>, authorId: string, decided: unknown) => () => {
+  if (members.get(authorId)?.decided === decided) members.delete(authorId);
+};
+
 export function createAutomodStage(deps: AutomodDependencies) {
   const { now = Date.now, sleep = pause, logger } = deps;
   // Made at each start and never stored: a hash says only that two texts are the same, and only to this process.
@@ -247,12 +252,16 @@ export function createAutomodStage(deps: AutomodDependencies) {
     }
     const batch = { since: now(), messages: [current] };
     batches.set(key, batch);
-    return async () => {
+    const forget = () => {
       if (batches.get(key) === batch) batches.delete(key);
+    };
+    const action = async () => {
+      forget();
       const fresh = batch.messages.filter(({ at }) => now() - at <= LATE_MS);
       if (fresh.length === 0) throw new LateAction();
       return removal(rule, await remove(guildId, rule, fresh));
     };
+    return Object.assign(action, { dropped: forget });
   }
 
   async function check(message: GuardedMessage): Promise<MessageAction | null> {
@@ -303,8 +312,9 @@ export function createAutomodStage(deps: AutomodDependencies) {
     }
     // A rule that took over from the bait has a window of its own.
     members.set(authorId, { until: postedAt + verdict.seconds * 1000, decided });
-    // The settings the verdict was reached with: a bait that did not qualify is not punished as one.
-    return act(message, verdict, settings);
+    // The settings the verdict was reached with: a bait that did not qualify is not punished as one. With no room for
+    // the action the member is not one who triggered: their next message is judged again.
+    return Object.assign(act(message, verdict, settings), { dropped: forgetting(members, authorId, decided) });
   }
 
   return { check, stop: () => windows.stop() };
