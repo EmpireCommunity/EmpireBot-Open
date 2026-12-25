@@ -157,6 +157,14 @@ tombstones apply             # erases what was deleted since, then removes what 
 docker compose up -d
 ```
 
+### Automod
+
+A bait channel, floods and repeated messages, off until a server turns the module on and chooses the rules in
+`/automod settings`. The bot's role needs View Channel, Send Messages, Manage Messages, Moderate Members and Ban
+Members. Muting and banning also need the `moderation` module on. Repeated messages are detected only with the
+privileged Message Content Intent (`MESSAGE_CONTENT_INTENT=true`, turned on in the Developer Portal first). See the
+[contract](docs/contracts/messages.md).
+
 ## Languages
 
 Brazilian Portuguese (pt-BR) and English, chosen per server and per member.

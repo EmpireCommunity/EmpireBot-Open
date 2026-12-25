@@ -64,3 +64,12 @@ export async function loadServerSummary(
   );
   return rows[0] ?? null;
 }
+
+/** The channels Discord shows the bot only as hidden. */
+export async function loadHiddenChannelIds(pool: Pick<Pool, 'query'>, guildId: string): Promise<string[]> {
+  const { rows } = await pool.query<{ id: string }>(
+    'SELECT channel_id::text AS id FROM empirebot.guild_channel WHERE guild_id = $1 AND hidden',
+    [guildId],
+  );
+  return rows.map(({ id }) => id);
+}

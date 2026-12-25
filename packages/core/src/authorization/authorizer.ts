@@ -39,8 +39,12 @@ export interface AuthorizerOptions {
 
 export interface Authorizer {
   readonly authorize: Authorize;
-  /** Whether the member is staff of the server, for what never acts on staff; so is anyone in a server unknown here. */
-  isStaff(guildId: string, userId: string): Promise<boolean>;
+  /**
+   * Whether the member is staff of the server, for what never acts on staff; so is anyone in a server unknown here, and
+   * anyone while its mirror is not fresh, as who is staff cannot be told then.
+   * `held` are roles an event says they have: they count beside those of the mirror.
+   */
+  isStaff(guildId: string, userId: string, held?: readonly string[]): Promise<boolean>;
   /** Records a refusal a service made after authorize allowed the request; repeats are counted, not written. */
   recordDenied(attempt: DeniedAttempt): void;
   /** Writes the pending counts of refused attempts. */
@@ -156,6 +160,9 @@ export function createAuthorizer(options: AuthorizerOptions): Authorizer {
     }
   };
 
+  /** Servers whose stale mirror has everyone taken for staff, and how often since it was said. */
+  const unreadable = new Map<string, number>();
+
   return {
     async authorize(request) {
       const capability = request.capability === undefined ? undefined : capabilities.get(request.capability);
@@ -166,9 +173,21 @@ export function createAuthorizer(options: AuthorizerOptions): Authorizer {
       }
       return { allowed: false, reasonKey: `errors.${refused}` };
     },
-    async isStaff(guildId, userId) {
+    async isStaff(guildId, userId, held = []) {
       const facts = await loadStaffMember(pool, guildId, userId, sensitive);
-      return facts === null || isStaffMember(guildId, userId, facts);
+      if (facts === null) return true;
+      if (facts.mirrorStale === true) {
+        const spared = unreadable.get(guildId) ?? 0;
+        if (spared === 0) logger.warn('permissions.mirror_stale', { guildId });
+        unreadable.set(guildId, spared + 1);
+        return true;
+      }
+      const spared = unreadable.get(guildId);
+      if (spared !== undefined) {
+        logger.info('permissions.mirror_fresh', { guildId, spared });
+        unreadable.delete(guildId);
+      }
+      return isStaffMember(guildId, userId, { ...facts, roleIds: [...facts.roleIds, ...held] });
     },
     recordDenied: (attempt) => denials.record(attempt),
     close: () => denials.close(),

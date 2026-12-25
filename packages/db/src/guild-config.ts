@@ -138,6 +138,8 @@ export async function saveSetting(
   audit: StaffAudit,
   setting: NewSetting,
   before: (client: Client) => Promise<Readonly<Record<string, number>> | null> = async () => ({}),
+  /** What stands or falls with the setting; runs once it is written. */
+  after: (client: Client) => Promise<void> = async () => undefined,
 ): Promise<number | null> {
   return transaction(pool, async (client) => {
     const detail = await before(client);
@@ -146,6 +148,7 @@ export async function saveSetting(
     if (revision === null) return null;
     const entry = { targetKind: 'module', targetId: setting.moduleId, detail: { revision, ...detail } } as const;
     await insertStaffActions(client, audit, [entry]);
+    await after(client);
     return revision;
   });
 }

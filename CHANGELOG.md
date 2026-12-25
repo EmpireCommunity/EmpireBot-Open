@@ -8,6 +8,21 @@ All notable changes to this project are documented here. The format follows
 
 ### Added
 
+- **Automod** ([contract](docs/contracts/messages.md#automod)): a bait channel, floods and repeated messages, set up in
+  `/automod settings`. The module and every rule start off. It deletes what a rule counted and, with `moderation` on,
+  mutes or bans for a time through [punishment by a rule](docs/contracts/moderation.md#punishment-by-a-rule); staff,
+  exempt roles and exempt channels are never acted on. It asks the `GuildMessages` intent, and `MessageContent` only
+  with `MESSAGE_CONTENT_INTENT=true` (without it repeated messages are not detected). The bot's install needs **Manage
+  Messages**, Moderate Members and Ban Members besides View Channel and Send Messages.
+
+  For a host that builds its own app: `automodDataManifest` is now `automodManifest`, in the manifests of bot, web and
+  migrate; compose `automodBotPart` with its services in the bot and deploy the commands again. `BotApp` gained
+  `automod` and `serverLocale`, `authorizer.isStaff` takes the roles a message carries (and answers yes while the member
+  mirror is not fresh), `StaffNotice` has two more shapes and `MessageAction` an optional `dropped`. Its composition
+  gives the stage `staffNotices`, the setup `resumeRuleBans`, reads the settings at most every 30 s and calls `stop()`
+  on shutdown. Turn the Message Content Intent on in the Developer Portal before `MESSAGE_CONTENT_INTENT=true`, or the
+  bot cannot connect.
+
 - **Welcome and farewell** ([contract](docs/contracts/joining-roles.md#welcome-text)). The `welcome` module is installed,
   off until a server turns it on: `/welcome settings` sets a channel and a text for each. Only the welcomed members can
   be pinged, no display name is ever sent, bots are skipped, masked links are refused and each channel gets at most one
@@ -34,8 +49,8 @@ All notable changes to this project are documented here. The format follows
   Manifests take `settings.powerRoles` and `settings.selfRoles`; `createAuthorizer` takes `channels`, and without it
   only the owner orders a role change.
 - **Punishment by a rule** ([contract](docs/contracts/moderation.md#punishment-by-a-rule)): the moderation service gives
-  a mute or a temporary ban for a rule of the bot, with no staff author, and never to staff. No installed module has a
-  rule yet, so nothing is punished by itself. `AUTOMOD_LIMIT` (default 10, 1 to 100) caps automatic bans, and mutes
+  a mute or a temporary ban for a rule of the bot, with no staff author, and never to staff. A ban that a lift overtakes
+  before its call is not made. `AUTOMOD_LIMIT` (default 10, 1 to 100) caps automatic bans, and mutes
   apart, in a server per `PUNISHMENT_WINDOW_MINUTES`; automatic bans that reach it stay stopped until somebody who may ban saves it again. A
   module may now name in `systemOrigins` a capability of another installed module, checked at boot. `ModerationCase`
   gained `rule`, `StaffNotice` is now one of several shapes, and `createAuthorizer` answers `isStaff`.

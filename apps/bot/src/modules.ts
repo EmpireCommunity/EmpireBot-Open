@@ -1,7 +1,8 @@
 import type { ModerationService } from '@empirecommunity/bot-domain';
 import type { InstalledModule } from '@empirecommunity/bot-gateway';
 import { sharedCatalogDirectory } from '@empirecommunity/bot-i18n';
-import { automodDataManifest } from '@empirecommunity/bot-modules/automod';
+import { automodManifest } from '@empirecommunity/bot-modules/automod';
+import { automodBotPart, type AutomodServices } from '@empirecommunity/bot-modules/automod/bot';
 import { messageLogDataManifest } from '@empirecommunity/bot-modules/message-log';
 import { moderationManifest } from '@empirecommunity/bot-modules/moderation';
 import { moderationBotPart } from '@empirecommunity/bot-modules/moderation/bot';
@@ -16,14 +17,15 @@ export const installedModules = (
   moderation: ModerationService,
   roles: RoleServices,
   welcome: WelcomeServices,
+  automod: AutomodServices,
 ): readonly InstalledModule[] => [
   { manifest: sampleDataManifest },
   { manifest: moderationManifest, bot: moderationBotPart(moderation) },
   { manifest: rolesManifest, bot: rolesBotPart(roles) },
   { manifest: welcomeManifest, bot: welcomeBotPart(welcome) },
-  // Their data only, so that it is exported, erased and purged: no server can turn either on yet.
+  { manifest: automodManifest, bot: automodBotPart(automod) },
+  // Its data only, so that it is exported, erased and purged: no server can turn it on yet.
   { manifest: messageLogDataManifest },
-  { manifest: automodDataManifest },
 ];
 
 /** For what needs no bot part, such as the command deploy. */
@@ -32,8 +34,8 @@ export const installedManifests = [
   moderationManifest,
   rolesManifest,
   welcomeManifest,
+  automodManifest,
   messageLogDataManifest,
-  automodDataManifest,
 ] as const;
 
 export const catalogTrees: readonly string[] = [sharedCatalogDirectory];

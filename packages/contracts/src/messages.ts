@@ -73,7 +73,10 @@ export interface Removal {
 }
 
 /** What the guard decided to do, run from a bounded queue apart from recording. It says what it removed. */
-export type MessageAction = () => Promise<Removal | undefined>;
+export type MessageAction = (() => Promise<Removal | undefined>) & {
+  /** Called in place of the action when its queue has no room, so that whoever made it can decide again. */
+  readonly dropped?: () => void;
+};
 
 /**
  * Runs only where its module is on. The stages run in this order: `guard` (may remove the message, null when it did

@@ -31,6 +31,9 @@ const DURATIONS: Partial<Record<PunishmentKind, Readonly<Record<string, number>>
   mute: MUTE_SECONDS,
 };
 
+/** The direct message about what a rule of another module did. */
+export const ruleNotice = (details: Parameters<typeof notice>[0]) => notice(details);
+
 const punishment =
   (service: ModerationService, kind: PunishmentKind): CommandHandler =>
   async (context) => {

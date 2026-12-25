@@ -169,7 +169,10 @@ export function createActionQueue(drops: DropCounter, removed: (guildId: string,
   const lanes = new Map<string, Promise<void>>();
   return {
     push(guildId: string, action: MessageAction): void {
-      if (!shares.take(guildId)) return drops.add(guildId, 'action');
+      if (!shares.take(guildId)) {
+        action.dropped?.();
+        return drops.add(guildId, 'action');
+      }
       const next: Promise<void> = (lanes.get(guildId) ?? Promise.resolve())
         .then(action)
         .then((removal) => {

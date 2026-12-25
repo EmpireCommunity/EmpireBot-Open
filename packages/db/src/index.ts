@@ -30,7 +30,7 @@ export type {
   NoticeScope,
   WaitingNotice,
 } from './alerts.js';
-export { insertDeniedAttempt } from './audit.js';
+export { insertDeniedAttempt, insertRuleDeletion } from './audit.js';
 export { loadAuthorizationFacts, loadStaffMember } from './authorization.js';
 export type { StaffMemberFacts } from './authorization.js';
 export { createPool, DatabaseRejectedError, errorCode, pingDatabase, waitForDatabase } from './connection.js';
@@ -122,6 +122,7 @@ export type { PendingSuspension } from './suspensions.js';
 export { eraseFromCases, eraseServerCases, exportCases, purgeCases } from './moderation-data.js';
 export {
   areRuleBansStopped,
+  loadBanSaver,
   clearUndo,
   closeCase,
   findCase,
@@ -137,11 +138,12 @@ export {
   recordUndoFailure,
   requestUndo,
   reserveCase,
+  recordRuleBans,
   resumeRuleBans,
   setMessageSent,
   settleCase,
   voidCase,
 } from './moderation.js';
 export type { CaseAudit, CaseHistory, CaseSubject, Reservation, Reserved, Settlement, UntoldBan } from './moderation.js';
-export { loadMemberPending, loadServerRoles, loadServerSummary } from './joining.js';
+export { loadHiddenChannelIds, loadMemberPending, loadServerRoles, loadServerSummary } from './joining.js';
 export type { ServerRoles } from './joining.js';

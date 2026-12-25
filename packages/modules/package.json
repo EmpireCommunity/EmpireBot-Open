@@ -21,6 +21,10 @@
       "types": "./dist/automod/index.d.ts",
       "default": "./dist/automod/index.js"
     },
+    "./automod/bot": {
+      "types": "./dist/automod/bot.d.ts",
+      "default": "./dist/automod/bot.js"
+    },
     "./message-log": {
       "types": "./dist/message-log/index.d.ts",
       "default": "./dist/message-log/index.js"

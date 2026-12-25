@@ -1,5 +1,5 @@
 import { sharedCatalogDirectory } from '@empirecommunity/bot-i18n';
-import { automodDataManifest } from '@empirecommunity/bot-modules/automod';
+import { automodManifest } from '@empirecommunity/bot-modules/automod';
 import { messageLogDataManifest } from '@empirecommunity/bot-modules/message-log';
 import { moderationManifest } from '@empirecommunity/bot-modules/moderation';
 import { rolesManifest } from '@empirecommunity/bot-modules/roles';
@@ -12,8 +12,8 @@ export const installedModules = [
   { manifest: moderationManifest },
   { manifest: rolesManifest },
   { manifest: welcomeManifest },
+  { manifest: automodManifest },
   { manifest: messageLogDataManifest },
-  { manifest: automodDataManifest },
 ] as const;
 
 export const catalogTrees: readonly string[] = [sharedCatalogDirectory];

@@ -63,7 +63,13 @@ export interface ConfigurationService {
    * accepts what cannot be checked: members who hold the role already, and channels hidden from the bot.
    */
   writeSettings(
-    request: Switching & { readonly revision: number; readonly value: unknown; readonly confirmed?: boolean },
+    request: Switching & {
+      readonly revision: number;
+      readonly value: unknown;
+      readonly confirmed?: boolean;
+      /** Written in the same transaction as the settings: both or neither. */
+      readonly after?: (client: Client) => Promise<void>;
+    },
   ): Promise<Outcome<{ revision: number }>>;
   setServerLocale(request: Omit<Switching, 'moduleId'> & { readonly locale: Locale }): Promise<Outcome>;
 }
@@ -192,7 +198,7 @@ export function createConfigurationService(deps: {
       throw new InvalidSettingsError(moduleId);
     },
 
-    async writeSettings({ guildId, moduleId, revision, value, staff, confirmed = false }) {
+    async writeSettings({ guildId, moduleId, revision, value, staff, confirmed = false, after }) {
       const declaration = declarationOf(moduleId);
       const { schema, version, capability } = declaration;
       const denied = await allowed(guildId, staff, capability);
@@ -213,13 +219,15 @@ export function createConfigurationService(deps: {
       }
       const setting = { moduleId, schemaVersion: version, data: parsed.data, expected: revision };
       let refused: Failure | undefined;
-      const saved = await saveSetting(pool, auditOf(guildId, staff, capability), setting, async (client) => {
+      const audit = auditOf(guildId, staff, capability);
+      const check = async (client: Client) => {
         if (roles.offered.length === 0 && roles.powered.length === 0) return {};
         const checked = await checkRoles(client, guildId, roles, confirmed);
         if (checked.ok) return checked.detail;
         refused = checked;
         return null;
-      });
+      };
+      const saved = await saveSetting(pool, audit, setting, check, after);
       if (refused) return refused;
       return saved === null ? refuse('stale_revision') : { ok: true, revision: saved };
     },

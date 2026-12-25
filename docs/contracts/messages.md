@@ -86,7 +86,8 @@ A forwarded message counts for flood. Its text is another person's: it is not st
 - **Private threads are never recorded.** The bot asks no `Manage Threads`: automod covers a private thread only where
   the bot was added.
 - **Automod never acts on**: the server owner; [staff](permissions.md#staff-roles), a suspended staff member
-  excepted; an exempt role; a message in an exempt channel; a member whose roles the bot cannot resolve.
+  excepted; an exempt role; a message in an exempt channel; a member whose roles the bot cannot resolve. While the
+  member mirror is not fresh, who is staff cannot be told: nothing is deleted and nobody punished.
 - The message log has no exempt role. It skips ignored channels and its own notice channel.
 
 ## Automod
@@ -110,8 +111,10 @@ bans holds for it, their release conditions included.
 
 The bait must be a text channel with no message in the last 24 hours (the id of its last message says it), and not the
 system, rules, alert or notice channel, a parent of threads in use, or an exempt channel. The screen asks for
-confirmation and recommends a notice in the channel. Except the quiet day, this is checked again at each trigger: a bait
-that stopped qualifying does nothing, and staff are told.
+confirmation and recommends a notice in the channel. The quiet day and the threads are asked only when the channel is
+chosen, so that opening a thread does not switch the bait off. **Only a post in the bait channel itself is punished**: a
+thread under it can be opened to lure people, so a message there is only deleted, and the other rules judge it as
+anywhere. The rest is checked again at each trigger: a bait that stopped qualifying does nothing, and staff are told.
 
 ### Automatic punishment
 
@@ -123,7 +126,8 @@ an author, and the origins `automod.flood`, `automod.repeated` and `automod.bait
 - **A late action is not taken:** an action not started within 60 s of its message is dropped and counted. A member
   whose case staff undid is not punished again for messages from before the undo.
 - **Bans stop at the limit.** When automatic bans reach the limit, `automod` stops banning in that server and mutes
-  instead (for 1 day), until someone who may choose the ban sets it again; the owner is told by direct message too.
+  instead (for 1 day), until someone who may choose the ban sets it again or presses **Resume** on the settings screen
+  (both need `moderation.ban`); the owner is told by direct message too.
 - **Saving a ban action** needs `moderation.ban` as well and the recent two-factor, is a sensitive change in the change
   alerts, and records who saved it: every alert of that rule names that member.
 
