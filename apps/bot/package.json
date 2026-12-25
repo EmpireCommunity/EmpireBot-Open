@@ -20,7 +20,7 @@
     "@empirecommunity/bot-i18n": "workspace:*",
     "@empirecommunity/bot-modules": "workspace:*",
     "discord.js": "14.28.1",
-    "pg-boss": "12.41.0",
+    "pg-boss": "12.43.0",
     "zod": "4.6.7"
   }
 }
