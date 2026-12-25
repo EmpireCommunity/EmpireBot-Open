@@ -42,4 +42,29 @@ describe('deleting for a rule', () => {
     await expect(setUp(refusal(10_008, 404)).remove(IDS.slice(0, 1))).resolves.toBe('done');
     await expect(setUp(refusal(50_013, 403)).remove(IDS)).resolves.toBe('refused');
   });
+
+  it('reads of a channel whether a thread is open under it and what the bot may do there', async () => {
+    const thread = { isThread: () => true, parentId: CHANNEL, archived: false };
+    const channel = {
+      type: 0,
+      parentId: null,
+      lastMessageId: null,
+      isThread: () => false,
+      permissionsFor: () => ({ has: () => true }),
+    };
+    const port = createAutomodPort(
+      () =>
+        ({
+          rest: {},
+          guild: {
+            systemChannelId: null,
+            rulesChannelId: null,
+            members: { me: {} },
+            channels: { cache: { get: () => channel, some: (of: (one: typeof thread) => boolean) => of(thread) } },
+          },
+        }) as never,
+    );
+
+    expect(await port.channelFacts(GUILD, CHANNEL)).toMatchObject({ hasThreads: true, botMayAct: true });
+  });
 });

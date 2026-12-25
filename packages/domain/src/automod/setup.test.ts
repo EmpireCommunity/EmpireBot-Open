@@ -168,4 +168,12 @@ describe('saving the settings', () => {
     expect(await save({ exemptRoleIds: [] })).toEqual({ ok: true });
     expect(done.written).toHaveLength(1);
   });
+
+  it('says why bans were not started again', async () => {
+    const setup = createAutomodSetup({
+      resumeRuleBans: async () => ({ ok: false, error: 'not_allowed', reasonKey: 'errors.denied' }),
+    } as never);
+
+    expect(await setup.resumeBans({ guildId: GUILD, staff })).toEqual({ ok: false, reasonKey: 'errors.denied' });
+  });
 });

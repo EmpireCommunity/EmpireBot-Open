@@ -366,4 +366,19 @@ describe('the stage of automod', () => {
 
     expect(stage.remembered()).toEqual({ servers: 0, members: 0 });
   });
+
+  it('judges again a member whose staff could not be read', async () => {
+    let reads = 0;
+    const { state, post } = setUp({
+      isStaff: async () => {
+        if ((reads += 1) === 1) throw new Error('no database');
+        return false;
+      },
+    });
+
+    await expect(post(BAIT)).rejects.toThrow('no database');
+    await post(BAIT);
+
+    expect(state.punished).toHaveLength(1);
+  });
 });
