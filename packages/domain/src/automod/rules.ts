@@ -79,15 +79,10 @@ export interface Verdict {
   readonly seconds: number;
 }
 
-/** Whether a message was posted in the bait channel, or in a thread under it. */
-export const inBait = (
-  { bait: { channelId } }: AutomodSettings,
-  message: { readonly channelId: string; readonly threadParentId?: string | null },
-): boolean => channelId !== null && (message.channelId === channelId || message.threadParentId === channelId);
-
 /** The first rule that acts on the current message: bait, then flood, then repeated. `seen` holds it too. */
 export function judge(settings: AutomodSettings, seen: readonly Seen[], current: Seen): Verdict | null {
-  if (inBait(settings, current)) {
+  // The channel itself only: a thread under it may be opened to lure people there.
+  if (current.channelId === settings.bait.channelId) {
     return { rule: 'bait', counted: [current], seconds: BAIT_SECONDS };
   }
   const within = (seconds: number) => seen.filter(({ at }) => at > current.at - seconds * 1000 && at <= current.at);

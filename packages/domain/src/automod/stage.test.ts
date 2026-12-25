@@ -240,16 +240,27 @@ describe('the stage of automod', () => {
     expect(await post(BAIT)).toMatchObject({ rule: 'automod.bait', messages: { length: 1 } });
   });
 
-  it('takes a message in a thread under the bait for one in the bait', async () => {
-    const asked: string[] = [];
-    const { state, stage, message } = setUp({ baitQualifies: async (_, channelId) => (asked.push(channelId), true) });
+  it('only deletes what is written in a thread under the bait, and audits it once', async () => {
+    const { state, stage, message } = setUp();
+    const inThread = async () => (await stage.check({ ...message(OTHER), threadParentId: BAIT }))?.();
 
-    const action = await stage.check({ ...message(OTHER), threadParentId: BAIT });
-    await action?.();
+    await inThread();
+    await inThread();
 
-    expect(state.punished).toMatchObject([{ rule: 'automod.bait' }]);
-    expect(state.deleted).toMatchObject([{ channelId: OTHER }]);
-    expect(asked).toEqual([BAIT]);
+    expect(state.punished).toEqual([]);
+    expect(state.deleted).toMatchObject([{ channelId: OTHER }, { channelId: OTHER }]);
+    expect(state.audited).toEqual(['automod.bait']);
+  });
+
+  it('judges a thread under the bait by the other rules, and still punishes a post in the bait', async () => {
+    const { state, stage, message, post } = setUp();
+    for (let index = 0; index < 5; index += 1) {
+      await (await stage.check({ ...message(OTHER), threadParentId: BAIT }))?.();
+    }
+
+    await post(BAIT);
+
+    expect(state.punished).toMatchObject([{ rule: 'automod.flood' }, { rule: 'automod.bait' }]);
   });
 
   it('judges again a member whose action found no room', async () => {
@@ -326,5 +337,33 @@ describe('the stage of automod', () => {
     await stage.check({ ...message(BAIT), categoryId: category });
 
     expect(state.told).toMatchObject([{ problem: 'bait_unqualified', channelId: BAIT }]);
+  });
+
+  it('keeps the open window when the post goes to a bait that no longer qualifies', async () => {
+    const { state, stage, message } = setUp({
+      settings: async () => ({ ...settings, flood: { ...settings.flood, level: 'off' }, repeated: { level: 'strict', action: 'delete', mute: '10m' } }),
+      baitQualifies: async () => false,
+    });
+    const say = async (content: string, channelId = CHANNEL) =>
+      (await stage.check({ ...message(channelId), content }))?.();
+    for (let index = 0; index < 3; index += 1) await say('the same text');
+
+    await say('some other text', BAIT);
+    await say('the same text');
+
+    expect(state.audited).toEqual(['automod.repeated']);
+    expect(state.deleted.map(({ ids }) => ids.length)).toEqual([3, 1, 1]);
+  });
+
+  it('forgets who triggered once their window is over, and the server with them', async () => {
+    const { state, stage, message, post } = setUp();
+    await post(BAIT);
+    await post(BAIT, '1300000000000000098', '1300000000000000099');
+    expect(stage.remembered()).toEqual({ servers: 2, members: 2 });
+
+    state.time += 10 * LATE_MS;
+    await stage.check(message());
+
+    expect(stage.remembered()).toEqual({ servers: 0, members: 0 });
   });
 });

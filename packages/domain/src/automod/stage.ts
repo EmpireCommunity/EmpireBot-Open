@@ -16,7 +16,6 @@ import {
   AUTOMOD_MUTE_SECONDS,
   type AutomodSettings,
   BAIT_BAN_SECONDS,
-  inBait,
   isExempt,
   judge,
   KEEP_MS,
@@ -43,6 +42,8 @@ const DELETE_CALL_MS = 10_000;
 const BULK_MAX = 100;
 /** After this a batch of follow-ups is no longer added to: its action may have found no room in the queue. */
 const BATCH_MS = 10_000;
+/** How often what is over is let go. */
+const SWEEP_MS = 60_000;
 /** Of each server apart, so that a raid on one never makes another forget whom it punished. */
 const MAX_TRIGGERED = 4000;
 
@@ -143,6 +144,14 @@ export function createAutomodStage(deps: AutomodDependencies) {
   /** Members who triggered a rule: until when what they post is only deleted, once it is known they are acted on. */
   type Held = { readonly until: number; readonly decided: Promise<Acted | null> };
   const triggered = new Map<string, Map<string, Held>>();
+  const membersOf = (guildId: string) => {
+    const members = triggered.get(guildId) ?? new Map<string, Held>();
+    triggered.set(guildId, members);
+    return members;
+  };
+  /** Until when a deletion in a thread under the bait is audited already, by member. */
+  const audited = new Map<string, number>();
+  let swept = 0;
   const refused = new Map<string, number>();
   const batches = new Map<string, { readonly since: number; readonly messages: Ref[] }>();
   const told = new Map<string, number>();
@@ -157,6 +166,24 @@ export function createAutomodStage(deps: AutomodDependencies) {
       if (!heard) told.delete(once);
     });
   };
+
+  // What is over is forgotten, a server with it; a message delivered late may still belong to a window just closed.
+  function sweep(): void {
+    const time = now();
+    if (time - swept < SWEEP_MS) return;
+    swept = time;
+    for (const [guildId, members] of triggered) {
+      for (const [authorId, { until }] of members) if (until + LATE_MS <= time) members.delete(authorId);
+      if (members.size === 0) triggered.delete(guildId);
+    }
+    for (const [member, until] of audited) if (until <= time) audited.delete(member);
+  }
+
+  // What was deleted still reaches the record stage when the audit cannot be written.
+  const audit = (guildId: string, rule: RuleName, userId: string) =>
+    deps.audit(guildId, ORIGINS[rule], userId).catch((error: unknown) => {
+      logger.warn('automod.not_audited', { guildId, ...errorSummary(error) });
+    });
 
   /** What was removed; a channel that refused is left alone for a while. */
   async function remove(guildId: string, rule: RuleName, messages: readonly Ref[]): Promise<Removal['messages']> {
@@ -227,12 +254,7 @@ export function createAutomodStage(deps: AutomodDependencies) {
     return inTime(postedAt, async () => {
       // Deleted whatever becomes of the punishment, a ban turned into a mute included.
       const removed = await remove(guildId, rule, counted);
-      if (!(await punish(target, rule, settings))) {
-        // What was deleted still reaches the record stage when the audit cannot be written.
-        await deps.audit(guildId, ORIGINS[rule], authorId).catch((error: unknown) => {
-          logger.warn('automod.not_audited', { guildId, ...errorSummary(error) });
-        });
-      }
+      if (!(await punish(target, rule, settings))) await audit(guildId, rule, authorId);
       return removal(rule, removed);
     });
   };
@@ -244,10 +266,14 @@ export function createAutomodStage(deps: AutomodDependencies) {
     settings: AutomodSettings,
     seen: readonly Seen[],
     current: Seen,
+    found: { staff?: true },
   ): Promise<Acted | null> {
     const { guildId, authorId, authorRoleIds } = message;
     const bare = (verdict: Verdict | null) => verdict && { ...verdict, counted: verdict.counted.map(refOf) };
-    if (await deps.isStaff(guildId, authorId, authorRoleIds ?? [])) return null;
+    if (await deps.isStaff(guildId, authorId, authorRoleIds ?? [])) {
+      found.staff = true;
+      return null;
+    }
     const bait = settings.bait.channelId;
     if (matched.rule !== 'bait' || bait === null || (await deps.baitQualifies(guildId, bait, settings))) {
       return bare(matched);
@@ -279,16 +305,34 @@ export function createAutomodStage(deps: AutomodDependencies) {
     return Object.assign(action, { dropped: forget });
   }
 
+  /** A thread under the bait: what is written there is deleted, and the bait punishes nobody for it. */
+  async function lure(message: GuardedMessage, settings: AutomodSettings, current: Seen): Promise<MessageAction | null> {
+    const { guildId, authorId, authorRoleIds } = message;
+    const bait = settings.bait.channelId;
+    if (bait === null || message.threadParentId !== bait) return null;
+    if (await deps.isStaff(guildId, authorId, authorRoleIds ?? [])) return null;
+    if (!(await deps.baitQualifies(guildId, bait, settings))) {
+      alert(guildId, { problem: 'bait_unqualified', rule: ORIGINS.bait, channelId: bait });
+      return null;
+    }
+    const member = `${guildId}:${authorId}`;
+    if ((audited.get(member) ?? 0) <= now()) {
+      audited.set(member, now() + deps.windowMinutes * 60_000);
+      await audit(guildId, 'bait', authorId);
+    }
+    return followUp(guildId, 'bait', current);
+  }
+
   async function check(message: GuardedMessage): Promise<MessageAction | null> {
     const { guildId, authorId, messageId, channelId, postedAt } = message;
+    sweep();
     const settings = await deps.settings(guildId);
     if (!settings) return null;
     if (isExempt(settings, message)) {
       // An exempt channel or category over the bait leaves it dead: staff are told.
       const place = { ...settings, exemptRoleIds: [] };
-      if (inBait(settings, message) && isExempt(place, { ...message, authorRoleIds: [] })) {
-        const bait = settings.bait.channelId ?? channelId;
-        alert(guildId, { problem: 'bait_unqualified', rule: ORIGINS.bait, channelId: bait });
+      if (channelId === settings.bait.channelId && isExempt(place, { ...message, authorRoleIds: [] })) {
+        alert(guildId, { problem: 'bait_unqualified', rule: ORIGINS.bait, channelId });
       }
       return null;
     }
@@ -296,19 +340,22 @@ export function createAutomodStage(deps: AutomodDependencies) {
     if (windows.has(guildId, authorId, (one) => one.messageId === messageId)) return null;
     const { threadParentId } = message;
     const current: Seen = { messageId, channelId, threadParentId, at: postedAt, text: hashOf(message.content) };
-    const members = triggered.get(guildId) ?? new Map<string, Held>();
-    triggered.set(guildId, members);
     const seen = windows.add(guildId, authorId, current);
 
-    let held = members.get(authorId);
+    let held = triggered.get(guildId)?.get(authorId);
     // The window of a counting rule that this post, in the bait, goes past: the bait punishes on its own.
     let passed: { readonly held: Held; readonly rule: RuleName } | undefined;
     while (held && postedAt < held.until) {
       const acted = await held.decided;
-      if (!acted || acted.rule === 'bait' || !inBait(settings, current)) {
+      const newer = triggered.get(guildId)?.get(authorId);
+      // The window a post in the bait went past is back: that one says what happens to this message.
+      if (!acted && newer && newer !== held) {
+        held = newer;
+        continue;
+      }
+      if (!acted || acted.rule === 'bait' || channelId !== settings.bait.channelId) {
         return acted && followUp(guildId, acted.rule, current);
       }
-      const newer = members.get(authorId);
       if (newer === held) {
         passed = { held, rule: acted.rule };
         break;
@@ -316,9 +363,11 @@ export function createAutomodStage(deps: AutomodDependencies) {
       held = newer;
     }
     const matched = judge(settings, seen, current);
-    if (!matched) return null;
+    if (!matched) return lure(message, settings, current);
     // Taken before any wait: what the member posts meanwhile punishes nobody a second time.
-    const decided = decide(message, matched, settings, seen, current);
+    const found: { staff?: true } = {};
+    const decided = decide(message, matched, settings, seen, current, found);
+    const members = membersOf(guildId);
     members.set(authorId, { until: postedAt + matched.seconds * 1000, decided });
     const [oldest] = members.keys();
     if (members.size > MAX_TRIGGERED && oldest !== undefined) members.delete(oldest);
@@ -327,14 +376,14 @@ export function createAutomodStage(deps: AutomodDependencies) {
       members.delete(authorId);
       throw error;
     });
+    // A bait that stopped being one leaves the open window as it was; staff are let go as ever.
+    if (passed && !found.staff && verdict?.rule !== 'bait') {
+      members.set(authorId, passed.held);
+      return followUp(guildId, passed.rule, current);
+    }
     if (!verdict) {
       members.delete(authorId);
       return null;
-    }
-    // A bait that stopped being one leaves the open window as it was.
-    if (passed && verdict.rule !== 'bait') {
-      members.set(authorId, passed.held);
-      return followUp(guildId, passed.rule, current);
     }
     // A rule that took over from the bait has a window of its own.
     members.set(authorId, { until: postedAt + verdict.seconds * 1000, decided });
@@ -343,5 +392,11 @@ export function createAutomodStage(deps: AutomodDependencies) {
     return Object.assign(act(message, verdict, settings), { dropped: forgetting(members, authorId, decided) });
   }
 
-  return { check, stop: () => windows.stop() };
+  /** How much is held of those who triggered. */
+  const remembered = () => ({
+    servers: triggered.size,
+    members: [...triggered.values()].reduce((total, members) => total + members.size, 0),
+  });
+
+  return { check, remembered, stop: () => windows.stop() };
 }

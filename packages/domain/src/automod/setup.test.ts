@@ -84,7 +84,8 @@ describe('saving the settings', () => {
     let lastMessageId: string | null = null;
     const noticePosted = () => (lastMessageId = at(Date.now()));
     const setup = createAutomodSetup({
-      pool: { query: async () => ({ rows: [] }) } as never,
+      // A server with no role and no channel left.
+      pool: { query: async (sql: string) => ({ rows: sql.includes('guild_role') ? [{ roles: [], botRoleIds: [] }] : [] }) } as never,
       configuration: {
         isModuleEnabled: async () => true,
         viewSettings: async () => ({ ok: true, revision: 3, value: { ...stored } }),
@@ -154,5 +155,17 @@ describe('saving the settings', () => {
       reasonKey: 'automod.settings.errors.bait_exempt',
     });
     expect(done.written).toEqual([]);
+  });
+
+  it('does not ask for the ban to drop an exemption of what is gone', async () => {
+    const banning: AutomodSettings = {
+      ...AUTOMOD_DEFAULTS,
+      bait: { ...AUTOMOD_DEFAULTS.bait, channelId: BAIT, action: 'ban' },
+      exemptRoleIds: ['1300000000000000042'],
+    };
+    const { done, save } = setUp(['moderation.ban'], banning);
+
+    expect(await save({ exemptRoleIds: [] })).toEqual({ ok: true });
+    expect(done.written).toHaveLength(1);
   });
 });

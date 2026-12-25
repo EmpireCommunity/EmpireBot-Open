@@ -160,6 +160,9 @@ export function createAuthorizer(options: AuthorizerOptions): Authorizer {
     }
   };
 
+  /** Servers whose stale mirror has everyone taken for staff, and how often since it was said. */
+  const unreadable = new Map<string, number>();
+
   return {
     async authorize(request) {
       const capability = request.capability === undefined ? undefined : capabilities.get(request.capability);
@@ -172,7 +175,18 @@ export function createAuthorizer(options: AuthorizerOptions): Authorizer {
     },
     async isStaff(guildId, userId, held = []) {
       const facts = await loadStaffMember(pool, guildId, userId, sensitive);
-      if (facts === null || facts.mirrorStale === true) return true;
+      if (facts === null) return true;
+      if (facts.mirrorStale === true) {
+        const spared = unreadable.get(guildId) ?? 0;
+        if (spared === 0) logger.warn('permissions.mirror_stale', { guildId });
+        unreadable.set(guildId, spared + 1);
+        return true;
+      }
+      const spared = unreadable.get(guildId);
+      if (spared !== undefined) {
+        logger.info('permissions.mirror_fresh', { guildId, spared });
+        unreadable.delete(guildId);
+      }
       return isStaffMember(guildId, userId, { ...facts, roleIds: [...facts.roleIds, ...held] });
     },
     recordDenied: (attempt) => denials.record(attempt),

@@ -114,6 +114,24 @@ export function punishmentCapabilities(before: AutomodSettings, after: AutomodSe
 export function createAutomodSetup(options: AutomodSetupOptions): AutomodSetup {
   const { pool, configuration, authorize, sensitive, now = Date.now } = options;
 
+  // The exemptions of roles and channels the server still has; all of them while it cannot be read.
+  async function standing(guildId: string, settings: AutomodSettings): Promise<AutomodSettings> {
+    const botId = options.botUserId();
+    const server = botId === undefined ? null : await loadServerRoles(pool, guildId, botId, sensitive);
+    if (!server) return settings;
+    const channels = await options.channels(guildId, AbortSignal.timeout(CALL_MS));
+    const exists = new Set([
+      ...server.roles.map(({ roleId }) => roleId),
+      ...channels.map(({ channelId }) => channelId),
+      ...(await loadHiddenChannelIds(pool, guildId)),
+    ]);
+    return {
+      ...settings,
+      exemptRoleIds: settings.exemptRoleIds.filter((id) => exists.has(id)),
+      exemptChannelIds: settings.exemptChannelIds.filter((id) => exists.has(id)),
+    };
+  }
+
   const stored = async ({ guildId, staff }: Asking) => {
     const found = await configuration.viewSettings({ guildId, moduleId: MODULE, staff });
     return found.ok ? { ...found, value: found.value as unknown as AutomodSettings } : found;
@@ -211,7 +229,8 @@ export function createAutomodSetup(options: AutomodSetupOptions): AutomodSetup {
         exemptRoleIds: patch.exemptRoleIds ?? before.exemptRoleIds,
         exemptChannelIds: patch.exemptChannelIds ?? before.exemptChannelIds,
       };
-      const needed = punishmentCapabilities(before, value);
+      const narrowing = patch.exemptRoleIds !== undefined || patch.exemptChannelIds !== undefined;
+      const needed = punishmentCapabilities(narrowing ? await standing(guildId, before) : before, value);
       for (const capability of needed) {
         const decision = await authorize(requestFor(guildId, staff, capability));
         if (!decision.allowed) return { ok: false, reasonKey: decision.reasonKey };
