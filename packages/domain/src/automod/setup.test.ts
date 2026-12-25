@@ -79,7 +79,7 @@ describe('saving the settings', () => {
     interaction: { actorRoleIds: [], actorPermissions: 0n, threadParentId: null },
   } as unknown as Parameters<ReturnType<typeof createAutomodSetup>['resumeBans']>[0]['staff'];
 
-  function setUp(refused: readonly string[] = []) {
+  function setUp(refused: readonly string[] = [], stored: AutomodSettings = AUTOMOD_DEFAULTS) {
     const done = { written: [] as unknown[], resumed: 0 };
     let lastMessageId: string | null = null;
     const noticePosted = () => (lastMessageId = at(Date.now()));
@@ -87,8 +87,12 @@ describe('saving the settings', () => {
       pool: { query: async () => ({ rows: [] }) } as never,
       configuration: {
         isModuleEnabled: async () => true,
-        viewSettings: async () => ({ ok: true, revision: 3, value: { ...AUTOMOD_DEFAULTS } }),
-        writeSettings: async ({ value }) => (done.written.push(value), { ok: true, revision: 4 }),
+        viewSettings: async () => ({ ok: true, revision: 3, value: { ...stored } }),
+        writeSettings: async ({ value, after }) => {
+          done.written.push(value);
+          done.resumed += after ? 1 : 0;
+          return { ok: true, revision: 4 };
+        },
       },
       authorize: (async ({ capability }: { capability: string }) =>
         refused.includes(capability) ? { allowed: false, reasonKey: 'errors.denied' } : { allowed: true }) as never,
@@ -97,7 +101,7 @@ describe('saving the settings', () => {
       channelFacts: async () => ({
         type: 0,
         lastMessageId,
-        categoryId: null,
+        categoryId: '1300000000000000007',
         systemChannelId: null,
         rulesChannelId: null,
         hasThreads: false,
@@ -140,5 +144,15 @@ describe('saving the settings', () => {
     expect(done.resumed).toBe(0);
     await save({ bait: { action: 'ban' } });
     expect(done.resumed).toBe(1);
+  });
+
+  it('refuses to exempt the category of the bait', async () => {
+    const baited = { ...AUTOMOD_DEFAULTS, bait: { ...AUTOMOD_DEFAULTS.bait, channelId: BAIT } };
+    const { done, save } = setUp([], baited);
+
+    expect(await save({ exemptChannelIds: ['1300000000000000007'] })).toMatchObject({
+      reasonKey: 'automod.settings.errors.bait_exempt',
+    });
+    expect(done.written).toEqual([]);
   });
 });

@@ -17,8 +17,11 @@ All notable changes to this project are documented here. The format follows
 
   For a host that builds its own app: `automodDataManifest` is now `automodManifest`, in the manifests of bot, web and
   migrate; compose `automodBotPart` with its services in the bot and deploy the commands again. `BotApp` gained
-  `automod` and `serverLocale`, `authorizer.isStaff` takes the roles a message carries, and `StaffNotice` has two more
-  shapes.
+  `automod` and `serverLocale`, `authorizer.isStaff` takes the roles a message carries (and answers yes while the member
+  mirror is not fresh), `StaffNotice` has two more shapes and `MessageAction` an optional `dropped`. Its composition
+  gives the stage `staffNotices`, the setup `resumeRuleBans`, reads the settings at most every 30 s and calls `stop()`
+  on shutdown. Turn the Message Content Intent on in the Developer Portal before `MESSAGE_CONTENT_INTENT=true`, or the
+  bot cannot connect.
 
 - **Welcome and farewell** ([contract](docs/contracts/joining-roles.md#welcome-text)). The `welcome` module is installed,
   off until a server turns it on: `/welcome settings` sets a channel and a text for each. Only the welcomed members can

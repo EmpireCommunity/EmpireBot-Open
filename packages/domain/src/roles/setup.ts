@@ -6,9 +6,9 @@ import {
   effectivePermissions,
   errorSummary,
   highestPosition,
+  isStaffRole,
   type Logger,
   type Outcome,
-  STAFF_PERMISSIONS,
   type Staff,
   VIEW_AND_SPEAK_PERMISSIONS,
 } from '@empirecommunity/bot-core';
@@ -112,9 +112,9 @@ function staffBelow(server: ServerRoles, guildId: string): string[] {
   const top = highestPosition(factsOf(server), server.botRoleIds);
   return server.roles
     .filter(({ roleId, permissions, position, granted, managed }) => {
-      const staff = granted || (BigInt(permissions) & STAFF_PERMISSIONS) !== 0n;
+      const staff = isStaffRole(guildId, roleId, permissions, granted);
       // At the same position Discord orders by id: warned either way.
-      return staff && !managed && position <= top && roleId !== guildId && !server.botRoleIds.includes(roleId);
+      return staff && !managed && position <= top && !server.botRoleIds.includes(roleId);
     })
     .map(({ roleId }) => roleId);
 }

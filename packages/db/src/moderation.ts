@@ -194,20 +194,23 @@ async function lockCounter(client: Client, guildId: string): Promise<void> {
  * ban. The only way the stop is cleared, under the counter's lock, so that a reservation under way cannot write it back.
  */
 export function resumeRuleBans(pool: Pool, audit: StaffAudit): Promise<void> {
+  return transaction(pool, (client) => recordRuleBans(client, audit));
+}
+
+/** The same within the transaction given, such as that of the setting that chose the ban. */
+export async function recordRuleBans(client: Client, audit: StaffAudit): Promise<void> {
   const { guildId, actorId } = audit;
-  return transaction(pool, async (client) => {
-    await lockCounter(client, guildId);
-    await client.query(
-      `INSERT INTO empirebot.automod_state AS s (guild_id, ban_saved_by, ban_saved_at)
-       VALUES ($1, $2, clock_timestamp())
-       ON CONFLICT (guild_id) DO UPDATE
-         SET ban_saved_by = excluded.ban_saved_by, ban_saved_at = excluded.ban_saved_at, bans_stopped_at = NULL`,
-      [guildId, actorId],
-    );
-    await insertStaffActions(client, audit, [
-      { targetKind: 'module', targetId: 'moderation', detail: { ruleBans: 'resumed' } },
-    ]);
-  });
+  await lockCounter(client, guildId);
+  await client.query(
+    `INSERT INTO empirebot.automod_state AS s (guild_id, ban_saved_by, ban_saved_at)
+     VALUES ($1, $2, clock_timestamp())
+     ON CONFLICT (guild_id) DO UPDATE
+       SET ban_saved_by = excluded.ban_saved_by, ban_saved_at = excluded.ban_saved_at, bans_stopped_at = NULL`,
+    [guildId, actorId],
+  );
+  await insertStaffActions(client, audit, [
+    { targetKind: 'module', targetId: 'moderation', detail: { ruleBans: 'resumed' } },
+  ]);
 }
 
 async function stopBans(client: Client, guildId: string, at: Date): Promise<void> {

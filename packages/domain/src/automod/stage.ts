@@ -282,7 +282,16 @@ export function createAutomodStage(deps: AutomodDependencies) {
   async function check(message: GuardedMessage): Promise<MessageAction | null> {
     const { guildId, authorId, messageId, channelId, postedAt } = message;
     const settings = await deps.settings(guildId);
-    if (!settings || isExempt(settings, message)) return null;
+    if (!settings) return null;
+    if (isExempt(settings, message)) {
+      // An exempt channel or category over the bait leaves it dead: staff are told.
+      const place = { ...settings, exemptRoleIds: [] };
+      if (inBait(settings, message) && isExempt(place, { ...message, authorRoleIds: [] })) {
+        const bait = settings.bait.channelId ?? channelId;
+        alert(guildId, { problem: 'bait_unqualified', rule: ORIGINS.bait, channelId: bait });
+      }
+      return null;
+    }
     // Delivered again: it is counted once.
     if (windows.has(guildId, authorId, (one) => one.messageId === messageId)) return null;
     const { threadParentId } = message;

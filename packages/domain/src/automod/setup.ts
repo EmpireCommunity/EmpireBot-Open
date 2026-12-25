@@ -4,10 +4,10 @@ import {
   channelPermissions,
   type ConfigurationService,
   effectivePermissions,
+  isStaffRole,
   type Outcome,
   requestFor,
   type Staff,
-  STAFF_PERMISSIONS,
   VIEW_AND_SPEAK_PERMISSIONS,
 } from '@empirecommunity/bot-core';
 import {
@@ -16,6 +16,7 @@ import {
   loadHiddenChannelIds,
   loadServerRoles,
   type Pool,
+  recordRuleBans,
 } from '@empirecommunity/bot-db';
 
 import type { ModerationService } from '../moderation/service.js';
@@ -118,7 +119,6 @@ export function createAutomodSetup(options: AutomodSetupOptions): AutomodSetup {
     return found.ok ? { ...found, value: found.value as unknown as AutomodSettings } : found;
   };
 
-  /** Why the channel cannot be the bait, or null. */
   // Records who saved the ban and starts stopped bans again; a panel actor has no punishment to give yet.
   async function resume({ guildId, staff }: Asking): Promise<Outcome> {
     const { actor, interaction, channelId = null } = staff;
@@ -127,6 +127,12 @@ export function createAutomodSetup(options: AutomodSetupOptions): AutomodSetup {
     const resumed = await options.resumeRuleBans(asked);
     if (resumed.ok) return { ok: true };
     return { ok: false, reasonKey: resumed.error === 'not_allowed' ? resumed.reasonKey : 'errors.denied' };
+  }
+
+  /** Whether the list exempts the channel, by itself or by its category. */
+  async function exempts(guildId: string, channelId: string, exempt: readonly string[]): Promise<boolean> {
+    const category = (await options.channelFacts(guildId, channelId))?.categoryId ?? null;
+    return exempt.some((id) => id === channelId || id === category);
   }
 
   /** Why the channel cannot be the bait, or null. */
@@ -179,9 +185,9 @@ export function createAutomodSetup(options: AutomodSetupOptions): AutomodSetup {
         settings: current.value,
         roleIds: server.roles.map(({ roleId }) => roleId),
         channelIds: channels.map(({ channelId }) => channelId),
+        // Those of an integration too: whoever holds one is staff all the same.
         staffRoleIds: server.roles
-          .filter((role) => role.granted || (BigInt(role.permissions) & STAFF_PERMISSIONS) !== 0n)
-          .filter(({ roleId, managed }) => !managed && roleId !== guildId)
+          .filter(({ roleId, permissions, granted }) => isStaffRole(guildId, roleId, permissions, granted))
           .map(({ roleId }) => roleId),
         hiddenChannelIds: [...hidden],
         baitShown: shown,
@@ -216,12 +222,18 @@ export function createAutomodSetup(options: AutomodSetupOptions): AutomodSetup {
         // The quiet day is asked of a channel being chosen only.
         const problem = moved
           ? await baitRefusal(guildId, channelId, value, !confirmed)
-          : value.exemptChannelIds.includes(channelId)
+          : (await exempts(guildId, channelId, value.exemptChannelIds))
             ? 'exempt'
             : null;
         if (problem) return refuse(`bait_${problem}`);
         if (moved && !confirmed) return refuse('confirm_bait');
       }
+      // Who saved the ban is named in every alert of the rule, and saving it starts stopped bans again. Recorded only
+      // when the ban itself was saved, and in one transaction with it.
+      const savesBan = needed.includes('moderation.ban') && !same(before.bait, value.bait);
+      const { actor } = staff;
+      if (savesBan && actor.kind !== 'member') return { ok: false, reasonKey: 'errors.denied' };
+      const audit = { guildId, actorKind: actor.kind, actorId: actor.userId, action: 'moderation.ban' };
       const written = await configuration.writeSettings({
         guildId,
         moduleId: MODULE,
@@ -229,11 +241,9 @@ export function createAutomodSetup(options: AutomodSetupOptions): AutomodSetup {
         revision,
         value,
         confirmed,
+        ...(savesBan && { after: (client) => recordRuleBans(client, audit) }),
       });
-      if (!written.ok) return written;
-      // Who saved the ban is named in every alert of the rule, and saving it starts stopped bans again.
-      // Recorded as who saved the ban only when the ban itself was saved.
-      return needed.includes('moderation.ban') && !same(before.bait, value.bait) ? resume(request) : { ok: true };
+      return written.ok ? { ok: true } : written;
     },
 
     resumeBans: resume,

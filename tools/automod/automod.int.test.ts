@@ -41,6 +41,8 @@ const BOT = id(13);
 const BOT_ROLE = id(100);
 const MODS = id(104);
 const PLAIN = id(105);
+/** A role of an integration, with a permission of staff. */
+const MANAGED = id(106);
 const BAIT = id(500);
 const CHAT = id(501);
 const HIDDEN = id(502);
@@ -180,6 +182,7 @@ beforeAll(async () => {
         role(PLAIN, 1, 0n),
         role(MODS, 3, PermissionFlagsBits.ManageMessages),
         role(BOT_ROLE, 10, PermissionFlagsBits.ViewChannel),
+        { ...role(MANAGED, 2, PermissionFlagsBits.ManageMessages), managed: true },
       ],
       channels: [
         { id: BAIT, type: 0 },
@@ -249,6 +252,7 @@ describe('the settings of automod', () => {
         'automod.settings.hidden',
       ]),
     );
+    expect(screen.last()?.lines?.map((one) => one.params?.['id'])).toContain(MANAGED);
     for (const section of ['flood', 'repeated', 'bait', 'exempt', 'nonsense']) await screen.press('section', [section]);
     expect(screen.last()?.key).toBe('automod.settings.screen');
   });
@@ -312,6 +316,22 @@ describe('the settings of automod', () => {
     expect((await state()).bans_stopped_at).toBeNull();
     await screen.change('channel', 'bait', []);
     expect(await settings()).toMatchObject({ bait: { channelId: null, action: 'ban', ban: '3d' } });
+  });
+});
+
+describe('a ban whose saver cannot be recorded', () => {
+  it('is not saved either', async () => {
+    const screen = use(owner);
+    const admin = database.pool('postgres');
+    await screen.change('action', 'bait', ['mute']);
+    await admin.query(
+      'ALTER TABLE empirebot.automod_state ADD CONSTRAINT refused_by_test CHECK (ban_saved_by IS NULL) NOT VALID',
+    );
+
+    await expect(screen.change('action', 'bait', ['ban'])).rejects.toThrow();
+    await admin.query('ALTER TABLE empirebot.automod_state DROP CONSTRAINT refused_by_test');
+
+    expect(await settings()).toMatchObject({ bait: { action: 'mute' } });
   });
 });
 

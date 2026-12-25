@@ -314,4 +314,17 @@ describe('the stage of automod', () => {
 
     expect(state.punished).toEqual([]);
   });
+
+  it('tells staff of a bait that an exempt category covers, and not of an exempt member', async () => {
+    const category = '1300000000000000007';
+    const { state, stage, message } = setUp({
+      settings: async () => ({ ...settings, exemptChannelIds: [category], exemptRoleIds: ['1'] }),
+    });
+
+    await stage.check({ ...message(BAIT), authorRoleIds: ['1'] });
+    expect(state.told).toHaveLength(0);
+    await stage.check({ ...message(BAIT), categoryId: category });
+
+    expect(state.told).toMatchObject([{ problem: 'bait_unqualified', channelId: BAIT }]);
+  });
 });

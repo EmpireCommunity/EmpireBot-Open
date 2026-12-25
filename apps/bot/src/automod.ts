@@ -2,7 +2,6 @@ import type { ModuleManifest } from '@empirecommunity/bot-contracts';
 import type { AlertService, Authorizer, ConfigurationService, Logger, Outcome } from '@empirecommunity/bot-core';
 import { insertRuleDeletion, loadAlertDestination, type Pool } from '@empirecommunity/bot-db';
 import {
-  AUTOMOD_DEFAULTS,
   type AutomodSettings,
   baitProblem,
   createAutomodSetup,
@@ -47,10 +46,8 @@ export function composeAutomod(options: {
 
   // The read itself is held, so that a flood after it expired asks the database once.
   const cache = new Map<string, { readonly at: number; readonly value: Promise<AutomodSettings> }>();
-  const read = async (guildId: string) => {
-    const stored = await configuration.readSettings({ guildId, moduleId: 'automod' });
-    return { ...AUTOMOD_DEFAULTS, ...(stored.value as Partial<AutomodSettings>) };
-  };
+  const read = async (guildId: string) =>
+    (await configuration.readSettings({ guildId, moduleId: 'automod' })).value as unknown as AutomodSettings;
   const settings = (guildId: string) => {
     const held = cache.get(guildId);
     if (held && performance.now() - held.at < SETTINGS_MS) return held.value;
@@ -69,7 +66,8 @@ export function composeAutomod(options: {
     deleteMessages: port.deleteMessages,
     async baitQualifies(guildId, channelId, { exemptChannelIds }) {
       const facts = await port.channelFacts(guildId, channelId);
-      if (!facts || (facts.categoryId !== null && exemptChannelIds.includes(facts.categoryId))) return false;
+      // An exempt channel or category never gets here: the stage spares it first.
+      if (!facts) return false;
       const alerts = await loadAlertDestination(pool, guildId);
       const context = { alertChannelId: alerts?.channelId ?? null, exemptChannelIds };
       return baitProblem(channelId, facts, context) === null;

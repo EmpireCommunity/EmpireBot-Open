@@ -138,6 +138,7 @@ export {
   recordUndoFailure,
   requestUndo,
   reserveCase,
+  recordRuleBans,
   resumeRuleBans,
   setMessageSent,
   settleCase,
