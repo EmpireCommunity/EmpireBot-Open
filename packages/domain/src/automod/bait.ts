@@ -25,7 +25,9 @@ export const postedAtOf = (messageId: string): number => Number((BigInt(messageI
 export interface BaitContext {
   readonly alertChannelId: string | null;
   readonly exemptChannelIds: readonly string[];
-  /** Given when the channel is chosen: it must have had no message in the day before. */
+  /** A channel being chosen must have no thread in use; later a thread does not switch the bait off. */
+  readonly choosing?: boolean;
+  /** Given the first time it is chosen: it must have had no message in the day before. */
   readonly now?: number;
 }
 
@@ -36,7 +38,7 @@ export function baitProblem(channelId: string, facts: BaitFacts, context: BaitCo
   // The notice channel of the message log is refused here too, once that log exists.
   if (channelId === context.alertChannelId) return 'alert';
   if (context.exemptChannelIds.includes(channelId)) return 'exempt';
-  if (facts.hasThreads) return 'threads';
+  if (context.choosing && facts.hasThreads) return 'threads';
   if (!facts.botMayAct) return 'permissions';
   const { lastMessageId } = facts;
   const busy = context.now !== undefined && lastMessageId !== null && postedAtOf(lastMessageId) > context.now - DAY_MS;

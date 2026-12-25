@@ -34,7 +34,7 @@ describe('the bait channel', () => {
     hasThreads: false,
     botMayAct: true,
   };
-  const context = { alertChannelId: '3', exemptChannelIds: ['4'], now: NOW };
+  const context = { alertChannelId: '3', exemptChannelIds: ['4'], now: NOW, choosing: true };
 
   it.each([
     ['busy', { ...facts, lastMessageId: at(NOW - 3_600_000) }, BAIT],
@@ -48,6 +48,12 @@ describe('the bait channel', () => {
     [null, facts, BAIT],
   ])('is refused as %s', (problem, of, channelId) => {
     expect(baitProblem(channelId, of, context)).toBe(problem);
+  });
+
+  it('stays the bait when somebody opens a thread in it later', () => {
+    const later = { alertChannelId: '3', exemptChannelIds: ['4'] };
+
+    expect(baitProblem(BAIT, { ...facts, hasThreads: true }, later)).toBeNull();
   });
 });
 

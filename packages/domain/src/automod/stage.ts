@@ -16,6 +16,7 @@ import {
   AUTOMOD_MUTE_SECONDS,
   type AutomodSettings,
   BAIT_BAN_SECONDS,
+  inBait,
   isExempt,
   judge,
   KEEP_MS,
@@ -227,10 +228,11 @@ export function createAutomodStage(deps: AutomodDependencies) {
     seen: readonly Seen[],
     current: Seen,
   ): Promise<Verdict | null> {
-    const { guildId, authorId, channelId, authorRoleIds } = message;
+    const { guildId, authorId, authorRoleIds } = message;
     if (await deps.isStaff(guildId, authorId, authorRoleIds ?? [])) return null;
-    if (matched.rule !== 'bait' || (await deps.baitQualifies(guildId, channelId, settings))) return matched;
-    alert(guildId, { problem: 'bait_unqualified', rule: ORIGINS.bait, channelId });
+    const bait = settings.bait.channelId;
+    if (matched.rule !== 'bait' || bait === null || (await deps.baitQualifies(guildId, bait, settings))) return matched;
+    alert(guildId, { problem: 'bait_unqualified', rule: ORIGINS.bait, channelId: bait });
     // The other rules still look at the message.
     return judge({ ...settings, bait: { ...settings.bait, channelId: null } }, seen, current);
   }
@@ -257,7 +259,8 @@ export function createAutomodStage(deps: AutomodDependencies) {
     const { guildId, authorId, messageId, channelId, postedAt } = message;
     const settings = await deps.settings(guildId);
     if (!settings || isExempt(settings, message)) return null;
-    const current: Seen = { messageId, channelId, at: postedAt, text: hashOf(message.content) };
+    const { threadParentId } = message;
+    const current: Seen = { messageId, channelId, threadParentId, at: postedAt, text: hashOf(message.content) };
     const members = triggered.get(guildId) ?? new Map<string, Held>();
     triggered.set(guildId, members);
     const seen = windows.add(guildId, authorId, current);
@@ -267,7 +270,7 @@ export function createAutomodStage(deps: AutomodDependencies) {
     let passed: { readonly held: Held; readonly rule: RuleName } | undefined;
     while (held && postedAt < held.until) {
       const acted = await held.decided;
-      if (!acted || acted.rule === 'bait' || channelId !== settings.bait.channelId) {
+      if (!acted || acted.rule === 'bait' || !inBait(settings, current)) {
         return acted && followUp(guildId, acted.rule, current);
       }
       const newer = members.get(authorId);

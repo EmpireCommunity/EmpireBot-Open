@@ -63,6 +63,8 @@ export type RuleName = 'bait' | 'flood' | 'repeated';
 export interface Seen {
   readonly messageId: string;
   readonly channelId: string;
+  /** Of a message in a thread; absent otherwise. */
+  readonly threadParentId?: string | null;
   /** When it was posted, in milliseconds. */
   readonly at: number;
   /** A keyed hash of the text; null for text too short to repeat, none, or a forward. */
@@ -77,9 +79,15 @@ export interface Verdict {
   readonly seconds: number;
 }
 
+/** Whether a message was posted in the bait channel, or in a thread under it. */
+export const inBait = (
+  { bait: { channelId } }: AutomodSettings,
+  message: { readonly channelId: string; readonly threadParentId?: string | null },
+): boolean => channelId !== null && (message.channelId === channelId || message.threadParentId === channelId);
+
 /** The first rule that acts on the current message: bait, then flood, then repeated. `seen` holds it too. */
 export function judge(settings: AutomodSettings, seen: readonly Seen[], current: Seen): Verdict | null {
-  if (current.channelId === settings.bait.channelId) {
+  if (inBait(settings, current)) {
     return { rule: 'bait', counted: [current], seconds: BAIT_SECONDS };
   }
   const within = (seconds: number) => seen.filter(({ at }) => at > current.at - seconds * 1000 && at <= current.at);

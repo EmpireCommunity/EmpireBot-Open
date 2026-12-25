@@ -110,8 +110,9 @@ bans holds for it, their release conditions included.
 
 The bait must be a text channel with no message in the last 24 hours (the id of its last message says it), and not the
 system, rules, alert or notice channel, a parent of threads in use, or an exempt channel. The screen asks for
-confirmation and recommends a notice in the channel. Except the quiet day, this is checked again at each trigger: a bait
-that stopped qualifying does nothing, and staff are told.
+confirmation and recommends a notice in the channel. The quiet day and the threads are asked only when the channel is
+chosen, so that opening a thread does not switch the bait off; a message in a thread under the bait counts as one in the
+bait. The rest is checked again at each trigger: a bait that stopped qualifying does nothing, and staff are told.
 
 ### Automatic punishment
 

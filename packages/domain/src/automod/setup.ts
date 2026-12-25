@@ -140,6 +140,7 @@ export function createAutomodSetup(options: AutomodSetupOptions): AutomodSetup {
     const context = {
       alertChannelId: alerts?.channelId ?? null,
       exemptChannelIds: exempt,
+      choosing: true,
       ...(quietDay && { now: now() }),
     };
     return baitProblem(channelId, facts, context);

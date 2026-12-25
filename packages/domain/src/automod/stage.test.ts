@@ -239,4 +239,16 @@ describe('the stage of automod', () => {
 
     expect(await post(BAIT)).toMatchObject({ rule: 'automod.bait', messages: { length: 1 } });
   });
+
+  it('takes a message in a thread under the bait for one in the bait', async () => {
+    const asked: string[] = [];
+    const { state, stage, message } = setUp({ baitQualifies: async (_, channelId) => (asked.push(channelId), true) });
+
+    const action = await stage.check({ ...message(OTHER), threadParentId: BAIT });
+    await action?.();
+
+    expect(state.punished).toMatchObject([{ rule: 'automod.bait' }]);
+    expect(state.deleted).toMatchObject([{ channelId: OTHER }]);
+    expect(asked).toEqual([BAIT]);
+  });
 });
