@@ -48,6 +48,12 @@ const MAX_TRIGGERED = 4000;
 
 export const ORIGINS = { bait: 'automod.bait', flood: 'automod.flood', repeated: 'automod.repeated' } as const;
 
+/** What an action keeps of a message: neither its text nor the hash of it. */
+type Ref = Pick<Seen, 'channelId' | 'messageId' | 'at'>;
+type Acted = Omit<Verdict, 'counted'> & { readonly counted: readonly Ref[] };
+
+const refOf = ({ channelId, messageId, at }: Seen): Ref => ({ channelId, messageId, at });
+
 export class LateAction extends Error {
   override readonly name = 'LateAction';
 }
@@ -117,6 +123,9 @@ const actionOf = (settings: AutomodSettings, rule: RuleName) => {
     : { kind: 'mute' as const, seconds: AUTOMOD_MUTE_SECONDS[mute] };
 };
 
+/** Who and what an action punishes for. */
+type Target = Pick<GuardedMessage, 'guildId' | 'channelId' | 'authorId' | 'messageId' | 'postedAt'>;
+
 // Outside `check`, so that the closure holds nothing of the message.
 const forgetting = (members: Map<string, { readonly decided: unknown }>, authorId: string, decided: unknown) => () => {
   if (members.get(authorId)?.decided === decided) members.delete(authorId);
@@ -132,10 +141,10 @@ export function createAutomodStage(deps: AutomodDependencies) {
   };
   const windows = createMemberWindows<Seen>(KEEP_MS);
   /** Members who triggered a rule: until when what they post is only deleted, once it is known they are acted on. */
-  type Held = { readonly until: number; readonly decided: Promise<Verdict | null> };
+  type Held = { readonly until: number; readonly decided: Promise<Acted | null> };
   const triggered = new Map<string, Map<string, Held>>();
   const refused = new Map<string, number>();
-  const batches = new Map<string, { readonly since: number; readonly messages: Seen[] }>();
+  const batches = new Map<string, { readonly since: number; readonly messages: Ref[] }>();
   const told = new Map<string, number>();
   const take = createDeleteBudget(now, sleep);
 
@@ -150,7 +159,7 @@ export function createAutomodStage(deps: AutomodDependencies) {
   };
 
   /** What was removed; a channel that refused is left alone for a while. */
-  async function remove(guildId: string, rule: RuleName, messages: readonly Seen[]): Promise<Removal['messages']> {
+  async function remove(guildId: string, rule: RuleName, messages: readonly Ref[]): Promise<Removal['messages']> {
     const channels = new Map<string, string[]>();
     for (const { channelId, messageId } of messages) {
       channels.set(channelId, [...(channels.get(channelId) ?? []), messageId]);
@@ -177,7 +186,7 @@ export function createAutomodStage(deps: AutomodDependencies) {
   }
 
   /** Whether somebody was punished for this, now or already. */
-  async function punish(message: GuardedMessage, rule: RuleName, settings: AutomodSettings): Promise<boolean> {
+  async function punish(message: Target, rule: RuleName, settings: AutomodSettings): Promise<boolean> {
     const action = actionOf(settings, rule);
     if (!action) return false;
     const { guildId, channelId, authorId, messageId, postedAt } = message;
@@ -204,19 +213,21 @@ export function createAutomodStage(deps: AutomodDependencies) {
   }
 
   // Checked when the action leaves its queue, not when it entered.
-  const inTime = (message: GuardedMessage, work: () => Promise<Removal | undefined>): MessageAction => () =>
-    now() - message.postedAt > LATE_MS ? Promise.reject(new LateAction()) : work();
+  const inTime = (postedAt: number, work: () => Promise<Removal | undefined>): MessageAction => () =>
+    now() - postedAt > LATE_MS ? Promise.reject(new LateAction()) : work();
 
   const removal = (rule: RuleName, messages: Removal['messages']): Removal | undefined =>
     messages.length > 0 ? { rule: ORIGINS[rule], messages } : undefined;
 
-  const act = (message: GuardedMessage, verdict: Verdict, settings: AutomodSettings) =>
-    inTime(message, async () => {
-      const { guildId, authorId } = message;
-      const { rule, counted } = verdict;
+  const act = (message: GuardedMessage, verdict: Acted, settings: AutomodSettings) => {
+    // Picked here: the action must not hold the message, whose text would wait with it.
+    const { guildId, channelId, authorId, messageId, postedAt } = message;
+    const target: Target = { guildId, channelId, authorId, messageId, postedAt };
+    const { rule, counted } = verdict;
+    return inTime(postedAt, async () => {
       // Deleted whatever becomes of the punishment, a ban turned into a mute included.
       const removed = await remove(guildId, rule, counted);
-      if (!(await punish(message, rule, settings))) {
+      if (!(await punish(target, rule, settings))) {
         // What was deleted still reaches the record stage when the audit cannot be written.
         await deps.audit(guildId, ORIGINS[rule], authorId).catch((error: unknown) => {
           logger.warn('automod.not_audited', { guildId, ...errorSummary(error) });
@@ -224,6 +235,7 @@ export function createAutomodStage(deps: AutomodDependencies) {
       }
       return removal(rule, removed);
     });
+  };
 
   /** What is done about a rule that matched: nothing to staff, and nothing in a bait that stopped being one. */
   async function decide(
@@ -232,14 +244,17 @@ export function createAutomodStage(deps: AutomodDependencies) {
     settings: AutomodSettings,
     seen: readonly Seen[],
     current: Seen,
-  ): Promise<Verdict | null> {
+  ): Promise<Acted | null> {
     const { guildId, authorId, authorRoleIds } = message;
+    const bare = (verdict: Verdict | null) => verdict && { ...verdict, counted: verdict.counted.map(refOf) };
     if (await deps.isStaff(guildId, authorId, authorRoleIds ?? [])) return null;
     const bait = settings.bait.channelId;
-    if (matched.rule !== 'bait' || bait === null || (await deps.baitQualifies(guildId, bait, settings))) return matched;
+    if (matched.rule !== 'bait' || bait === null || (await deps.baitQualifies(guildId, bait, settings))) {
+      return bare(matched);
+    }
     alert(guildId, { problem: 'bait_unqualified', rule: ORIGINS.bait, channelId: bait });
     // The other rules still look at the message.
-    return judge({ ...settings, bait: { ...settings.bait, channelId: null } }, seen, current);
+    return bare(judge({ ...settings, bait: { ...settings.bait, channelId: null } }, seen, current));
   }
 
   // Follow-ups wait together, one request a channel: a raid does not fill the action queue with single deletes.
@@ -247,10 +262,10 @@ export function createAutomodStage(deps: AutomodDependencies) {
     const key = `${guildId}:${current.channelId}:${rule}`;
     const held = batches.get(key);
     if (held && now() - held.since < BATCH_MS && held.messages.length < BULK_MAX) {
-      held.messages.push(current);
+      held.messages.push(refOf(current));
       return null;
     }
-    const batch = { since: now(), messages: [current] };
+    const batch = { since: now(), messages: [refOf(current)] };
     batches.set(key, batch);
     const forget = () => {
       if (batches.get(key) === batch) batches.delete(key);

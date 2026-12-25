@@ -26,6 +26,8 @@ import { automodManifest, BAN_CHOICES, LEVELS, MAX_EXEMPT, MUTE_CHOICES } from '
 const MAX_NAMED = 8;
 /** Changes that wait for a yes: too long for a custom id. In memory, so a restart asks for the choice again. */
 const MAX_WAITING = 1000;
+/** A yes is good this long: the quiet day of a bait is not asked again with it. */
+const CONFIRM_MS = 10 * 60_000;
 /** Text channels: the only kind a bait can be. */
 const BAIT_TYPES = [0];
 /** Text, voice, category, announcement, stage, forum and media. */
@@ -38,6 +40,7 @@ const LEVELS_OF = { flood: FLOOD_LEVELS, repeated: REPEATED_LEVELS } as const;
 export interface AutomodServices {
   readonly setup: AutomodSetup;
   readonly messages: MessageHandler;
+  readonly now?: () => number;
 }
 
 type Staffed = CommandContext | ComponentContext;
@@ -232,10 +235,12 @@ interface Waiting {
   readonly section: Section;
   readonly revision: number;
   readonly patch: AutomodPatch;
+  readonly at: number;
 }
 
 function components(services: AutomodServices): NonNullable<BotPart['components']> {
   const waiting = new Map<string, Waiting>();
+  const { now = Date.now } = services;
 
   const save = async (
     context: ComponentContext,
@@ -248,7 +253,7 @@ function components(services: AutomodServices): NonNullable<BotPart['components'
     const refusal = { key: outcome.reasonKey, ...(outcome.params && { params: outcome.params }) };
     if (confirmed || !CONFIRMABLE.includes(outcome.reasonKey)) return redraw(context, services, section, refusal);
     const token = randomBytes(12).toString('base64url');
-    waiting.set(token, { userId: context.actor.userId, guildId: context.guildId, ...change });
+    waiting.set(token, { userId: context.actor.userId, guildId: context.guildId, ...change, at: now() });
     const [oldest] = waiting.keys();
     if (waiting.size > MAX_WAITING && oldest !== undefined) waiting.delete(oldest);
     await context.update({
@@ -283,7 +288,8 @@ function components(services: AutomodServices): NonNullable<BotPart['components'
     },
     confirm: async (context) => {
       const found = waiting.get(context.shortId);
-      if (!found || found.userId !== context.actor.userId || found.guildId !== context.guildId) {
+      const theirs = found?.userId === context.actor.userId && found.guildId === context.guildId;
+      if (!found || !theirs || now() - found.at > CONFIRM_MS) {
         return context.reply({ key: 'errors.stale_revision' });
       }
       waiting.delete(context.shortId);

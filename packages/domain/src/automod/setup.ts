@@ -102,6 +102,11 @@ export function punishmentCapabilities(before: AutomodSettings, after: AutomodSe
     needed.add('moderation.mute');
     if (is.action === 'ban') needed.add('moderation.ban');
   }
+  // Taking an exemption away widens whom a ban of the bait reaches.
+  const removed = (had: readonly string[], has: readonly string[]) => had.some((id) => !has.includes(id));
+  const widened =
+    removed(before.exemptRoleIds, after.exemptRoleIds) || removed(before.exemptChannelIds, after.exemptChannelIds);
+  if (widened && is.channelId !== null && is.action === 'ban') needed.add('moderation.ban');
   return [...needed];
 }
 
@@ -227,7 +232,8 @@ export function createAutomodSetup(options: AutomodSetupOptions): AutomodSetup {
       });
       if (!written.ok) return written;
       // Who saved the ban is named in every alert of the rule, and saving it starts stopped bans again.
-      return needed.includes('moderation.ban') ? resume(request) : { ok: true };
+      // Recorded as who saved the ban only when the ban itself was saved.
+      return needed.includes('moderation.ban') && !same(before.bait, value.bait) ? resume(request) : { ok: true };
     },
 
     resumeBans: resume,

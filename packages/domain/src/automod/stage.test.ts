@@ -278,4 +278,40 @@ describe('the stage of automod', () => {
 
     expect(state.punished).toEqual([]);
   });
+
+  it('keeps nothing of the message to read once its action is queued', async () => {
+    const { state, stage, message } = setUp();
+    let queued = false;
+    const watched = new Proxy(message(BAIT), {
+      get(target, name) {
+        if (queued) throw new Error(`the action reads ${String(name)} of the message`);
+        return Reflect.get(target, name) as unknown;
+      },
+    });
+    // The promise of `check` looks for `then` on what it answers with, never on the message.
+    const action = await stage.check(watched);
+    queued = true;
+
+    await action?.();
+
+    expect(state.punished).toHaveLength(1);
+  });
+
+  it('spares an exempt channel also from the bait rule', async () => {
+    const { post, state } = setUp({ settings: async () => ({ ...settings, exemptChannelIds: [BAIT] }) });
+
+    await post(BAIT);
+
+    expect([state.punished, state.deleted]).toEqual([[], []]);
+  });
+
+  it.each(['', 'ok', '    kkkk    '])('never counts %j as repeated', async (content) => {
+    const { state, stage, message } = setUp({
+      settings: async () => ({ ...AUTOMOD_DEFAULTS, repeated: { level: 'strict', action: 'mute', mute: '10m' } }),
+    });
+
+    for (let index = 0; index < 3; index += 1) await (await stage.check({ ...message(), content }))?.();
+
+    expect(state.punished).toEqual([]);
+  });
 });

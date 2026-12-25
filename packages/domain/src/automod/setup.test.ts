@@ -25,6 +25,21 @@ describe('what a change of the settings asks of who makes it', () => {
   });
 });
 
+describe('an exemption taken from under a ban', () => {
+  it('asks for the right to ban', () => {
+    const banning: AutomodSettings = {
+      ...AUTOMOD_DEFAULTS,
+      bait: { ...AUTOMOD_DEFAULTS.bait, channelId: BAIT, action: 'ban' },
+      exemptRoleIds: ['1'],
+      exemptChannelIds: ['2'],
+    };
+
+    expect(change({ exemptRoleIds: [] }, banning)).toEqual(['moderation.ban']);
+    expect(change({ exemptChannelIds: [] }, banning)).toEqual(['moderation.ban']);
+    expect(change({ exemptRoleIds: ['1', '3'] }, banning)).toEqual([]);
+  });
+});
+
 describe('the bait channel', () => {
   const facts = {
     type: 0,

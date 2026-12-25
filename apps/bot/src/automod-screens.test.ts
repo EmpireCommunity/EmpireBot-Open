@@ -1,5 +1,6 @@
 import { createTranslator, readCatalogs } from '@empirecommunity/bot-i18n';
-import { screenOf } from '@empirecommunity/bot-modules/automod/bot';
+import type { ComponentContext, MessageSpec } from '@empirecommunity/bot-contracts';
+import { automodBotPart, screenOf } from '@empirecommunity/bot-modules/automod/bot';
 import { describe, expect, it } from 'vitest';
 
 import { catalogTrees } from './modules.js';
@@ -56,5 +57,43 @@ describe('the screens of automod', () => {
       }
     }
     expect(missing).toEqual([]);
+  });
+});
+
+describe('the yes a bait asks for', () => {
+  it.each([
+    ['nine minutes later', 9, 'the asker', 2],
+    ['eleven minutes later', 11, 'the asker', 1],
+    ['in another server', 0, 'elsewhere', 1],
+  ])('given %s is taken or not', async (_, minutes, who, saves) => {
+    let time = 0;
+    let saved = 0;
+    const shown: MessageSpec[] = [];
+    const part = automodBotPart({
+      setup: {
+        view: async () => ({ ok: false, reasonKey: 'errors.denied' }),
+        save: async () => ((saved += 1), { ok: false, reasonKey: 'automod.settings.errors.confirm_bait' }),
+        resumeBans: async () => ({ ok: true }),
+      },
+      messages: { stage: 'guard', check: async () => null },
+      now: () => time,
+    });
+    const press = (action: string, shortId: string, guildId = '1') =>
+      part.components[action]?.({
+        guildId,
+        channelId: '2',
+        actor: { kind: 'member', userId: '3' },
+        interaction: {},
+        shortId,
+        values: [BAIT],
+        update: async (spec: MessageSpec) => void shown.push(spec),
+        reply: async () => undefined,
+      } as unknown as ComponentContext);
+    await press('channel', 'bait-1');
+
+    time = minutes * 60_000;
+    await press('confirm', shown[0]?.buttons?.[0]?.shortId ?? '', who === 'elsewhere' ? '9' : '1');
+
+    expect(saved).toBe(saves);
   });
 });
