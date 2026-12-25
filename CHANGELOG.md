@@ -8,6 +8,21 @@ All notable changes to this project are documented here. The format follows
 
 ### Added
 
+- **Role panels** ([contract](docs/contracts/joining-roles.md#buttons-and-menus)). Staff with `roles.configure` set up to
+  10 panels from `/roles settings`, each with up to 25 roles as buttons or a menu, optionally one at a time; members
+  choose from the posted message or with `/roles pick`, and take a role off by choosing it again. A panel role takes no
+  dangerous permission, capability or power, no permission that `@everyone` lacks, restricts nothing and is not the
+  verification role, checked when saved and at each click. Members are offered what was posted; a role new to a panel, or
+  a panel given another channel, asks of who saves what offering the role asks. A member can press a panel or
+  verification button every 2 seconds and change at most 10 roles in 5 minutes. See the
+  [README](README.md#join-roles-and-verification).
+
+  For a host that builds its own app: give `createRoleSetup` a `postPanel` and a `deletePost` (`BotApp.deleteMessage`),
+  and the role service's port `removeRole`; deploy the commands again. In a `RolePort` of your own,
+  `timedOutUntil` is now `member`, which answers `{ roleIds, timedOutUntil }`, or null for who is not a member.
+  `ButtonSpec` may carry `params` for its label, a component may declare `cooldownSeconds` (a `checkCooldown` of your own
+  honours `fixed`), and `writeSettings` takes `offeredAgain`.
+
 - **Automod** ([contract](docs/contracts/messages.md#automod)): a bait channel, floods and repeated messages, set up in
   `/automod settings`. The module and every rule start off. It deletes what a rule counted and, with `moderation` on,
   mutes or bans for a time through [punishment by a rule](docs/contracts/moderation.md#punishment-by-a-rule); staff,

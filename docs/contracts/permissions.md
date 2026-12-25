@@ -171,7 +171,9 @@ capability.
 
 Per server, member and command, kept in memory (one bot instance; a restart forgets it). Seconds that apply: the
 smallest override among the actor's roles; else the override of the channel (the thread, then its parent, then the
-category); else the manifest. `0` is no cooldown. Components and autocomplete have none.
+category); else the manifest. `0` is no cooldown. Autocomplete has none. A component has one only when its manifest
+declares `cooldownSeconds`: per member and module, shared by the components that declare one, with no override, checked
+before anything is read (the block included).
 
 ## Changing grants and command rules
 

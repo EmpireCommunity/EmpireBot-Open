@@ -36,6 +36,41 @@ export const DANGEROUS_PERMISSIONS = {
  */
 export const KNOWN_PERMISSIONS = (bit(53n) - 1n) & ~bit(47n);
 
+/** The known permissions that are not dangerous, by the library's names, in the order of their bits. */
+export const MEMBER_PERMISSIONS = {
+  CreateInstantInvite: bit(0n),
+  AddReactions: bit(6n),
+  PrioritySpeaker: bit(8n),
+  Stream: bit(9n),
+  ViewChannel: bit(10n),
+  SendMessages: bit(11n),
+  SendTTSMessages: bit(12n),
+  EmbedLinks: bit(14n),
+  AttachFiles: bit(15n),
+  ReadMessageHistory: bit(16n),
+  UseExternalEmojis: bit(18n),
+  ViewGuildInsights: bit(19n),
+  Connect: bit(20n),
+  Speak: bit(21n),
+  UseVAD: bit(25n),
+  ChangeNickname: bit(26n),
+  UseApplicationCommands: bit(31n),
+  RequestToSpeak: bit(32n),
+  CreatePublicThreads: bit(35n),
+  CreatePrivateThreads: bit(36n),
+  UseExternalStickers: bit(37n),
+  SendMessagesInThreads: bit(38n),
+  UseEmbeddedActivities: bit(39n),
+  UseSoundboard: bit(42n),
+  CreateGuildExpressions: bit(43n),
+  CreateEvents: bit(44n),
+  UseExternalSounds: bit(45n),
+  SendVoiceMessages: bit(46n),
+  SetVoiceChannelStatus: bit(48n),
+  SendPolls: bit(49n),
+  UseExternalApps: bit(50n),
+} as const;
+
 /** All that a verification role may add to what the member already has. */
 export const VIEW_AND_SPEAK_PERMISSIONS = {
   ViewChannel: bit(10n),

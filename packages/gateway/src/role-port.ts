@@ -1,5 +1,5 @@
 import { auditReason, type CallOptions, type Person, type RolePort } from '@empirecommunity/bot-contracts';
-import { type REST, Routes } from 'discord.js';
+import { DiscordAPIError, type REST, RESTJSONErrorCodes, Routes } from 'discord.js';
 
 import { call } from './moderation-port.js';
 
@@ -60,9 +60,20 @@ export function createRolePort(restOf: (guildId: string) => REST): RolePort {
         })),
       }));
     },
-    async timedOutUntil({ guildId, userId }, signal) {
-      const found = await until(signal, restOf(guildId).get(Routes.guildMember(guildId, userId), { signal }));
-      return (found as { readonly communication_disabled_until?: string | null }).communication_disabled_until ?? null;
+    async member({ guildId, userId }, signal) {
+      let found: unknown;
+      try {
+        found = await until(signal, restOf(guildId).get(Routes.guildMember(guildId, userId), { signal }));
+      } catch (error) {
+        // docs.discord.com/developers/topics/opcodes-and-status-codes: 10007 is Unknown Member.
+        if (error instanceof DiscordAPIError && error.code === RESTJSONErrorCodes.UnknownMember) return null;
+        throw error;
+      }
+      const { roles, communication_disabled_until: timedOut } = found as {
+        readonly roles?: readonly string[];
+        readonly communication_disabled_until?: string | null;
+      };
+      return { roleIds: roles ?? [], timedOutUntil: timedOut ?? null };
     },
     addRole: (person, roleId, options) => change('put', person, roleId, options),
     removeRole: (person, roleId, options) => change('delete', person, roleId, options),

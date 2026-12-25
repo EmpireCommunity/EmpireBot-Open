@@ -1,6 +1,6 @@
 {
   "role_grants": "Esse cargo tem uma capacidade deste bot, ou um poder dado pela configuração de um recurso, e não pode ser dado desta forma.",
-  "role_restricts": "Esse cargo impede você de fazer algo, então você não pode retirá-lo por conta própria.",
+  "role_restricts": "Esse cargo impede quem o tem de algo, então não dá para escolhê-lo nem tirá-lo por conta própria.",
   "role_channel_access": "Esse cargo libera em um canal algo que você não tem lá.",
   "role_self_given": "Os membros obtêm esse cargo por conta própria (configuração {{setting}}), então ele não pode ter capacidade nem poder. Tire-o da configuração primeiro.",
   "role_not_offered": "Esse cargo não está disponível.",

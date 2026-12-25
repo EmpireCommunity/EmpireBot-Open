@@ -1,6 +1,6 @@
 // What the role service asks of Discord, with a REST client that only records.
 import { auditReason } from '@empirecommunity/bot-contracts';
-import type { REST } from 'discord.js';
+import { DiscordAPIError, type REST } from 'discord.js';
 import { describe, expect, it, vi } from 'vitest';
 
 import { createRolePort } from './role-port.js';
@@ -50,10 +50,20 @@ describe('the role port', () => {
     const until = '2030-01-01T00:00:00.000Z';
     const signal = new AbortController().signal;
 
-    expect(await port(async () => ({ communication_disabled_until: until })).roles.timedOutUntil(person, signal)).toBe(until);
+    const muted = port(async () => ({ roles: ['5'], communication_disabled_until: until }));
+    expect(await muted.roles.member(person, signal)).toEqual({ roleIds: ['5'], timedOutUntil: until });
     const { rest, roles } = port(async () => ({}));
-    expect(await roles.timedOutUntil(person, signal)).toBeNull();
+    expect(await roles.member(person, signal)).toEqual({ roleIds: [], timedOutUntil: null });
     expect(rest.get).toHaveBeenCalledWith(`/guilds/${GUILD}/members/${USER}`, expect.anything());
+  });
+
+  it('answers null for a member who is gone, and fails on another error', async () => {
+    const signal = new AbortController().signal;
+    const fails = (status: number, code: number) =>
+      port(async () => Promise.reject(new DiscordAPIError({ message: 'x', code }, code, status, 'GET', 'url', {}))).roles;
+
+    expect(await fails(404, 10007).member(person, signal)).toBeNull();
+    await expect(fails(403, 50001).member(person, signal)).rejects.toThrow();
   });
 
   it('reads the overwrites of every channel', async () => {

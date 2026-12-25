@@ -115,6 +115,11 @@ export const componentDeclarationSchema = z
     /** The command whose channel rules and denies also apply here. */
     command: commandKeySchema.optional(),
     defer: z.enum(['ephemeral', 'update']).optional(),
+    /**
+     * A member waits this long between uses, shared by the module's components that declare one. Fixed: no override,
+     * and checked before anything is read.
+     */
+    cooldownSeconds: z.number().int().min(1).max(86_400).optional(),
     /** A modal declares its text inputs: what arrives is checked against them. */
     fields: z.array(modalFieldSchema).min(1).max(5).optional(),
   })

@@ -50,6 +50,13 @@ interface Switching {
   readonly staff: Staff;
 }
 
+interface Added {
+  /** Roles that members will get by themselves, and how. */
+  readonly offered: readonly { readonly roleId: string; readonly purpose: RolePurpose }[];
+  /** Roles that get power or exemption. */
+  readonly powered: readonly string[];
+}
+
 export interface ConfigurationService {
   /** For staff: the installed modules that can be switched, and whether each is on. */
   listModules(request: Omit<Switching, 'moduleId'>): Promise<Outcome<{ modules: readonly ModuleSwitch[] }>>;
@@ -67,6 +74,8 @@ export interface ConfigurationService {
       readonly revision: number;
       readonly value: unknown;
       readonly confirmed?: boolean;
+      /** Roles the settings already list that this value offers somewhere new: asked as if added. */
+      readonly offeredAgain?: Added['offered'];
       /** Written in the same transaction as the settings: both or neither. */
       readonly after?: (client: Client) => Promise<void>;
     },
@@ -102,13 +111,6 @@ export function createConfigurationService(deps: {
   const powering = deps.manifests.filter(({ settings }) => settings?.powerRoles?.length);
   const offering = deps.manifests.filter(({ settings }) => Object.keys(settings?.selfRoles ?? {}).length > 0);
   const read = [...new Set([...powering, ...offering].map(({ id }) => id))];
-
-  interface Added {
-    /** Roles that members will get by themselves, and how. */
-    readonly offered: readonly { readonly roleId: string; readonly purpose: RolePurpose }[];
-    /** Roles that get power or exemption. */
-    readonly powered: readonly string[];
-  }
 
   // Only what is new: an entry left unchanged is not checked against who saves the rest. Null when what is stored is not
   // the revision the writer read: what is new to it cannot be told.
@@ -198,15 +200,18 @@ export function createConfigurationService(deps: {
       throw new InvalidSettingsError(moduleId);
     },
 
-    async writeSettings({ guildId, moduleId, revision, value, staff, confirmed = false, after }) {
+    async writeSettings({ guildId, moduleId, revision, value, staff, confirmed = false, offeredAgain = [], after }) {
       const declaration = declarationOf(moduleId);
       const { schema, version, capability } = declaration;
       const denied = await allowed(guildId, staff, capability);
       if (denied) return denied;
       const parsed = schema.safeParse(value);
       if (!parsed.success || !isRevision(revision)) return refuse('invalid_input');
-      const roles = await addedRoles(guildId, moduleId, declaration, parsed.data, revision);
-      if (!roles) return refuse('stale_revision');
+      const added = await addedRoles(guildId, moduleId, declaration, parsed.data, revision);
+      if (!added) return refuse('stale_revision');
+      const listed = new Set(added.offered.map(({ roleId, purpose }) => `${purpose}:${roleId}`));
+      const again = offeredAgain.filter(({ roleId, purpose }) => !listed.has(`${purpose}:${roleId}`));
+      const roles = { offered: [...added.offered, ...again], powered: added.powered };
       // The stored settings cannot say it yet of a role new to both.
       if (roles.offered.some(({ roleId }) => roles.powered.includes(roleId))) return refuse('role_grants');
       // Nobody offers a role they could not give: the staff member's row and that of the way it will be given.

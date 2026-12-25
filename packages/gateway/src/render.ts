@@ -103,7 +103,8 @@ export function createRenderer(
     return {
       type: ComponentType.Button,
       style: STYLES[spec.style ?? 'secondary'],
-      label: say(voice, spec.labelKey).slice(0, MAX_LABEL),
+      // A name cut inside an emoji would leave half of it.
+      label: say(voice, spec.labelKey, { ...spec.params }).slice(0, MAX_LABEL).toWellFormed(),
       custom_id: buildCustomId({ module: moduleId, action: spec.action, shortId: spec.shortId }),
     };
   };
@@ -120,7 +121,7 @@ export function createRenderer(
 
   // Plain text to Discord: nothing to escape.
   const option = (spec: SelectOption, voice: Voice) => ({
-    label: ('label' in spec ? spec.label : say(voice, spec.labelKey, { ...spec.params })).slice(0, MAX_CHOICE_LABEL),
+    label: ('label' in spec ? spec.label : say(voice, spec.labelKey, { ...spec.params })).slice(0, MAX_CHOICE_LABEL).toWellFormed(),
     value: spec.value,
     ...(spec.selected && { default: true }),
   });

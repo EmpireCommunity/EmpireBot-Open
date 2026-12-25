@@ -90,6 +90,8 @@ export interface BotApp {
     spec: MessageSpec,
     signal: AbortSignal,
   ): Promise<string>;
+  /** Deletes a message the bot posted. */
+  deleteMessage(guildId: string, channelId: string, messageId: string, signal: AbortSignal): Promise<void>;
   /**
    * Posts a text that staff wrote, cut at what Discord takes, in the language of the server. Only the members listed can
    * be pinged, whatever the text says.
@@ -292,6 +294,12 @@ export function createBotApp(options: BotAppOptions): BotApp {
     return (posted as { readonly id: string }).id;
   };
 
+  // docs.discord.com/developers/resources/message#delete-message: one's own needs no permission.
+  const deleteMessage: BotApp['deleteMessage'] = async (guildId, channelId, messageId, signal) => {
+    const { rest } = serving(guildId);
+    await until(signal, rest.delete(Routes.channelMessage(channelId, messageId), { signal }));
+  };
+
   const postText: BotApp['postText'] = async (guildId, channelId, compose, pingedUserIds, signal) => {
     const { rest, guild } = serving(guildId);
     const query = { guildId, userId: '0', userLocale: '', guildLocale: guild.preferredLocale };
@@ -389,6 +397,7 @@ export function createBotApp(options: BotAppOptions): BotApp {
     roles,
     sendAlert,
     postMessage,
+    deleteMessage,
     postText,
     async start() {
       logger.info('guild.allow_list', { mode: allowed.size === 0 ? 'open' : 'list', allowed: allowed.size });

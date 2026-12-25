@@ -98,10 +98,14 @@ setting, such as an exemption from [automod](messages.md); for staff, only what 
   role, not `@everyone`, not managed by an integration; a mirror that is not fresh denies.
 - **Configuring** needs `roles.configure`, and for each role the actor must also pass the staff row: nobody offers a role
   they could not give, or one that opens a channel they cannot see. The screen lists the channels each role opens. An
-  entry left unchanged is not checked against who saves the rest; moving a role between uses is a new entry. Every key
-  staff choose of both modules' settings is announced to staff, a lower account age included; the two the bot writes (the
-  id of its button message and since when the join roles apply) are not. The `roles` settings are written only through
-  `RoleSetup`, which checks the channel and keeps those two.
+  entry left unchanged is not checked against who saves the rest; moving a role between uses is a new entry. **In panels
+  an entry is a role in one panel and its channel:** a role new to a panel, even one that another panel offers, and every
+  role of a panel given another channel are asked as if offered anew. Every key staff choose of both modules' settings is
+  announced to staff, a lower account age included; what the bot writes (the ids of its messages, what each panel message
+  offers, `panelRoleIds` and since when the join roles apply) is not. The `roles` settings are written only through
+  `RoleSetup`, which checks the channel and keeps those.
+- **A panel role carries only permissions that `@everyone` has**, so that no member is refused at the click what was
+  offered; saving one that carries another is refused and names it.
 - **A panel role never restricts:** a role with a `deny` grant, a `deny` command rule or an overwrite that denies cannot
   be offered, and a member removing a role from themselves is checked again.
 - **The other direction:** `/bot permissions` and the settings that give power refuse these roles
@@ -122,9 +126,35 @@ Each change adds or removes **one role** (never the member's whole list), with a
 
 `custom_id` follows [module.md](module.md#interaction-pipeline); the panel and its roles are read from the settings at
 each click, so **a restart changes nothing**. A click is accepted only when the panel exists in that server, is on the
-message the bot posted and the role is in its set; anything else answers "no longer offered". Every click is authorized
+message the bot posted and the role is both in that message and still in the panel; anything else answers "no longer
+offered". Every click is authorized
 for who clicked. One role change at a time per member: a second click answers "in progress". A public component names
 its command (`roles.verify`, `roles.pick`), so that the command's channel rules and denies apply.
+
+**Limits of a member**, both counted in the process and checked before anything is read, both answered in private with no
+alert to staff: a panel or verification button or menu once every 2 seconds
+([component cooldown](permissions.md#cooldown)), and at most 10 role changes by their own choice (verification and panels,
+each add or removal sent to Discord) in 5 minutes. A switch in an exclusive panel that would pass the 10 is refused
+whole; one larger than 10 by itself goes through for who made no other change. The first limit answers before the block
+check, so a blocked member who presses twice gets it.
+
+**Settings and posting.** A panel has a channel, up to 25 roles, a button or menu form (more than 5 roles is always a
+menu) and whether it gives one role at a time. It is set up from `/roles settings` and posted by the bot, with role names
+as labels and mentions that notify nobody. **What is posted is what is offered**, in the message and in `/roles pick`: the
+bot keeps with the message id the roles, the form and whether it is one at a time, offers of those roles only the ones
+still in the panel, and draws the message only from them. A change does not edit a posted message: post again; the screen
+says which panels have changes not posted. A panel moved to another channel or deleted no longer answers. A save made
+while a panel is posted keeps the message if the channel and the roles are the same, and otherwise the bot deletes it.
+The roles of all panels are listed beside them in the settings (`panelRoleIds`), by which they are checked and announced
+like every role that members get by themselves. A role that restricts is refused both when offered and at the click,
+taken on or off.
+
+A menu takes one role per use and is drawn again after a change. After a refusal the posted message is left as it is and
+the answer carries a menu to choose again. An exclusive panel also takes off a role of its own that the member got by
+hand or from another panel. Before the first removal the bot asks whether every removal and the new role would be given;
+if a later call then fails, the member is told that a role is gone. What the member holds is read from Discord at each
+choice, since a click still says what they had before a change of a moment ago. `/roles pick` offers, in a reply only the
+member sees, the **posted** panels in channels the member can view.
 
 ## Members under punishment
 
@@ -185,7 +215,7 @@ these texts, the verification message or a panel, must hold `ViewChannel` and `S
 | A full queue | dropped and **counted**; staff are told how many got no join role, at most once in 10 minutes |
 | A role call Discord refuses | none in that server for 10 minutes; staff are told once; who waits for a join role keeps waiting |
 | Welcome and farewell | at most one message per channel every 10 s, naming up to 10 and counting the rest; after Discord refuses one (no access, no channel), that channel waits 10 minutes and staff are told once; another failure is only logged. Of one batch of arrivals 100 are looked up, the rest only counted |
-| Clicks | one change at a time per member |
+| Clicks | one change at a time per member; a button or menu every 2 s; 10 changes of their own in 5 minutes |
 
 Queues live in memory. A restart loses the joins that wait, those held for the member list and the raid pause, however
 recent. A join dropped, lost so or missed for longer than 24 hours is not repaired: the member verifies, or staff give
@@ -196,8 +226,8 @@ the module off are the answer, until anti-raid exists.
 
 ## Stored data
 
-Settings hold role ids, channel ids, the ids of the messages the bot posted for verification and for each panel, and staff
-text, never member ids. **No record of who verified or chose what**: the
+Settings hold role ids, channel ids, the ids of the messages the bot posted for verification and for each panel, what each
+panel message offers, and staff text, never member ids. **No record of who verified or chose what**: the
 mirror already holds each member's current roles.
 
 | Data | Purpose | Retention | On erase |

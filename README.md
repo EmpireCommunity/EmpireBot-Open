@@ -109,6 +109,13 @@ warns when it is not. Keep the token secret, and if it leaks, reset it in the De
 audit log and the roles of the server. A verification button keeps out careless automated accounts, not a script
 written to press it: rules screening and the server's verification level are the stronger gates.
 
+**Role panels** are messages where members choose roles: `/roles settings`, then Panels. A panel has a channel you can
+write in, up to 25 roles (buttons up to 5, otherwise a menu) and can allow one role at a time; post it, and post again
+after a change, since members are offered what was posted. A panel role may carry only the permissions `@everyone` has.
+Choosing a role one has takes it off, and `/roles pick` offers the same without the message. A member can press a button
+or menu every 2 seconds and change at most 10 roles in 5 minutes. At most 10 panels per server. Deleting a panel stops
+its message from answering; delete the message in Discord yourself.
+
 ### Welcome and farewell
 
 Turn the `welcome` module on with `/bot modules`, grant `welcome.configure` with `/bot permissions`, and set it up with

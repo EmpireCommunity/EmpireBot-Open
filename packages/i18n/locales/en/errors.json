@@ -1,6 +1,6 @@
 {
   "role_grants": "That role has a capability of this bot, or power from a setting of a feature, so it cannot be given this way.",
-  "role_restricts": "That role keeps you from something, so you cannot take it off yourself.",
+  "role_restricts": "That role keeps who has it from something, so it cannot be chosen or taken off by yourself.",
   "role_channel_access": "That role opens something in a channel that you do not have there.",
   "role_self_given": "Members get that role by themselves (setting {{setting}}), so it cannot have a capability or power. Take it out of the setting first.",
   "role_not_offered": "That role is not offered.",

@@ -84,6 +84,9 @@ const localeQuery = ({ interaction }: Exchange, guildId: string) => ({
   guildLocale: interaction.guildLocale,
 });
 
+const cooling = (retryAfterSeconds: number) =>
+  refused('cooldown', 'errors.cooldown', { seconds: Math.ceil(retryAfterSeconds) });
+
 // Steps 2 to 5. Each answer of a port is awaited under the same deadline.
 async function runGates(exchange: Exchange, deps: RouterDependencies, guildId: string): Promise<Verdict> {
   const { interaction } = exchange;
@@ -94,6 +97,13 @@ async function runGates(exchange: Exchange, deps: RouterDependencies, guildId: s
     // Looked up first, only to know whether the block applies. Nothing is answered before it.
     const target = findTarget(interaction, registry);
     const exempt = target !== null && isExempt(target);
+    // A fixed cooldown comes before anything is read, the block included: the text is in the language Discord says.
+    if (target?.cooldown?.fixed) {
+      exchange.about = target.fields;
+      const query = { guildId, userId, ...target.cooldown, channelId: interaction.channelId, actorRoleIds: [] };
+      const wait = await within(ports.checkCooldown(query));
+      if (!wait.allowed) return cooling(wait.retryAfterSeconds);
+    }
     if (!exempt && (await within(ports.isBlocked({ guildId, userId })))) return 'silent';
     exchange.locales = await within(ports.resolveLocale(localeQuery(exchange, guildId)));
     if (!target) {
@@ -114,11 +124,11 @@ async function runGates(exchange: Exchange, deps: RouterDependencies, guildId: s
       ports.authorize({ actor, guildId, ...(channelId && { channelId }), ...target.access, interaction: roles }),
     );
     if (!decision.allowed) return refused('denied', decision.reasonKey);
-    if (target.cooldown) {
+    if (target.cooldown && !target.cooldown.fixed) {
       const wait = await within(
         ports.checkCooldown({ guildId, userId, ...target.cooldown, channelId, actorRoleIds, ...thread }),
       );
-      if (!wait.allowed) return refused('cooldown', 'errors.cooldown', { seconds: Math.ceil(wait.retryAfterSeconds) });
+      if (!wait.allowed) return cooling(wait.retryAfterSeconds);
     }
     const { member, guild } = exchange.locales;
     const context = { guildId, channelId, requestId: interaction.id, actor, interaction: roles, locales: { member, guild } };

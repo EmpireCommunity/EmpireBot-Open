@@ -17,6 +17,8 @@ export interface CooldownQuery {
   /** Only for a thread; null when its parent is not known. */
   readonly threadParentId?: string | null;
   readonly actorRoleIds: readonly string[];
+  /** No override applies and nothing is read: the seconds are those given. */
+  readonly fixed?: boolean;
 }
 
 export type CooldownResult =
@@ -50,7 +52,7 @@ export function createCooldownService(deps: { readonly pool: Pick<Pool, 'query'>
   };
 
   const secondsFor = async (query: CooldownQuery) => {
-    if (acceptsNoCommandRule(query.command)) return query.seconds;
+    if (query.fixed || acceptsNoCommandRule(query.command)) return query.seconds;
     // Of a thread, the category is its parent's.
     const placed = query.threadParentId === undefined ? query.channelId : query.threadParentId;
     return cooldownSeconds(query, await loadCooldownFacts(pool, query.guildId, query.command, placed));

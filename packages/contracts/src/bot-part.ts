@@ -15,6 +15,8 @@ export interface ButtonSpec {
   readonly action: string;
   readonly shortId: string;
   readonly labelKey: string;
+  /** For the label, which Discord shows as plain text. */
+  readonly params?: MessageParams;
   readonly style?: 'primary' | 'secondary' | 'success' | 'danger';
 }
 
