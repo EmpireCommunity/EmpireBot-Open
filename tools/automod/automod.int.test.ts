@@ -339,3 +339,13 @@ describe('what staff hear and what is kept', () => {
     ]);
   });
 });
+
+describe('a mirror that is not fresh', () => {
+  it('spares everyone, as who is staff cannot be told', async () => {
+    await database
+      .pool('postgres')
+      .query("UPDATE empirebot.guild_sync SET heartbeat_at = now() - interval '2 minutes' WHERE guild_id = $1", [GUILD]);
+
+    expect(await authorizer.isStaff(GUILD, id(20))).toBe(true);
+  });
+});

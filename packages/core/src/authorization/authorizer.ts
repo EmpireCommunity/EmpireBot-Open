@@ -40,7 +40,8 @@ export interface AuthorizerOptions {
 export interface Authorizer {
   readonly authorize: Authorize;
   /**
-   * Whether the member is staff of the server, for what never acts on staff; so is anyone in a server unknown here.
+   * Whether the member is staff of the server, for what never acts on staff; so is anyone in a server unknown here, and
+   * anyone while its mirror is not fresh, as who is staff cannot be told then.
    * `held` are roles an event says they have: they count beside those of the mirror.
    */
   isStaff(guildId: string, userId: string, held?: readonly string[]): Promise<boolean>;
@@ -171,7 +172,8 @@ export function createAuthorizer(options: AuthorizerOptions): Authorizer {
     },
     async isStaff(guildId, userId, held = []) {
       const facts = await loadStaffMember(pool, guildId, userId, sensitive);
-      return facts === null || isStaffMember(guildId, userId, { ...facts, roleIds: [...facts.roleIds, ...held] });
+      if (facts === null || facts.mirrorStale === true) return true;
+      return isStaffMember(guildId, userId, { ...facts, roleIds: [...facts.roleIds, ...held] });
     },
     recordDenied: (attempt) => denials.record(attempt),
     close: () => denials.close(),

@@ -86,7 +86,8 @@ A forwarded message counts for flood. Its text is another person's: it is not st
 - **Private threads are never recorded.** The bot asks no `Manage Threads`: automod covers a private thread only where
   the bot was added.
 - **Automod never acts on**: the server owner; [staff](permissions.md#staff-roles), a suspended staff member
-  excepted; an exempt role; a message in an exempt channel; a member whose roles the bot cannot resolve.
+  excepted; an exempt role; a message in an exempt channel; a member whose roles the bot cannot resolve. While the
+  member mirror is not fresh, who is staff cannot be told: nothing is deleted and nobody punished.
 - The message log has no exempt role. It skips ignored channels and its own notice channel.
 
 ## Automod
