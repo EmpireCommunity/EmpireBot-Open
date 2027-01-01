@@ -25,6 +25,8 @@ export interface EdgeAccess {
 
 export interface WebListener {
   readonly discordClientId: string;
+  /** False when the login application is shared with other services: revoking ends the authorization for all. */
+  readonly discordRevokeTokens: boolean;
   readonly host: string;
   readonly port: number;
   readonly proxyTrust?: ProxyTrust;
@@ -124,6 +126,10 @@ export function readWebListener(env: Environment) {
     const reason = clientId === '' ? 'is required' : 'must be the application id';
     problems.push({ key: 'DISCORD_CLIENT_ID', reason });
   }
+  const revoke = value(env, 'DISCORD_REVOKE_TOKENS') ?? 'true';
+  if (revoke !== 'true' && revoke !== 'false') {
+    problems.push({ key: 'DISCORD_REVOKE_TOKENS', reason: 'must be true or false' });
+  }
   const host = (value(env, 'WEB_HOST') ?? DEFAULT_HOST).trim();
   if (host === '') problems.push({ key: 'WEB_HOST', reason: 'must be an address or a host name' });
   const text = value(env, 'WEB_PORT') ?? String(DEFAULT_PORT);
@@ -133,6 +139,7 @@ export function readWebListener(env: Environment) {
   const edge = readEdgeAccess(env);
   const listener: WebListener = {
     discordClientId: clientId,
+    discordRevokeTokens: revoke !== 'false',
     host,
     port,
     ...(proxy.trust && { proxyTrust: proxy.trust }),

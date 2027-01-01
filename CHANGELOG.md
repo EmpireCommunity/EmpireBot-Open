@@ -37,6 +37,9 @@ All notable changes to this project are documented here. The format follows
 - Job and schedule data, and their keys, refuse network addresses by the rule the logger applies.
 - `createBotApp` also takes `alerts`, and the mirror store's `saveGuild`, `deleteRole` and `deleteChannel` return the
   commands a removal left with no allowed role or channel.
+- **`DISCORD_REVOKE_TOKENS`** for `web`, `true` by default. `false` stops the verification page from revoking the
+  Discord token after a sign-in, for a login application shared with other services. The token is still never stored.
+  Code that builds the `config` of `createWebApp` by hand now passes `discordRevokeTokens`.
 
 ### Added
 

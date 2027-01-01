@@ -79,8 +79,11 @@ confirmation counts for 30 days. It needs an https address of your own.
 1. In the Discord Developer Portal, under OAuth2, add the redirect `<your address>/auth/callback`, exactly, for
    example `https://staff.example.com/auth/callback`. Save the client secret in `secrets/discord_client_secret`, as
    the header of `compose.yaml` says for every secret, `chmod 444` included.
-2. In a `.env` file beside `compose.yaml`, set `PUBLIC_URL` to the address, without a trailing slash, and `DISCORD_CLIENT_ID` to the application id. `bot`
-   reads `PUBLIC_URL` too, to say the address to whoever has to verify.
+2. In a `.env` file beside `compose.yaml`, set `PUBLIC_URL` to the address, without a trailing slash, and
+   `DISCORD_CLIENT_ID` to the id of the login application, the one of step 1. It may differ from the application of the
+   bot. `bot` reads `PUBLIC_URL` too, to say the address to whoever has to verify. After each sign-in the page revokes
+   the token. If the login application is shared with other services, set `DISCORD_REVOKE_TOKENS` to `false`: revoking
+   there ends the person's authorization in all of them.
 3. Put an HTTPS reverse proxy on the same machine in front of `127.0.0.1:8080`, then `docker compose up -d`. If your
    address has a path, the proxy keeps it. Leave query strings out of the proxy's access log: the callback address
    carries the sign-in code. `WEB_PUBLISH` changes the published address and port. A proxy in a container cannot reach

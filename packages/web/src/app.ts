@@ -23,7 +23,10 @@ export interface WebAppOptions {
   /** The installed modules; the core's manifest is added here. */
   readonly modules: readonly { readonly manifest: ModuleManifest }[];
   readonly catalogs: Catalogs;
-  readonly config: Pick<WebConfig, 'publicUrl' | 'discordClientId' | 'sessionKey' | 'proxyTrust' | 'edgeAccess'>;
+  readonly config: Pick<
+    WebConfig,
+    'publicUrl' | 'discordClientId' | 'discordRevokeTokens' | 'sessionKey' | 'proxyTrust' | 'edgeAccess'
+  >;
   readonly pool: Pool;
   readonly logger: Logger;
   readonly discord: DiscordLogin;
@@ -68,7 +71,8 @@ export function createWebApp(options: WebAppOptions): FastifyInstance {
   const limits = createLimits();
   const limited = createCountedLog(logger, 'verify.rate_limited', clock);
   const refusedByEdge = createCountedLog(logger, 'security.access_denied', clock);
-  const verification = createVerification({ ...options, manifests, sessionKey, limits, limited });
+  const { discordRevokeTokens: revokeTokens } = config;
+  const verification = createVerification({ ...options, manifests, sessionKey, revokeTokens, limits, limited });
   const addressOf = createClientAddress(config.proxyTrust);
   const clientFrom = (request: FastifyRequest) =>
     clientOf(addressOf(request.socket.remoteAddress ?? '', request.raw.rawHeaders));
@@ -80,7 +84,7 @@ export function createWebApp(options: WebAppOptions): FastifyInstance {
     refusedByEdge();
     return true;
   };
-  // Callbacks still running: a sign-in ends, its token revoked, even when the browser left or the process stops.
+  // Callbacks still running: a sign-in ends, its token dealt with, even when the browser left or the process stops.
   const running = new Set<Promise<unknown>>();
 
   // No logger of the framework: its request log would print the callback address. HEAD consumes nothing.

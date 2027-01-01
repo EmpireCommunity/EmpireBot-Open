@@ -154,9 +154,11 @@ services:
       DISCORD_CLIENT_SECRET_FILE: /run/secrets/discord_client_secret
       SESSION_KEY_FILE: /run/secrets/session_key
       HEALTH_PORT: '8082'
-      # Required: the https address browsers use, without a trailing slash, and the application id (not a secret).
+      # Required: the https address browsers use, without a trailing slash, and the login application's id (not a secret).
       PUBLIC_URL: ${PUBLIC_URL:-}
       DISCORD_CLIENT_ID: ${DISCORD_CLIENT_ID:-}
+      # Optional, true or false (default true): false when the login application is shared with other services.
+      DISCORD_REVOKE_TOKENS: ${DISCORD_REVOKE_TOKENS:-}
       # Inside the container; what may reach it is decided by what is published below.
       WEB_HOST: 0.0.0.0
       WEB_PORT: '8080'

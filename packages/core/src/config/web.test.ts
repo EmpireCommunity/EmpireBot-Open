@@ -39,6 +39,7 @@ describe('the configuration of web', () => {
       discordClientId: '100000000000000001',
       host: '127.0.0.1',
       port: 8080,
+      discordRevokeTokens: true,
     });
     expect(loaded).not.toHaveProperty('proxyTrust');
     expect(loaded).not.toHaveProperty('edgeAccess');
@@ -66,6 +67,14 @@ describe('the configuration of web', () => {
       ],
     });
     expect(loaded.edgeAccess).toEqual({ teamDomain: 'team.cloudflareaccess.com', audience: 'f00d' });
+  });
+
+  it.each([
+    ['true', true],
+    ['false', false],
+    ['', true],
+  ])('reads DISCORD_REVOKE_TOKENS "%s"', (DISCORD_REVOKE_TOKENS, expected) => {
+    expect(loadWebConfig({ ...web, DISCORD_REVOKE_TOKENS }).discordRevokeTokens).toBe(expected);
   });
 
   it.each([['PUBLIC_URL'], ['DISCORD_CLIENT_ID'], ['DISCORD_CLIENT_SECRET'], ['SESSION_KEY']])('requires %s', (key) => {
@@ -108,6 +117,8 @@ describe('the configuration of web', () => {
 
   it.each([
     ['DISCORD_CLIENT_ID', { DISCORD_CLIENT_ID: 'not-an-id' }],
+    ['DISCORD_REVOKE_TOKENS', { DISCORD_REVOKE_TOKENS: 'no' }],
+    ['DISCORD_REVOKE_TOKENS', { DISCORD_REVOKE_TOKENS: 'FALSE' }],
     ['WEB_HOST', { WEB_HOST: ' ' }],
     ['WEB_PORT', { WEB_PORT: '70000' }],
     ['CLIENT_ADDRESS_HEADER', { TRUSTED_PROXIES: '10.0.0.1' }],
