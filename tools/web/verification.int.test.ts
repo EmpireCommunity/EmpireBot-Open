@@ -71,6 +71,7 @@ function webApp(
     config: {
       publicUrl,
       discordClientId: '100000000000000001',
+      discordRevokeTokens: true,
       // The class of the source and of the built package are one at run time.
       sessionKey: new Secret(SESSION_KEY) as unknown as WebAppOptions['config']['sessionKey'],
       ...settings,
@@ -294,6 +295,28 @@ describe('a sign-in', () => {
     expect(response.body).toContain(text);
     expect(await records()).toEqual([]);
     expect(paths()).toContain('/oauth2/token/revoke');
+  });
+});
+
+describe('a sign-in with revocation turned off', () => {
+  it.each([
+    ['recorded', {}, 200, ['/oauth2/token', '/users/@me']],
+    ['refused', { user: () => json({ id: USER, mfa_enabled: false }) }, 403, ['/oauth2/token', '/users/@me']],
+    [
+      'refused at the exchange, with a token',
+      { token: () => json({ access_token: ACCESS, token_type: 'Bearer', scope: 'email' }) },
+      503,
+      ['/oauth2/token'],
+    ],
+  ])('%s: no call to revoke, and the token is not written down', async (_, says, status, expected) => {
+    Object.assign(discordSays, says);
+
+    const response = await signIn(webApp({}, PUBLIC_URL, { discordRevokeTokens: false }));
+
+    expect(response.statusCode).toBe(status);
+    expect(paths()).toEqual(expected);
+    expect(await records()).toEqual(status === 200 ? recorded : []);
+    expect(lines.join('')).not.toContain(ACCESS);
   });
 });
 

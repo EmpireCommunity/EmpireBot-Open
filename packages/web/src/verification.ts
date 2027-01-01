@@ -16,6 +16,8 @@ export interface VerificationOptions {
   readonly sessionKey: Secret;
   readonly logger: Logger;
   readonly discord: DiscordLogin;
+  /** False keeps the person's authorization at Discord: the token is only dropped. */
+  readonly revokeTokens: boolean;
   readonly clock: () => number;
   readonly limits: ReturnType<typeof createLimits>;
   /** Told of each sign-in refused for going over a limit. */
@@ -41,7 +43,7 @@ export interface Finished {
 type InvalidCause = 'query' | 'cookie' | 'state' | 'issuer' | 'code' | 'used' | 'grant';
 
 export function createVerification(options: VerificationOptions) {
-  const { pool, manifests, sessionKey, logger, discord, clock, limits, limited } = options;
+  const { pool, manifests, sessionKey, logger, discord, revokeTokens, clock, limits, limited } = options;
   const used = createUsedFlows();
   const pause = createPause();
   // Any 429 of Discord stops the calls but revocations: they count towards a block of the whole address.
@@ -62,6 +64,7 @@ export function createVerification(options: VerificationOptions) {
 
   // Tried once more when it fails. It never changes what the person is told.
   const revoke = async (token: Secret) => {
+    if (!revokeTokens) return;
     let answer = await discord.revokeToken(token);
     if (!answer.ok) answer = await discord.revokeToken(token);
     if (answer.ok) return;
@@ -116,7 +119,7 @@ export function createVerification(options: VerificationOptions) {
       discordError('token', exchange);
       return { result: exchange.failure === 'client_refused' ? 'failed' : 'discordUnavailable', endFlow: true };
     }
-    // Whatever happens next, the token is revoked and kept nowhere.
+    // Whatever happens next, the token is revoked, unless turned off, and kept nowhere.
     try {
       return { result: await judge(exchange.token), endFlow: true };
     } finally {

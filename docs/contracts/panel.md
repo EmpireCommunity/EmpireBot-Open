@@ -77,6 +77,11 @@ query parameter or flow cookie is invalid.
    revocation is tried once more, logged, and does not change the answer. Revocation is exempt from the pause after a 429
    ([limits](#limits)), and continues if the browser disconnects or the process is stopping.
 
+   With `DISCORD_REVOKE_TOKENS=false` there is **no call to the revocation endpoint on any path**, a refused exchange
+   that still gave a token included. It is for a login application shared with other services, where revoking ends the
+   person's authorization in all of them. The token is still only held in memory, never stored or logged, and dropped
+   at the end of the sign-in; at Discord it stays valid until it expires.
+
 Calls to Discord go to fixed URLs, follow no redirect and time out after 10 seconds. The exchange is never retried. A
 second callback of the same flow, at the same time included, shows "invalid or expired".
 
@@ -172,7 +177,8 @@ Read by the config module, with the [rules for configuration](runtime.md#configu
 | Key | Rule |
 |---|---|
 | `PUBLIC_URL` | required. `https` origin, optionally with a path prefix, which the proxy keeps; no query, fragment, user or trailing slash. `http` only for `localhost` or `127.0.0.1` with `APP_PROFILE=development` |
-| `DISCORD_CLIENT_ID` | required; the application id, not a secret |
+| `DISCORD_CLIENT_ID` | required; the id of the login application, not a secret. It may differ from the application of the bot |
+| `DISCORD_REVOKE_TOKENS` | `true` (default) or `false`, anything else stops the start; `false` turns off step 7 of the [flow](#flow) |
 | `DISCORD_CLIENT_SECRET[_FILE]` | required |
 | `SESSION_KEY[_FILE]` | required; derives the flow values. Changing it only ends logins in progress |
 | `WEB_HOST`, `WEB_PORT` | listener; `127.0.0.1` and `8080` by default. A container sets `WEB_HOST` |
@@ -203,6 +209,7 @@ variable changes where those calls go.
 - `mfa_enabled` false or absent removes the record and writes none, also for a stale mirror and a person with no role.
 - Eligibility: owner, grant, deny over grant, `Manage Server`, no role, a member who left, a server left, stale mirror.
 - Token revoked on refusal and on a database failure.
+- With revocation off: no revocation call when recorded, refused or refused at the exchange.
 - Edge check, forged forwarded address, each limit at its boundary (clock injected), headers on errors too.
 - `web`, on a real PostgreSQL, is refused writes on grants, command rules, settings, modules, the revision and the audit log,
   the reads it does not use, and setting the time of a record; a renewal works, and a failed one keeps the old record.
